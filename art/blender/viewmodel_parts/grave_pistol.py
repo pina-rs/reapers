@@ -11,8 +11,10 @@ a muzzle of bone, with three bone nails down its lid right of centre and a
 band of the reaper's light (`gold`) round its widest ring.
 
 The drum is the pivot `pistol_cylinder`, on the drum's own axis, which the
-game turns a sixth with each shot and drops out to reload. It is one mesh,
-`pistol_drum`, and it holds the ammunition count: its six chambers face the
+game turns a sixth with each shot and drops out to reload. Its iron body is
+one mesh, `pistol_drum`; the six soul plugs are another,
+`pistol_drum_chambers`, so the print renderer can show their light as its
+own part. The drum holds the ammunition count: its six chambers face the
 eye, each lit while loaded, and each has a morph target, `spent_<n>`, that
 puts its light out and leaves the void, with an empty, `pistol_chamber_<n>`,
 where the game hangs its halo. Chamber 0 is under the bore.
@@ -21,7 +23,8 @@ where the game hangs its halo. Chamber 0 is under the bore.
 its flash, `vm_flash_0` to `vm_flash_2`, which the game shows one after
 another.
 
-Everything else is one mesh, `pistol`: with the drum, two draws.
+Everything else is one mesh, `pistol`: with the drum and its chambers,
+three draws.
 """
 
 import math

@@ -7,12 +7,14 @@ widest a third of the way up. Its section is cut in planes (a flat back, two
 faces meeting at the edge), so each prints as one tone.
 
 The knife counts its dives (art bible 6.5): three notches cut in the spine,
-each holding a wedge of soul light while its dive is ready. Each has a morph
-target, `spent_<n>`, that sinks its light into the blade and leaves the
-notch void, and an empty, `knife_notch_<n>`, at its mouth for its halo.
+each holding a wedge of soul light while its dive is ready. The lights are
+one mesh of their own, `knife_notches`, so the print renderer can show them
+as a part in the reaper's spot. Each has a morph target, `spent_<n>`, that
+sinks its light into the blade and leaves the notch void, and an empty,
+`knife_notch_<n>`, at its mouth for its halo.
 Notch 0 is nearest the guard. A seam of light runs along the edge.
-`knife_tip` is an empty at the point. The whole knife is one mesh, `knife`:
-one draw.
+`knife_tip` is an empty at the point. The blade and its furniture are one
+mesh, `knife`: with the notches, two draws.
 
 The bible asks for a blade 3.5 times its handle. The handle is the grip
 every weapon is held by, four vertebrae a fist long (the one hand closes
@@ -26,6 +28,7 @@ size.
 
 import math
 
+import bpy
 from mathutils import Vector
 
 from lib import core
@@ -45,8 +48,17 @@ THICKNESS = 0.014
 NOTCHES = (0.084, 0.112, 0.140)
 NOTCH_DEPTH = 0.0093
 NOTCH_HALF = 0.0075
-# How far a spent notch's light sinks into the blade.
-SINK = 0.0095
+# How far a spent notch's light sinks into the blade, and how far its faces
+# pull in from the blade's own, so it is behind them at every angle.
+SINK = 0.016
+SINK_FLAT = 0.5
+
+
+def sink(co):
+    """A spent notch's light: deeper in the blade and pulled inside its
+    faces, so the notch reads as the blade's own dark."""
+
+    return Vector((co.x + SINK, co.y * SINK_FLAT, co.z))
 
 
 def build(parent):
@@ -82,12 +94,15 @@ def build(parent):
     )
 
     _blade(root, bone)
-    _notches(root)
+    notches = _notches(root)
     _edge(root)
 
     core.empty("knife_tip", root, location=(SPINE[1][0], 0, TIP_Z))
-    knife = common.merge(root, "knife")
-    common.empties(knife, [f"notch_{index}" for index in range(len(NOTCHES))], lambda co: co + Vector((SINK, 0, 0)))
+    common.merge(root, "knife")
+    lights = common.merge(notches, "knife_notches")
+    lights.parent = root
+    bpy.data.objects.remove(notches, do_unlink=True)
+    common.empties(lights, [f"notch_{index}" for index in range(len(NOTCHES))], sink)
 
     return root
 
@@ -143,11 +158,13 @@ def _blade(root, bone):
 
 
 def _notches(root):
-    """In each notch, a lining of void and a wedge of soul light over it,
-    tagged so `spent_<n>` can sink the light into the blade."""
+    """In each notch, a lining of void in the blade and a wedge of soul light
+    over it, in a mesh of the lights' own, tagged so `spent_<n>` can sink the
+    light into the blade. Returns the empty holding them."""
 
     void = core.material("void")
     accent = core.material("accent")
+    lights = core.empty("knife_notches_src", root)
 
     for index, z in enumerate(NOTCHES):
         spine = _spine_x(z)
@@ -157,9 +174,11 @@ def _notches(root):
         # mouth sunk 1.5 mm below the spine, and the light 0.8 mm, proud of
         # the spine, covering the lining while it is in.
         _wedge(f"knife_notch_void_{index}", spine + 0.0015, z, NOTCH_DEPTH - 0.0019, NOTCH_HALF * (1 - 0.0019 / NOTCH_DEPTH), thick + 0.0003, void, root)
-        light = _wedge(f"knife_notch_light_{index}", spine - 0.0008, z, NOTCH_DEPTH, NOTCH_HALF * (1 + 0.0008 / NOTCH_DEPTH), thick + 0.0006, accent, root)
+        light = _wedge(f"knife_notch_light_{index}", spine - 0.0008, z, NOTCH_DEPTH, NOTCH_HALF * (1 + 0.0008 / NOTCH_DEPTH), thick + 0.0006, accent, lights)
         common.tag(light, f"notch_{index}")
         core.empty(f"knife_notch_{index}", root, location=(spine, 0, z))
+
+    return lights
 
 
 def _wedge(name, mouth, z, depth, half, thick, mat, root):

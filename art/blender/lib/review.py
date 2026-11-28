@@ -514,6 +514,7 @@ def moment_stages(numbers):
         "fire": ("Gun", {}, None),
         "reload": ("Gun", reload_arm, reload_left),
         "throw": ("Gun", raised_arm, raised_left),
+        "throw with the knife": ("Blade", raised_arm, raised_left),
         "throw with the scythe": ("Heavy", raised_arm, raised_left),
         "stab": ("Blade", {}, None),
         "swing": ("Heavy", {}, None),

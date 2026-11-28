@@ -660,9 +660,11 @@ pub const VIEWMODEL: Parts = &[
 			"orb_held",
 			"soul_cylinder",
 			"knife",
+			"knife_notches",
 			"pistol",
 			"scythe",
 			"pistol_drum",
+			"pistol_drum_chambers",
 		],
 	),
 ];

@@ -80,6 +80,7 @@ use crate::render::turn::lerp;
 use crate::render::turn::rotate;
 use crate::render::turn::sub;
 use crate::render::turn::view_turn;
+use crate::render::viewmodel::Counts;
 use crate::render::viewmodel::VIEWMODEL_FOV;
 use crate::render::viewmodel::ViewmodelRig;
 use crate::render::viewmodel::place;
@@ -148,6 +149,9 @@ pub struct ViewmodelProps {
 	/// How fast the view is turning, in radians a second: to the right,
 	/// and up. The arms trail it.
 	pub turn_rate: [f32; 2],
+	/// The rules' counts on the weapons: rounds in the pistol's drum, dives
+	/// the knife has ready.
+	pub counts: Counts,
 	pub juice: Juice,
 	/// The latest orb thrown, as the rules report it, from its throw to its
 	/// end.
@@ -176,6 +180,7 @@ impl ViewmodelProps {
 			now,
 			rate: TICKS_PER_SECOND,
 			turn_rate: [0.0, 0.0],
+			counts: Counts::FULL,
 			juice: Juice::default(),
 			orb: None,
 			world: None,
@@ -425,6 +430,7 @@ impl Seam {
 			ops,
 			props.archetype,
 			&pose,
+			props.counts,
 			props.juice.shake_at(tick),
 			seconds,
 		);

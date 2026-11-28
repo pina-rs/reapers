@@ -240,3 +240,147 @@ fn a_husk_coming_at_the_player_faces_them() {
 		"nothing but the eyes prints paper, and none shows from behind"
 	);
 }
+
+/// How many pixels differ between `before` and `after` by more than a
+/// rounding step, on a phone held upright.
+fn changed(before: &[u8], after: &[u8]) -> usize {
+	before
+		.as_chunks::<4>()
+		.0
+		.iter()
+		.zip(after.as_chunks::<4>().0)
+		.filter(|(before, after)| {
+			(0..4).any(|channel| (i16::from(before[channel]) - i16::from(after[channel])).abs() > 8)
+		})
+		.count()
+}
+
+/// How many pixels inside `box` are printed in the reaper's light: the
+/// spot's orange, not the paper or bone around it.
+fn bright(pixels: &[u8], (width, height): (u32, u32), area: (i32, i32, i32, i32)) -> usize {
+	let (left, top, right, bottom) = area;
+	(0..height)
+		.flat_map(|y| (0..width).map(move |x| (x, y)))
+		.filter(|&(x, y)| {
+			let (x, y) = (x as i32, y as i32);
+			(left..right).contains(&x) && (top..bottom).contains(&y)
+		})
+		.filter(|&(x, y)| {
+			let pixel = &pixels[((y * width + x) * 4) as usize..][..4];
+			let (red, green, blue) = (
+				i32::from(pixel[0]),
+				i32::from(pixel[1]),
+				i32::from(pixel[2]),
+			);
+			pixel[3] > 200 && red > 150 && red > green + 50 && green > blue + 25
+		})
+		.count()
+}
+
+/// The first-person weapons on a phone at the hunt's scale: the pistol's
+/// six chambers and the knife's three notches are printed at the size a
+/// player sees them, and each one goes dark as it is spent.
+#[test]
+fn the_weapons_show_their_counts_at_first_person_scale() {
+	use reapers_app::render::arms::ViewAction;
+	use reapers_app::render::arms::manner;
+	use reapers_app::render::arms::pose;
+	use reapers_app::render::juice::Shake;
+	use reapers_app::render::viewmodel::Counts;
+	use reapers_app::render::viewmodel::VIEWMODEL_FOV;
+	use reapers_app::render::viewmodel::ViewmodelRig;
+	use reapers_app::render::viewmodel::place;
+	use reapers_rules::Archetype;
+	use reapers_rules::WeaponKind;
+
+	let Some(gpu) = gpu() else {
+		return;
+	};
+	let size = (390, 844);
+	let render = |archetype: Archetype, counts: Counts| {
+		let scene = Scene::new(leptoskit_3d::SceneId(1));
+		let mut rig = ViewmodelRig::spawn(&scene, reapers_app::ink::LANTERN);
+		let rest = pose(
+			manner(archetype, WeaponKind::Scythe),
+			ViewAction::Idle,
+			0.0,
+			0.0,
+		);
+		rig.show(&scene, archetype, &rest, counts, Shake::default(), 0.0);
+		draw(&gpu, &scene, 0.1, size)
+	};
+	let focal = size.1 as f32 / 2.0 / (VIEWMODEL_FOV * 0.5).tan();
+	let screen = |point: [f32; 3]| {
+		(
+			(size.0 as f32 / 2.0 + focal * point[0] / -point[2]) as i32,
+			(size.1 as f32 / 2.0 - focal * point[1] / -point[2]) as i32,
+		)
+	};
+	for (name, archetype, full, partial, spent) in [
+		(
+			"pistol",
+			Archetype::Gun,
+			Counts::FULL,
+			Counts {
+				rounds: 3,
+				..Counts::FULL
+			},
+			Counts {
+				rounds: 0,
+				..Counts::FULL
+			},
+		),
+		(
+			"knife",
+			Archetype::Blade,
+			Counts::FULL,
+			Counts {
+				dives: 1,
+				..Counts::FULL
+			},
+			Counts {
+				dives: 0,
+				..Counts::FULL
+			},
+		),
+	] {
+		let before = render(archetype, full);
+		let half = render(archetype, partial);
+		let after = render(archetype, spent);
+		save(&format!("viewmodel_{name}_full"), &before, size);
+		save(&format!("viewmodel_{name}_partial"), &half, size);
+		save(&format!("viewmodel_{name}_spent"), &after, size);
+		// The part to look at: the weapon's grip and muzzle, with the drum
+		// and the notches between them, on the screen.
+		let rest = pose(
+			manner(archetype, WeaponKind::Scythe),
+			ViewAction::Idle,
+			0.0,
+			0.0,
+		);
+		let placed = place(archetype, &rest);
+		let grip = screen(placed.grip);
+		// The weapon and its count: the grip low in the frame, the drum or
+		// the blade up and left of it.
+		let area = (grip.0 - 160, grip.1 - 300, grip.0 + 80, grip.1 + 60);
+		let full_bright = bright(&before, size, area);
+		let spent_bright = bright(&after, size, area);
+		eprintln!(
+			"{name}: {} pixels changed full to spent; bright {full_bright} -> {spent_bright} in {area:?}",
+			changed(&before, &after)
+		);
+		assert!(
+			changed(&before, &after) >= 40,
+			"{name}: the spent state changed only {} pixels at first-person scale",
+			changed(&before, &after)
+		);
+		assert!(
+			full_bright > spent_bright + 10,
+			"{name}: the count does not read in print: {full_bright} bright pixels full, {spent_bright} spent"
+		);
+		assert!(
+			changed(&before, &half) > 0,
+			"{name}: a partial count is not drawn"
+		);
+	}
+}

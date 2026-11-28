@@ -17,9 +17,11 @@ Nothing is painted with vertex colours: the game's build strips them from
 every model, because the reapers' masks would draw as colours.
 
 Whatever the game counts or lights on a part (the pistol's six chambers, the
-knife's three notches) is in the part's one mesh, with a morph target that
+knife's three notches) is in one mesh of its own, with a morph target that
 empties each (`spent_<n>`) and an empty at each (`<part>_<n>`) where the game
-hangs its halo: a count costs no draw.
+hangs its halo: a count costs no extra triangle, and the print renderer can
+show its light on a part of its own. Everything else on the weapon stays in
+the weapon's mesh.
 """
 
 import math
@@ -407,18 +409,20 @@ def drum(label, parent, chambers=None):
     """A revolver's drum, on its axis along Y and centred on `parent`: a
     six-sided iron prism, fluted between its chambers, chamfered front and
     back and bossed round its pin, whose six chambers face the eye from its
-    back face, each a socket of void holding a plug of soul light. Merged
-    into `<label>`.
+    back face, each a socket of void holding a plug of soul light. The body
+    is merged into `<label>`.
 
-    Given `chambers`, the drum counts: each chamber has a morph target,
-    `spent_<n>`, that sinks its light into the drum and leaves the void
-    socket, and an empty, `<chambers>_<n>`, at its mouth, where the game
-    hangs the chamber's halo. Chamber 0 is under the bore (`chamber_angle`).
-    Without it every chamber is loaded for good: the spare drum."""
+    Given `chambers`, the drum counts: its six plugs are one mesh of their
+    own, `<label>_chambers`, each with a morph target, `spent_<n>`, that
+    sinks its light into the drum and leaves the void socket, and an empty,
+    `<chambers>_<n>`, at its mouth, where the game hangs the chamber's halo.
+    Chamber 0 is under the bore (`chamber_angle`). Without it every chamber
+    is loaded for good: the spare drum."""
 
     metal = core.material("metal")
     void = core.material("void")
     accent = core.material("accent")
+    lights = core.empty(f"{label}_chambers_src", parent) if chambers else None
     back = DRUM_LENGTH / 2
     # The prism, a flat toward the bore, so each chamber sits behind a flat,
     # and each of its six corners notched with a flute between the chambers
@@ -464,7 +468,7 @@ def drum(label, parent, chambers=None):
             [(centre + Vector((0, -0.004, 0)), SOUL, SOUL), (centre + Vector((0, 0.0013, 0)), SOUL, SOUL), (centre + Vector((0, 0.0022, 0)), SOUL * 0.7, SOUL * 0.7)],
             polygon(6, math.pi / 6),
             accent,
-            parent,
+            lights if chambers else parent,
             smooth=True,
             caps=(False, True),
         )
@@ -477,8 +481,13 @@ def drum(label, parent, chambers=None):
     joined = merge(parent, label)
 
     if chambers:
-        # Sunk 7 mm, a spent soul is inside the drum, behind its void socket.
-        empties(joined, groups, lambda co: co + Vector((0, -0.007, 0)))
+        # The plugs are a mesh of their own, so the print renderer can show
+        # their light as a part in the reaper's spot. Sunk 7 mm, a spent soul
+        # is inside the drum, behind its void socket.
+        counted = merge(lights, f"{label}_chambers")
+        counted.parent = parent
+        bpy.data.objects.remove(lights, do_unlink=True)
+        empties(counted, groups, lambda co: co + Vector((0, -0.007, 0)))
 
     return joined
 

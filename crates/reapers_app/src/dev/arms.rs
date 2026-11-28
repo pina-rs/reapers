@@ -18,8 +18,10 @@ use leptoskit::prelude::*;
 use leptoskit::scene3d::Op;
 use leptoskit::scene3d::Transform;
 use reapers_rules::Archetype;
+use reapers_rules::BladeRules;
 use reapers_rules::CaptureGrade;
 use reapers_rules::CaptureRules;
+use reapers_rules::GunRules;
 use reapers_rules::HuskPose;
 use reapers_rules::Nft;
 use reapers_rules::NftCollection;
@@ -31,6 +33,7 @@ use reapers_rules::WeaponKind;
 use crate::hunt::overlay::Sight;
 use crate::l10n::use_l10n;
 use crate::render::arms::CONTACT_TICKS;
+use crate::render::arms::RELOAD_SECONDS;
 use crate::render::arms::THROW_RELEASE;
 use crate::render::arms::TICKS_PER_SECOND;
 use crate::render::husk::HuskMood;
@@ -45,6 +48,7 @@ use crate::render::scene::light_hunt;
 use crate::render::scene::scene;
 use crate::render::turn::multiply;
 use crate::render::turn::view_turn;
+use crate::render::viewmodel::Counts;
 use crate::seams::HitView;
 use crate::seams::Jolt;
 use crate::seams::Juice;
@@ -163,6 +167,14 @@ pub struct Bench {
 	action_tick: i64,
 	stabs: u8,
 	blows: u32,
+	/// The rules' counts on the weapons, as the bench's own actions spend
+	/// them: rounds in the pistol's drum and dives the knife has ready.
+	rounds: i64,
+	dives: i64,
+	/// Ticks toward the next dive charge coming back.
+	recharge: f64,
+	/// The tick the reload under way puts a full drum home.
+	refill_at: Option<i64>,
 	juice: Juice,
 	hit: Option<HitView>,
 	/// A blow the husk will feel: the tick, and how.
@@ -207,6 +219,10 @@ pub fn bench() -> Rc<RefCell<Bench>> {
 					action_tick: 0,
 					stabs: 0,
 					blows: 0,
+					rounds: GunRules::ROUNDS,
+					dives: BladeRules::DIVE_CHARGES,
+					recharge: 0.0,
+					refill_at: None,
 					juice: Juice::default(),
 					hit: None,
 					felt: None,
@@ -287,7 +303,25 @@ impl Bench {
 		self.action_tick = self.now();
 		let now = self.action_tick;
 		match action {
-			ViewAction::Fire => self.blow(now, 14, Jolt::Shot),
+			ViewAction::Fire => {
+				// A shot spends a chamber; dry, it only snaps.
+				if self.archetype == Archetype::Gun {
+					self.rounds = (self.rounds - 1).max(0);
+				}
+				self.blow(now, 14, Jolt::Shot);
+			}
+			ViewAction::Reload | ViewAction::ActiveReload => {
+				// The drum is full once the reload is worked.
+				self.refill_at = Some(now + (RELOAD_SECONDS * TICKS_PER_SECOND).round() as i64);
+			}
+			ViewAction::DiveIn => {
+				// Only the knife's dive spends a charge, and it starts the
+				// wait for the next.
+				if self.archetype == Archetype::Blade {
+					self.dives = (self.dives - 1).max(0);
+					self.recharge = 0.0;
+				}
+			}
 			ViewAction::Stab { .. } => self.blow(now + 5, 9, Jolt::Stab),
 			ViewAction::Swing { .. } => self.blow(now + CONTACT_TICKS, 38, Jolt::Heavy(HEAVY)),
 			ViewAction::Strike => self.blow(now, 38, Jolt::Heavy(HEAVY)),
@@ -434,6 +468,21 @@ impl Bench {
 		}
 		self.tick += moved * f64::from(TICKS_PER_SECOND);
 		let now = self.now();
+		// A spent dive comes back a charge every 180 ticks, and a worked
+		// reload puts a full drum home at its end.
+		if self.dives < BladeRules::DIVE_CHARGES {
+			self.recharge += moved * f64::from(TICKS_PER_SECOND);
+			while self.recharge >= BladeRules::CHARGE_TICKS as f64
+				&& self.dives < BladeRules::DIVE_CHARGES
+			{
+				self.recharge -= BladeRules::CHARGE_TICKS as f64;
+				self.dives += 1;
+			}
+		}
+		if self.refill_at.is_some_and(|at| now >= at) {
+			self.rounds = GunRules::ROUNDS;
+			self.refill_at = None;
+		}
 		if let Some((at, felt)) = self.felt
 			&& now >= at
 		{
@@ -554,6 +603,10 @@ impl Bench {
 				(0.22 * 1.1 * (self.look_clock * 1.1).cos()) as f32 * looking,
 				0.0,
 			],
+			counts: Counts {
+				rounds: self.rounds,
+				dives: self.dives,
+			},
 			juice: self.juice,
 			orb: self.orb_view(self.now()),
 			world: Some(WorldView {

@@ -14,6 +14,11 @@
 //! the busiest moment, a reload or a throw. `viewmodel_budget`'s tests hold
 //! every action to that, and to six thousand triangles, by reading the
 //! built model.
+//!
+//! The pistol's six chambers and the knife's three notches show the rules'
+//! counts on the weapons themselves (art bible §6.5): a spent round or dive
+//! sinks its light, and a reload or a returning charge lights it again. The
+//! count is the rules' own; there is no second number on the HUD.
 
 use leptoskit::scene3d::Backdrop;
 use leptoskit::scene3d::MaterialOverride;
@@ -22,6 +27,8 @@ use leptoskit::scene3d::PrintTarget;
 use leptoskit::scene3d::Transform;
 use leptoskit::scene3d::client::Scene;
 use reapers_rules::Archetype;
+use reapers_rules::BladeRules;
+use reapers_rules::GunRules;
 
 use super::arms::ArmPose;
 use super::arms::DRUM_GONE;
@@ -98,6 +105,62 @@ struct Hold {
 const PISTOL: &str = "weapon_gravePistol";
 const KNIFE: &str = "weapon_boneKnife";
 const SCYTHE: &str = "weapon_scythe";
+
+/// The parts that carry a count: the pistol's drum, whose six chambers face
+/// the eye, and the knife's one blade, its three notches cut in the spine.
+/// The lights are meshes of their own so print can show them in the spot.
+pub(crate) const CHAMBERS: &str = "pistol_drum_chambers";
+pub(crate) const NOTCHES: &str = "knife_notches";
+
+/// The morph target of each chamber and notch, in the model's own order: a
+/// spent one sinks its light into the drum or the blade and leaves the void.
+const CHAMBER_TARGETS: [&str; 6] = [
+	"spent_0", "spent_1", "spent_2", "spent_3", "spent_4", "spent_5",
+];
+const NOTCH_TARGETS: [&str; 3] = ["spent_0", "spent_1", "spent_2"];
+
+/// What the weapons in hand hold: rounds loaded in the pistol's drum, and
+/// dives the knife has ready. Both are the rules' own counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Counts {
+	pub rounds: i64,
+	pub dives: i64,
+}
+
+impl Counts {
+	/// Every chamber loaded and every notch lit.
+	pub const FULL: Self = Self {
+		rounds: GunRules::ROUNDS,
+		dives: BladeRules::DIVE_CHARGES,
+	};
+
+	/// The chambers spent, from the first shot's chamber 0 round the drum,
+	/// between none and all six.
+	fn spent_rounds(self) -> usize {
+		(GunRules::ROUNDS - self.rounds).clamp(0, GunRules::ROUNDS) as usize
+	}
+
+	/// The notches spent: notch 0, nearest the guard, first, between none
+	/// and all three.
+	fn spent_dives(self) -> usize {
+		(BladeRules::DIVE_CHARGES - self.dives).clamp(0, BladeRules::DIVE_CHARGES) as usize
+	}
+
+	/// The weight each chamber takes: 1 when spent, 0 while loaded.
+	fn chambers(self) -> [f32; 6] {
+		weights(self.spent_rounds())
+	}
+
+	/// The weight each notch takes: 1 when spent, 0 while lit.
+	fn notches(self) -> [f32; 3] {
+		weights(self.spent_dives())
+	}
+}
+
+/// `N` weights of which the first `spent` are 1, the rest 0.
+fn weights<const N: usize>(spent: usize) -> [f32; N] {
+	std::array::from_fn(|index| if index < spent { 1.0 } else { 0.0 })
+}
 
 /// The part the right hand holds for a slot of `archetype`, if any. Every
 /// class weapon is drawn as the scythe until its own is built. The art is
@@ -316,7 +379,7 @@ const FLASHES: [&str; 3] = ["vm_flash_0", "vm_flash_1", "vm_flash_2"];
 /// Every part the rig shows or hides, and whether it shows for `pose`, with
 /// the weapon of a slot of `archetype` in hand. A hidden part hides
 /// everything under it.
-pub fn visibility(archetype: Archetype, pose: &Pose) -> [(&'static str, bool); 11] {
+pub fn visibility(archetype: Archetype, pose: &Pose) -> [(&'static str, bool); 13] {
 	let holds = pose.left.map_or(LeftHolds::Nothing, |left| left.holds);
 	let held = weapon_part(archetype);
 	[
@@ -324,6 +387,13 @@ pub fn visibility(archetype: Archetype, pose: &Pose) -> [(&'static str, bool); 1
 		(KNIFE, held == Some(KNIFE)),
 		(SCYTHE, held == Some(SCYTHE)),
 		("pistol_drum", pose.drum_drop < DRUM_GONE),
+		// The count is hidden while the left hand is up: the spare drum or
+		// the orb is the draw the count would otherwise be a seventh of.
+		(
+			CHAMBERS,
+			held == Some(PISTOL) && pose.drum_drop < DRUM_GONE && pose.left.is_none(),
+		),
+		(NOTCHES, held == Some(KNIFE)),
 		(FLASHES[0], false),
 		(FLASHES[1], false),
 		(FLASHES[2], false),
@@ -389,6 +459,7 @@ impl ViewmodelRig {
 		scene: &Scene,
 		archetype: Archetype,
 		pose: &Pose,
+		counts: Counts,
 		shake: Shake,
 		seconds: f32,
 	) {
@@ -396,6 +467,18 @@ impl ViewmodelRig {
 		let puppet = &mut self.puppet;
 		for (part, visible) in visibility(archetype, pose) {
 			puppet.visible(scene, part, visible);
+		}
+		// A chamber or a notch is dark while it is spent and lights again
+		// when the drum is reloaded or the dive comes back. Both weapons
+		// keep their count whether or not they are in hand, and a target is
+		// named on its own part: the two meshes name their targets alike.
+		let chambers = counts.chambers();
+		for (index, target) in CHAMBER_TARGETS.iter().enumerate() {
+			puppet.morph(scene, CHAMBERS, target, chambers[index]);
+		}
+		let notches = counts.notches();
+		for (index, target) in NOTCH_TARGETS.iter().enumerate() {
+			puppet.morph(scene, NOTCHES, target, notches[index]);
 		}
 		// The shake turns the whole view about the eye, by at most a few
 		// tenths of a degree.
@@ -543,6 +626,174 @@ mod tests {
 			}
 			_ => flowing(manner, ViewAction::Fire, seconds, 0.0, Some(rest), true),
 		}
+	}
+
+	/// One morph weight the rig sent: its part, target and weight.
+	type Sent = (Option<String>, String, f32);
+
+	/// Every morph weight the rig sent since the scene last flushed.
+	fn morphs(scene: &Scene) -> Vec<Sent> {
+		scene
+			.take_ops()
+			.into_iter()
+			.filter_map(|op| {
+				match op {
+					leptoskit::scene3d::Op::SetMorphWeight {
+						part,
+						target,
+						weight,
+						..
+					} => Some((part, target, weight)),
+					_ => None,
+				}
+			})
+			.collect()
+	}
+
+	/// The rig showing `archetype` at rest with `counts`, with what that sent.
+	fn shown(
+		rig: &mut ViewmodelRig,
+		scene: &Scene,
+		archetype: Archetype,
+		counts: Counts,
+	) -> Vec<Sent> {
+		let rest = pose(
+			manner(archetype, WeaponKind::Scythe),
+			ViewAction::Idle,
+			0.0,
+			0.0,
+		);
+		rig.show(scene, archetype, &rest, counts, Shake::default(), 0.0);
+		morphs(scene)
+	}
+
+	/// Asserts that showing the same counts again sent nothing.
+	fn unchanged(sent: &[Sent]) {
+		assert!(sent.is_empty(), "a count was sent again: {sent:?}");
+	}
+
+	#[test]
+	fn every_chamber_and_notch_is_lit_until_its_round_or_dive_is_spent() {
+		assert_eq!(Counts::FULL.chambers(), [0.0; 6]);
+		assert_eq!(
+			Counts {
+				rounds: 4,
+				..Counts::FULL
+			}
+			.chambers(),
+			[1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+		);
+		assert_eq!(
+			Counts {
+				rounds: 0,
+				..Counts::FULL
+			}
+			.chambers(),
+			[1.0; 6]
+		);
+		// A count outside the drum's six cannot make a seventh chamber or
+		// light one that does not exist.
+		assert_eq!(
+			Counts {
+				rounds: 99,
+				..Counts::FULL
+			}
+			.chambers(),
+			[0.0; 6]
+		);
+		assert_eq!(
+			Counts {
+				rounds: -3,
+				..Counts::FULL
+			}
+			.chambers(),
+			[1.0; 6]
+		);
+		assert_eq!(Counts::FULL.notches(), [0.0; 3]);
+		assert_eq!(
+			Counts {
+				dives: 1,
+				..Counts::FULL
+			}
+			.notches(),
+			[1.0, 1.0, 0.0]
+		);
+		assert_eq!(
+			Counts {
+				dives: 0,
+				..Counts::FULL
+			}
+			.notches(),
+			[1.0; 3]
+		);
+	}
+
+	#[test]
+	fn each_weapon_takes_its_own_count_on_its_own_part() {
+		let scene = Scene::new(leptoskit::scene3d::SceneId(1));
+		let mut rig = ViewmodelRig::spawn(&scene, crate::ink::LANTERN);
+		scene.take_ops();
+		// Three rounds left, two dives: the first three chambers and the
+		// first notch are spent, each named on its own part.
+		let loaded = Counts {
+			rounds: 3,
+			dives: 2,
+		};
+		let sent = shown(&mut rig, &scene, Archetype::Gun, loaded);
+		let expected = [
+			(Some("pistol_drum_chambers"), "spent_0", 1.0),
+			(Some("pistol_drum_chambers"), "spent_1", 1.0),
+			(Some("pistol_drum_chambers"), "spent_2", 1.0),
+			(Some("pistol_drum_chambers"), "spent_3", 0.0),
+			(Some("pistol_drum_chambers"), "spent_4", 0.0),
+			(Some("pistol_drum_chambers"), "spent_5", 0.0),
+			(Some("knife_notches"), "spent_0", 1.0),
+			(Some("knife_notches"), "spent_1", 0.0),
+			(Some("knife_notches"), "spent_2", 0.0),
+		];
+		assert_eq!(sent.len(), expected.len());
+		for (sent, expected) in sent.iter().zip(expected) {
+			assert_eq!(sent.0.as_deref(), expected.0);
+			assert_eq!(sent.1, expected.1);
+			assert_eq!(sent.2, expected.2);
+		}
+		// Shown again with the same counts, nothing is sent.
+		unchanged(&shown(&mut rig, &scene, Archetype::Gun, loaded));
+		// A shot puts out one chamber, and only that one.
+		let fired = Counts {
+			rounds: 2,
+			dives: 2,
+		};
+		assert_eq!(
+			shown(&mut rig, &scene, Archetype::Gun, fired),
+			[(
+				Some("pistol_drum_chambers".to_owned()),
+				"spent_3".to_owned(),
+				1.0
+			)]
+		);
+		// The knife in hand still carries its own count; switching back
+		// needs nothing resent, and the pistol's count is still its own.
+		unchanged(&shown(&mut rig, &scene, Archetype::Blade, fired));
+		let dived = Counts {
+			rounds: 2,
+			dives: 1,
+		};
+		assert_eq!(
+			shown(&mut rig, &scene, Archetype::Blade, dived),
+			[(Some("knife_notches".to_owned()), "spent_1".to_owned(), 1.0)]
+		);
+		unchanged(&shown(&mut rig, &scene, Archetype::Gun, dived));
+		// The reload lights the whole drum again, and each dive that
+		// comes back lights its notch, in order.
+		let full = Counts {
+			rounds: 6,
+			dives: 3,
+		};
+		let lit = shown(&mut rig, &scene, Archetype::Gun, full);
+		assert_eq!(lit.len(), 6, "four spent chambers and two notches");
+		assert!(lit.iter().all(|(_, _, weight)| *weight == 0.0));
+		unchanged(&shown(&mut rig, &scene, Archetype::Gun, full));
 	}
 
 	#[test]
