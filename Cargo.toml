@@ -91,6 +91,9 @@ leptoskit_bridge = { version = "=0.3.0" }
 leptoskit_bridge_ffi = { version = "=0.3.0", default-features = false }
 leptoskit_build = { version = "=0.3.0", default-features = false }
 leptoskit_l10n = { version = "=0.3.0" }
+# The native renderer's wire encoder, so a test can hold a screen to the
+# native host's per-node property budget.
+leptoskit_native = { version = "=0.3.0" }
 # The engine for native hosts and Web Audio for the browser are each turned
 # on where they run: the app's own build needs only the types.
 leptoskit_plugin_audio = { version = "=0.3.0", default-features = false }

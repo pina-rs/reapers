@@ -272,7 +272,7 @@ struct Kept {
 }
 
 thread_local! {
-	static KEPT: RefCell<HashMap<Kept, PathData>> = RefCell::new(HashMap::new());
+	static KEPT: RefCell<HashMap<Kept, Vec<PathData>>> = RefCell::new(HashMap::new());
 	static DRAWN: Cell<u64> = const { Cell::new(0) };
 	static ASKED: Cell<u64> = const { Cell::new(0) };
 }
@@ -291,18 +291,102 @@ pub fn asked() -> u64 {
 /// The path for `recipe` in Second Ink's hand: generated the first time it
 /// is asked for and kept from then on.
 pub fn path(recipe: &Recipe) -> PathData {
+	let layers = kept(recipe);
+	if layers.len() == 1 {
+		return layers.into_iter().next().expect("one layer");
+	}
+	PathData::from_commands(layers.iter().flat_map(PathData::commands).copied())
+		.expect("a drawn stroke is finite")
+}
+
+/// The paths `recipe` prints as: one when the stroke fits a printed layer,
+/// and more when the native host's per-node property budget asks for it to
+/// be cut at its subpaths. The layers print in order, in the same ink.
+///
+/// A halftone draws each dot as its own subpath, so the largest lamp prints
+/// in a small, bounded number of layers rather than one node over the host's
+/// limit.
+pub fn paths(recipe: &Recipe) -> Vec<PathData> {
+	kept(recipe)
+}
+
+/// The stroke for `recipe`, drawn once and kept with its printed layers.
+fn kept(recipe: &Recipe) -> Vec<PathData> {
 	ASKED.set(ASKED.get() + 1);
 	let key = Kept {
 		recipe: recipe.clone(),
 		roughness: SECOND_INK.roughness.to_bits(),
 	};
-	if let Some(path) = KEPT.with_borrow(|kept| kept.get(&key).cloned()) {
-		return path;
+	if let Some(kept) = KEPT.with_borrow(|kept| kept.get(&key).cloned()) {
+		return kept;
 	}
 	let path = generate(recipe, &SECOND_INK);
+	let kept = printed_layers(&path);
 	DRAWN.set(DRAWN.get() + 1);
-	KEPT.with_borrow_mut(|kept| kept.insert(key, path.clone()));
-	path
+	KEPT.with_borrow_mut(|cache| cache.insert(key, kept.clone()));
+	kept
+}
+
+/// The most canonical path text one printed layer carries: the native host
+/// refuses one node whose properties exceed 64 KiB (`MAX_NODE_PROPERTY_BYTES`
+/// in `leptoskit_wasm`), and this leaves room for the drawing's JSON and the
+/// plate's class string.
+const LAYER_TEXT: usize = 48 * 1024;
+
+/// `path` as the printed layers it takes: one when it fits, more when it
+/// does not, cut at subpath boundaries.
+///
+/// Every mark Second Ink draws is a set of shapes of its own: a halftone's
+/// dots, a pen's passes, a frame's edges. Separating them into layers prints
+/// the same ink in the same order. A single subpath is never cut: no mark
+/// draws one too long for a layer, and cutting it would break the shape.
+fn printed_layers(path: &PathData) -> Vec<PathData> {
+	if path.to_string().len() <= LAYER_TEXT {
+		return vec![path.clone()];
+	}
+	let commands = path.commands();
+	let mut layers = Vec::new();
+	let mut layer: Vec<PathCommand> = Vec::new();
+	// The combined canonical length of `layer`, separators included: two
+	// subpaths in one path are joined by a space.
+	let mut bytes = 0;
+	let mut start = 0;
+	for (index, command) in commands.iter().enumerate() {
+		if index > start && matches!(command, PathCommand::MoveTo(_)) {
+			let subpath = &commands[start..index];
+			let piece =
+				PathData::from_commands(subpath.iter().copied()).expect("a drawn stroke is finite");
+			let text = piece.to_string().len();
+			if bytes > 0 && bytes + 1 + text > LAYER_TEXT {
+				layers.push(
+					PathData::from_commands(std::mem::take(&mut layer))
+						.expect("a drawn stroke is finite"),
+				);
+				bytes = 0;
+			}
+			let separator = usize::from(!layer.is_empty());
+			layer.extend_from_slice(subpath);
+			bytes += separator + text;
+			start = index;
+		}
+	}
+	if start < commands.len() {
+		let subpath = &commands[start..];
+		let piece =
+			PathData::from_commands(subpath.iter().copied()).expect("a drawn stroke is finite");
+		let text = piece.to_string().len();
+		if bytes > 0 && bytes + 1 + text > LAYER_TEXT {
+			layers.push(
+				PathData::from_commands(std::mem::take(&mut layer))
+					.expect("a drawn stroke is finite"),
+			);
+		}
+		layer.extend_from_slice(subpath);
+	}
+	if !layer.is_empty() {
+		layers.push(PathData::from_commands(layer).expect("a drawn stroke is finite"));
+	}
+	layers
 }
 
 /// A generator for one shape, seeded by `seed`, filling with `fill`.
@@ -620,12 +704,24 @@ impl Ink {
 	}
 }
 
-/// One printed layer: strokes and fills in a box `width` by `height`
-/// points, stretched over its parent and lying beneath its content.
+/// One printed layer: paths that print in one `Vector` node, and the
+/// canonical text they carry.
+struct PrintedLayer {
+	paths: Vec<VectorPath>,
+	text_bytes: usize,
+}
+
+/// A plate: strokes and fills in a box `width` by `height` points, stretched
+/// over its parent and lying beneath its content.
+///
+/// A plate is one `Vector` node unless its ink would exceed the native
+/// host's per-node property budget, in which case it prints on a few layers
+/// stacked in order. A halftone's dots are spread across them, so the plate
+/// looks exactly as it did as one node.
 pub struct Plate {
 	width: f32,
 	height: f32,
-	paths: Vec<VectorPath>,
+	layers: Vec<PrintedLayer>,
 }
 
 impl Plate {
@@ -634,8 +730,28 @@ impl Plate {
 		Self {
 			width: width.max(1.0),
 			height: height.max(1.0),
-			paths: Vec::new(),
+			layers: Vec::new(),
 		}
+	}
+
+	/// Prints `path` on the plate, on the last layer when it has room and on
+	/// a layer of its own when it does not.
+	fn push(mut self, path: VectorPath) -> Self {
+		let text_bytes = path.data().to_string().len();
+		match self.layers.last_mut() {
+			Some(layer) if layer.text_bytes + 1 + text_bytes <= LAYER_TEXT => {
+				// A path in a layer follows another, joined to it by a space.
+				layer.text_bytes += 1 + text_bytes;
+				layer.paths.push(path);
+			}
+			_ => {
+				self.layers.push(PrintedLayer {
+					paths: vec![path],
+					text_bytes,
+				});
+			}
+		}
+		self
 	}
 
 	/// Strokes `recipe` in `ink` at `width` points.
@@ -644,8 +760,9 @@ impl Plate {
 		let stroke = leptoskit::prelude::Stroke::new(ink.into().paint(), width)
 			.expect("a positive width")
 			.round();
-		self.paths
-			.push(VectorPath::new(path(recipe)).stroke(stroke));
+		for piece in paths(recipe) {
+			self = self.push(VectorPath::new(piece).stroke(stroke.clone()));
+		}
 		self
 	}
 
@@ -664,8 +781,9 @@ impl Plate {
 			.round()
 			.dashes(&[on, off], 0.0)
 			.expect("positive dashes");
-		self.paths
-			.push(VectorPath::new(path(recipe)).stroke(stroke));
+		for piece in paths(recipe) {
+			self = self.push(VectorPath::new(piece).stroke(stroke.clone()));
+		}
 		self
 	}
 
@@ -673,26 +791,26 @@ impl Plate {
 	/// `ink`.
 	#[must_use]
 	pub fn fill(mut self, recipe: &Recipe, ink: impl Into<Ink>) -> Self {
-		self.paths
-			.push(VectorPath::new(path(recipe)).fill(ink.into().paint()));
+		let paint = ink.into().paint();
+		for piece in paths(recipe) {
+			self = self.push(VectorPath::new(piece).fill(paint));
+		}
 		self
 	}
 
 	/// Fills a plain box at `(x, y)`, `width` by `height`, in `ink`: a
 	/// flood, not a stroke, so it has no wobble.
 	#[must_use]
-	pub fn flood(mut self, x: f32, y: f32, width: f32, height: f32, ink: impl Into<Ink>) -> Self {
+	pub fn flood(self, x: f32, y: f32, width: f32, height: f32, ink: impl Into<Ink>) -> Self {
 		let flood = PathData::rect(x, y, width, height).expect("a finite box");
-		self.paths
-			.push(VectorPath::new(flood).fill(ink.into().paint()));
-		self
+		self.push(VectorPath::new(flood).fill(ink.into().paint()))
 	}
 
 	/// Fills the polygon through `points` in `ink`: a flat shape cut by
 	/// hand, such as a sheet's deckled edge. Like a flood, it has no wobble
 	/// of its own.
 	#[must_use]
-	pub fn shape(mut self, points: &[(f32, f32)], ink: impl Into<Ink>) -> Self {
+	pub fn shape(self, points: &[(f32, f32)], ink: impl Into<Ink>) -> Self {
 		let mut commands: Vec<PathCommand> = points
 			.iter()
 			.enumerate()
@@ -707,32 +825,60 @@ impl Plate {
 			.collect();
 		commands.push(PathCommand::Close);
 		let shape = PathData::from_commands(commands).expect("a finite shape");
-		self.paths
-			.push(VectorPath::new(shape).fill(ink.into().paint()));
-		self
+		self.push(VectorPath::new(shape).fill(ink.into().paint()))
 	}
 
 	/// The plate, stretched over its parent: lay it first inside a
 	/// `relative` box so it lies beneath the content and takes no room. It
 	/// never takes a press.
 	pub fn over(self) -> Element {
-		self.vector().class("absolute inset-0").enabled(false)
+		let mut vectors = self.vectors();
+		if vectors.len() == 1 {
+			return vectors.pop().expect("one vector").class("absolute inset-0");
+		}
+		View()
+			.class("absolute inset-0")
+			.enabled(false)
+			.aria_hidden(true)
+			.children(
+				vectors
+					.into_iter()
+					.map(|vector| vector.class("absolute inset-0")),
+			)
 	}
 
 	/// The plate at its own size, `width` by `height` points.
 	pub fn sized(self) -> Element {
 		let class = format!("w-[{}px] h-[{}px]", self.width, self.height);
-		self.vector().class(class).enabled(false)
+		let mut vectors = self.vectors();
+		if vectors.len() == 1 {
+			return vectors.pop().expect("one vector").class(class);
+		}
+		View()
+			.class(format!("relative {class}"))
+			.enabled(false)
+			.aria_hidden(true)
+			.children(
+				vectors
+					.into_iter()
+					.map(|vector| vector.class("absolute inset-0")),
+			)
 	}
 
-	fn vector(self) -> Element {
-		let mut vector =
-			Vector(ViewBox::new(0.0, 0.0, self.width, self.height).expect("a positive size"))
-				.scaling(VectorScaling::Stretch);
-		for path in self.paths {
-			vector = vector.path(path);
-		}
-		vector.aria_hidden(true)
+	/// One `Vector` element per printed layer, in print order. A plate never
+	/// takes a press, so every layer is inert.
+	fn vectors(self) -> Vec<Element> {
+		let view_box = ViewBox::new(0.0, 0.0, self.width, self.height).expect("a positive size");
+		self.layers
+			.into_iter()
+			.map(|layer| {
+				let mut vector = Vector(view_box).scaling(VectorScaling::Stretch);
+				for path in layer.paths {
+					vector = vector.path(path);
+				}
+				vector.aria_hidden(true).enabled(false)
+			})
+			.collect()
 	}
 }
 
@@ -866,6 +1012,74 @@ mod tests {
 			(count as f64 - expected).abs() < expected * 0.1,
 			"{count} dots"
 		);
+	}
+
+	/// The largest lamp prints a halftone too dense for one native node, so
+	/// its dots are spread over layers that each fit the host's budget. The
+	/// layers together print exactly the same ink, dot for dot.
+	#[test]
+	fn a_dense_halftone_prints_in_layers_that_fit_one_node() {
+		let recipe = Recipe::once(Mark::halftone(140.0, 140.0, 132.0), 0);
+		let whole = generate(&recipe, &SECOND_INK);
+		let layers = paths(&recipe);
+		assert!(layers.len() > 1, "the largest lamp prints in layers");
+		assert!(
+			layers.len() <= 20,
+			"a dense halftone must stay a bounded number of layers, not {}",
+			layers.len()
+		);
+		let mut rebuilt = Vec::new();
+		for layer in &layers {
+			assert!(
+				layer.to_string().len() <= LAYER_TEXT,
+				"a layer carries {} bytes of path, over the {LAYER_TEXT}-byte budget",
+				layer.to_string().len()
+			);
+			assert!(
+				matches!(layer.commands().first(), Some(PathCommand::MoveTo(_))),
+				"every layer starts a subpath"
+			);
+			rebuilt.extend_from_slice(layer.commands());
+		}
+		assert_eq!(
+			rebuilt,
+			whole.commands(),
+			"the layers print the same ink in the same order"
+		);
+	}
+
+	/// A plate's layers each keep to the budget, and the plate prints as
+	/// more than one node only when it must.
+	#[test]
+	fn a_plate_keeps_every_printed_layer_under_the_budget() {
+		let plate = Plate::new(284.0, 284.0)
+			.fill(
+				&Recipe::once(Mark::halftone(142.0, 142.0, 132.0), 0),
+				crate::theme::PAPER,
+			)
+			.fill(
+				&Recipe::once(Mark::waxing(142.0, 142.0, 132.0, 0.42), 0),
+				crate::theme::PAPER,
+			)
+			.stroke(
+				&Recipe::twice(Mark::circle(142.0, 142.0, 135.0), 3),
+				crate::theme::PAPER,
+				1.4,
+			);
+		assert!(plate.layers.len() > 1, "the largest lamp prints in layers");
+		for layer in &plate.layers {
+			assert!(
+				layer.text_bytes <= LAYER_TEXT,
+				"a layer carries {} bytes of path",
+				layer.text_bytes
+			);
+		}
+		let small = Plate::new(40.0, 40.0).stroke(
+			&Recipe::once(Mark::line(0.0, 0.0, 40.0, 0.0), 1),
+			crate::theme::PAPER,
+			1.0,
+		);
+		assert_eq!(small.layers.len(), 1, "a small plate is one node");
 	}
 
 	#[test]

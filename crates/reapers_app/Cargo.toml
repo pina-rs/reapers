@@ -129,6 +129,7 @@ leptoskit_plugin_permissions = { workspace = true, optional = true }
 
 [dev-dependencies]
 futures = { version = "0.3", features = ["executor"] }
+leptoskit_native = { workspace = true, features = ["serde"] }
 leptoskit_testing = { workspace = true }
 
 # The end-to-end test (`tests/devnet.rs`): the desktop's HTTP for the
