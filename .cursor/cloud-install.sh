@@ -15,7 +15,7 @@ export DEBIAN_FRONTEND=noninteractive
 export PATH="/usr/local/bin:${CARGO_HOME:-$HOME/.cargo}/bin:${PATH}"
 
 AGAVE_VERSION=v4.1.0
-PINA_VERSION=0.24.0
+PINA_VERSION=0.25.1
 LEPTOSKIT_REV=44cfd118a6ab5aa6e98eb641048fa307c91e47d2
 PG_BIN=/usr/lib/postgresql/17/bin
 AGAVE_BIN="${HOME}/.local/share/solana/install/active_release/bin"

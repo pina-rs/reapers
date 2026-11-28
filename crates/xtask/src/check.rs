@@ -313,7 +313,7 @@ pub fn run(root: &Path, fast: bool) -> Report {
 /// when it lacks something a step needs.
 fn plan(root: &Path, fast: bool) -> Outcome<Plan> {
 	for (program, fix) in [
-		("pina", "cargo install pina_cli --version 0.24.0 --locked"),
+		("pina", "cargo install pina_cli --version 0.25.1 --locked"),
 		(
 			"cargo-build-sbf",
 			"install Solana's CLI (Agave), which brings the platform tools: https://docs.anza.xyz/cli/install",
