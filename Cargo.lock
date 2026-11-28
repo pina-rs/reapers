@@ -6436,6 +6436,7 @@ dependencies = [
  "leptoskit_bridge",
  "leptoskit_build",
  "leptoskit_l10n",
+ "leptoskit_native",
  "leptoskit_plugin_audio",
  "leptoskit_plugin_crypto",
  "leptoskit_plugin_haptics",

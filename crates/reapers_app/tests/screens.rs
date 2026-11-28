@@ -2,9 +2,12 @@
 //! engine (which also checks every Tailwind class it uses), and the main
 //! journeys work end to end against the offline and simnet keepers.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use futures::executor::block_on;
+use leptoskit::native::Element;
+use leptoskit_native::wire::encode_binary_into;
 use leptoskit_testing::Finder;
 use leptoskit_testing::WidgetTester;
 use reactive_graph::owner::Owner;
@@ -33,6 +36,9 @@ struct Harness {
 	game: Game,
 	navigation: Navigation,
 	tester: WidgetTester,
+	/// The element tree the tester last mounted, for the tests that hold a
+	/// screen to the native host's node budget.
+	last: Rc<RefCell<Option<Element>>>,
 }
 
 impl Harness {
@@ -50,12 +56,23 @@ impl Harness {
 			game
 		});
 		let screen = navigation.clone();
-		let tester = WidgetTester::new(move || owner.with(|| screen.render()), 390.0, 844.0)
-			.expect("the first screen mounts");
+		let last = Rc::new(RefCell::new(None));
+		let keep = last.clone();
+		let tester = WidgetTester::new(
+			move || {
+				let element = owner.with(|| screen.render());
+				*keep.borrow_mut() = Some(element.clone());
+				element
+			},
+			390.0,
+			844.0,
+		)
+		.expect("the first screen mounts");
 		Self {
 			game,
 			navigation,
 			tester,
+			last,
 		}
 	}
 
@@ -118,9 +135,88 @@ impl Harness {
 		assert!(self.has("oath-drawn"), "{}", self.tester.tree());
 		self.tap("oath-enter");
 	}
+
+	/// The element tree the tester last mounted.
+	fn screen(&self) -> Element {
+		self.last.borrow().clone().expect("the screen has rendered")
+	}
 }
 
 const SAINT: Nft = Nft::new(NftCollection::DegenApes, 1);
+
+/// The most one node's properties may take on a native host: `node_set_props`
+/// refuses anything longer (`MAX_NODE_PROPERTY_BYTES` in `leptoskit_wasm`).
+const NATIVE_NODE_LIMIT: usize = 64 * 1024;
+
+/// A node's measured payload, and what it is, for a failure or a report.
+struct Measured {
+	bytes: usize,
+	what: String,
+}
+
+/// Every node in `element`, measured with the native guest's own encoder
+/// (`leptoskit_native::wire::encode_binary_into`, which the Android and iOS
+/// guests call), worst first. The style is always sent, though the guest
+/// leaves a default one out, so the measure is never under the real payload.
+fn measure(element: &Element) -> Vec<Measured> {
+	fn walk(element: &Element, next: &mut usize, out: &mut Vec<Measured>) {
+		let mut bytes = Vec::new();
+		encode_binary_into(
+			&mut bytes,
+			&element.props,
+			Some(&element.style),
+			element.classes().classes(),
+			false,
+			None,
+			None,
+			None,
+		);
+		let id = *next;
+		*next += 1;
+		let classes: String = element.classes().classes().chars().take(120).collect();
+		out.push(Measured {
+			bytes: bytes.len(),
+			what: format!(
+				"node {id} {:?} class=[{classes}] test_id={:?} label={:?}",
+				element.kind,
+				element.props.test_id(),
+				element.props.accessibility_label,
+			),
+		});
+		for child in &element.children {
+			walk(child, next, out);
+		}
+	}
+
+	let mut out = Vec::new();
+	let mut next = 1;
+	walk(element, &mut next, &mut out);
+	out.sort_by_key(|node| std::cmp::Reverse(node.bytes));
+	out
+}
+
+/// Asserts every node fits the native host's budget, printing the worst
+/// node so a run with `--nocapture` shows what a screen costs.
+fn fits_a_native_node(named: &str, element: &Element) {
+	let measured = measure(element);
+	let worst = measured.first().expect("an element tree has a root");
+	println!(
+		"native props: {named}: {} nodes, worst node {} bytes of the {NATIVE_NODE_LIMIT} allowed",
+		measured.len(),
+		worst.bytes,
+	);
+	if worst.bytes > NATIVE_NODE_LIMIT {
+		for node in measured.iter().take(3) {
+			println!("native props:   {} bytes: {}", node.bytes, node.what);
+		}
+	}
+	assert!(
+		worst.bytes <= NATIVE_NODE_LIMIT,
+		"{named}: one node is {} bytes, over the native {NATIVE_NODE_LIMIT}: {}",
+		worst.bytes,
+		worst.what
+	);
+}
 
 #[test]
 fn the_main_screen_gives_the_reaper_a_visible_phone_sized_stage() {
@@ -372,6 +468,41 @@ fn every_screen_renders_for_a_bound_player() {
 	harness.open(Route::Codex);
 	harness.tap("codex-soul");
 	assert!(harness.shows(En.soul_marks().to_uppercase().as_str()));
+}
+
+/// The native host refuses one node whose properties exceed 64 KiB, and the
+/// sanctum's lamp once sent a halftone of about 630 KiB as one `Vector` node:
+/// every screen was refused with "render property limit exceeded; reload the
+/// guest". A plate now prints its path in layers, so every screen fits, and
+/// the lamp at its largest (the 132-point disc a tall phone asks for) does
+/// too.
+#[test]
+fn every_screen_fits_the_native_node_property_limit() {
+	let mut harness = Harness::offline();
+	harness.take_oath();
+	for route in [
+		Route::Index,
+		Route::Oath,
+		Route::Kit,
+		Route::Armory,
+		Route::Vault,
+		Route::Codex,
+		Route::Rifts,
+		Route::Colophon,
+		Route::Roster,
+		Route::Studio,
+		Route::Practice,
+		Route::Simnet,
+	] {
+		harness.open(route.clone());
+		fits_a_native_node(&format!("{route:?}"), &harness.screen());
+	}
+	// The largest lamp a stage asks for, on a tall phone, without a screen
+	// around it.
+	fits_a_native_node(
+		"lamp at 132 points",
+		&reapers_app::ui::kit::lamp(132.0, 0.42, reapers_app::theme::PAPER, 11),
+	);
 }
 
 /// Second Ink's strokes are generated once and kept (`ui::ink`): a screen
