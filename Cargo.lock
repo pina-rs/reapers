@@ -4340,6 +4340,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "leptoskit_skribble"
+version = "0.3.0"
+source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+dependencies = [
+ "leptoskit",
+ "skribble_core",
+]
+
+[[package]]
 name = "leptoskit_testing"
 version = "0.3.0"
 source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
@@ -6437,6 +6446,7 @@ dependencies = [
  "leptoskit_plugin_store",
  "leptoskit_plugin_websocket",
  "leptoskit_router",
+ "leptoskit_skribble",
  "leptoskit_testing",
  "leptoskit_xr",
  "num-traits",
@@ -7446,6 +7456,19 @@ name = "siphasher"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
+
+[[package]]
+name = "skribble_core"
+version = "0.1.0"
+source = "git+https://github.com/openbudgetfun/skribble?rev=20af15049b3af35885dac03d546306b7a3e33c3a#20af15049b3af35885dac03d546306b7a3e33c3a"
+dependencies = [
+ "skribble_rough",
+]
+
+[[package]]
+name = "skribble_rough"
+version = "0.1.0"
+source = "git+https://github.com/openbudgetfun/skribble?rev=20af15049b3af35885dac03d546306b7a3e33c3a#20af15049b3af35885dac03d546306b7a3e33c3a"
 
 [[package]]
 name = "slab"
