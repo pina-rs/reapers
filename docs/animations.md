@@ -2,7 +2,7 @@
 
 Open **Animations · 32 states** in the [Reaper studio](preview.md). Choose a group and a clip, pause it, scrub any pose, replay it, or slow it to quarter speed. **Inspect contact pose** goes straight to an attack's contact frame. Change calling, birth traits and equipment in the same studio. Everything is an unsaved specimen.
 
-The six reapers have separate spirit and humanoid performances. Spirit form keeps the floating silhouette. Humanoid form has shaped thighs, kneecaps, calves and feet, with foot targets and two-bone IK solved in Blender. Walking has heel contact, grounded support, toe-off and swing clearance. Running adds flight. Jump, dodge and dash have bounded local movement and return to their starting position. A future third-person controller must supply matching world speed and terrain adaptation.
+The six reapers have separate spirit and humanoid performances. Spirit form keeps the floating silhouette. Humanoid form has shaped thighs, kneecaps, calves and feet, with foot targets and two-bone IK solved in Blender. Walking has heel contact, grounded support, toe-off and swing clearance. Running adds flight. The jump and the rising uppercut drive out of a crouch into the flight's own speed and land into the knees at the speed they fall (`locomotion.LEAPS`), so the pelvis never jumps from still to flying; the uppercut leaves the floor just before its fist lands. The land clip comes in falling the same way. Jump, dodge and dash have bounded local movement and return to their starting position. A future third-person controller must supply matching world speed and terrain adaptation.
 
 ## Faces and appearance
 
@@ -132,7 +132,7 @@ What leptoskit cannot do yet:
 
 ## Build and review
 
-`ReaperMotion` in `reapers_rules` owns clip IDs, durations, loop flags, contact fractions and weapon capabilities. `cargo xtask build-art` writes those timings to `art/build/motions.json`; `art/blender/lib/motion.py` authors the poses and bakes them at 30 FPS into matching NLA tracks. The renderer plays the exported GLB clips and never reimplements joint animation; cloth morphs follow the same clock and preserve genome traits.
+`ReaperMotion` in `reapers_rules` owns clip IDs, durations, loop flags, contact fractions and weapon capabilities. `cargo xtask build-art` writes those timings to `art/build/motions.json`; `art/blender/lib/motion.py` authors the poses and bakes them at 60 keys a second into matching NLA tracks, with the robe's `sway_x`, `sway_y` and `billow` weights (and the Hollow's lantern) keyed from the body's own motion by a damped spring. The renderer plays the exported GLB clips and never reimplements joint animation or that cloth: it sets only the genome and fit morphs by hand, and must not set those three, since a weight set by hand overrides the clip's. `CLIPS_SWAY_THE_ROBE` in `crates/reapers_app/src/render/cloth.rs` says whether the committed models key them: until they do, the stage stirs the robe by its own clock, and a test fails as soon as the models carry the keys and the flag says otherwise. gltfpack keeps a reaper's clips at 60 keys a second (`REAPER_GLTFPACK_FLAGS` in `crates/xtask/src/art.rs`).
 
 ```sh
 cargo xtask build-art reapers
@@ -146,11 +146,22 @@ blender --background --python-exit-code 1 --python art/blender/reapers.py -- \
 blender --background --python-exit-code 1 --python art/blender/review_motions.py -- \
   --class harvester --clip finisherReap --phase 0.52 \
   --out art/build/previews/finisher_reap.png
+
+# Every clip of a class in five timed poses, eight clips to a page.
+blender --background --python-exit-code 1 --python art/blender/review_catalogue.py -- \
+  --class harvester --form humanoid --out art/build/motion-review
+
+# How fluid a clip is: the weapon tip's and both wrists' paths over ghosted poses.
+blender --background --python-exit-code 1 --python art/blender/review_trail.py -- \
+  --class harvester --clip finisherReap \
+  --out art/build/previews/trail_harvester_finisherReap.png
 ```
 
-Only `cargo xtask build-art` writes `assets/models`, compressed; a model built by hand into `art/build/models` is for review. Commit the source and all rebuilt models together, and rebuild the app after changing one: its `build.rs` mirrors `assets/models` into the bundle. Reduced-motion settings stop automatic character motion as well as rotation; see "Reduced motion" above.
+`--phase` runs from 0, the clip's first frame, to 1, its last. All three read the models in `art/build/models` and take `--humanoid` (`--form humanoid` for the catalogue) and `--cel`. On a trail sheet each path has a dot at every key, at the 60 keys a second the clips are baked at, so bunched dots are slow and spread ones fast; a green dot marks a dead stop mid-clip and a red one a flap of a joint of that arm: a joint snapping onto its bind pose (the stiff flap a key pose that left a joint out once made) or jittering out and back. The script prints each path's length, top speed, stops and flaps, and a `FLAP` line naming each flapping joint. [The art README](../art/blender/README.md#motion) has every option.
 
-`cargo xtask check` checks that every shipped model comes from a script and was packed by the pinned gltfpack. The checks of the clip catalogue itself (every clip, its joint tracks, durations, finite samples and loop seams) and of playback (one-shot completion, replay, pause, seeking and speed) come back with the renderer on `leptoskit_3d`.
+Only `cargo xtask build-art` writes `assets/models`, compressed; a model built by hand into `art/build/models` is for review. Commit the source and all rebuilt models together, and rebuild the app after changing one: its `build.rs` mirrors `assets/models` into the bundle. Reduced-motion settings stop automatic character motion as well as rotation; manual timeline scrubbing remains available. See "Reduced motion" above.
+
+`cargo xtask check` checks that every shipped model comes from a script, was packed by the pinned gltfpack and is within its budget (`cargo xtask build-art --report`). The checks of the clip catalogue itself (every clip, its joint tracks, durations, finite samples and loop seams) and of playback (one-shot completion, replay, pause, seeking and speed) come back with the renderer on `leptoskit_3d`.
 
 ## Gesture references
 

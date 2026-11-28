@@ -1,17 +1,27 @@
 """The bell: the mourner's weapon.
 
-A heavy handbell carried mouth down, below the hand that holds it. The light
-inside its mouth is the one light on it.
+A heavy iron handbell on a short wooden haft, carried mouth down below the
+hand that holds it (art bible 6.4). Its clapper is the one light on it: a
+small coal (`bell_light`) on an iron stem (`bell_clapper`), hanging out past
+the lip where it came to rest, so it shows from every side as one small,
+deliberate point. A band of the owner's gold stands proud of the haft at the
+hand, square at both edges, so it prints as a ring.
 """
 
 import math
 
-from mathutils import Vector, noise
+from mathutils import Matrix, Vector, noise
 
 from lib import core
-from lib.armoury import finish
+from lib.armoury import band, finish
 
 LIP = -0.36
+
+# The bell is modelled at a handbell's size and then grown from its crown, so
+# it breaks out past its bearer's body line however it is held.
+CROWN = -0.092
+GROWTH = 1.3
+GROWN = Matrix.Translation((0, 0, CROWN)) @ Matrix.Scale(GROWTH, 4) @ Matrix.Translation((0, 0, -CROWN))
 
 
 def build():
@@ -21,36 +31,32 @@ def build():
     metal = core.material("metal")
     wood = core.material("wood")
 
-    # A turned handle: a pommel, a waist for the fingers and a foot.
+    # A turned handle: a cut knob, a waist for the fingers, and a straight
+    # foot the band stands proud of.
     finish(
         core.revolve(
             "bell_handle",
             [
-                (0.0, 0.122),
-                (0.01, 0.121),
-                (0.019, 0.118),
-                (0.027, 0.112),
-                (0.032, 0.104),
-                (0.034, 0.095),
-                (0.033, 0.087),
-                (0.029, 0.08),
-                (0.024, 0.075),
-                (0.02, 0.071),
-                (0.019, 0.064),
-                (0.025, 0.054),
-                (0.029, 0.03),
-                (0.03, 0.0),
-                (0.028, -0.03),
-                (0.023, -0.05),
-                (0.02, -0.058),
+                (0.0, 0.124),
+                (0.022, 0.12),
+                (0.031, 0.108),
+                (0.031, 0.088),
+                (0.022, 0.078),
+                (0.018, 0.068),
+                (0.024, 0.056),
+                (0.026, 0.03),
+                (0.025, 0.0),
+                (0.025, -0.058),
                 (0.0, -0.058),
             ],
             wood,
             root,
-            segments=28,
+            segments=10,
         ),
         wear_boost=1.4,
     )
+
+    band("bell_band", root, -0.05, -0.024, radius=0.035)
 
     # The yoke that fixes the handle to the crown of the bell.
     finish(
@@ -87,71 +93,66 @@ def build():
 
     # Out from the crown, over the shoulder, down the waist and around a
     # thick lip, then back up the inside.
-    finish(
-        core.shade_smooth(
-            core.revolve(
-                "bell_body",
-                [
-                    (0.0, -0.092),
-                    (0.034, -0.094),
-                    (0.052, -0.1),
-                    (0.062, -0.112),
-                    (0.066, -0.126),
-                    (0.071, -0.13),
-                    (0.071, -0.138),
-                    (0.066, -0.142),
-                    (0.067, -0.18),
-                    (0.071, -0.225),
-                    (0.079, -0.268),
-                    (0.091, -0.304),
-                    (0.103, -0.326),
-                    (0.112, -0.334),
-                    (0.117, -0.346),
-                    (0.114, LIP + 0.003),
-                    (0.106, LIP),
-                    (0.097, LIP + 0.005),
-                    (0.09, -0.335),
-                    (0.078, -0.3),
-                    (0.066, -0.262),
-                    (0.058, -0.2),
-                    (0.055, -0.13),
-                    (0.0, -0.108),
-                ],
-                metal,
-                root,
-                segments=48,
-                shape=worn,
-            ),
-            angle=50,
-        ),
-        wear_boost=2.0,
+    body = core.revolve(
+        "bell_body",
+        [
+            (0.0, -0.092),
+            (0.034, -0.094),
+            (0.052, -0.1),
+            (0.062, -0.112),
+            (0.066, -0.126),
+            (0.071, -0.13),
+            (0.071, -0.138),
+            (0.066, -0.142),
+            (0.067, -0.18),
+            (0.071, -0.225),
+            (0.079, -0.268),
+            (0.091, -0.304),
+            (0.103, -0.326),
+            (0.112, -0.334),
+            (0.117, -0.346),
+            (0.114, LIP + 0.003),
+            (0.106, LIP),
+            (0.097, LIP + 0.005),
+            (0.09, -0.335),
+            (0.078, -0.3),
+            (0.066, -0.262),
+            (0.058, -0.2),
+            (0.055, -0.13),
+            (0.0, -0.108),
+        ],
+        metal,
+        root,
+        segments=48,
+        shape=worn,
     )
+    body.data.transform(GROWN)
+    finish(core.shade_smooth(body, angle=50), wear_boost=2.0)
 
-    # The clapper hangs to one side, where it came to rest.
-    rest = Vector((0.03, 0.008, LIP - 0.028))
-    finish(
-        core.tube(
-            "bell_clapper",
-            core.bezier([(0, 0, -0.11), (0.008, 0.002, -0.2), (0.021, 0.006, -0.3), rest], samples=6),
-            # A thin rod that ends in a ball.
-            lambda t: 0.0055 + 0.019 * math.sqrt(max(0.0, 1 - ((t - 0.88) / 0.115) ** 2)),
-            wood,
-            root,
-            sides=10,
-        ),
-        wear_boost=1.5,
+    # The clapper hangs to one side, where it came to rest: an iron stem
+    # out past the lip, and on its end a small coal, the mourner's one light.
+    rest = Vector((0.03, 0.006, LIP - 0.03))
+    stem = core.tube(
+        "bell_clapper",
+        core.bezier([(0, 0, -0.11), (0.006, 0.002, -0.22), (0.02, 0.005, -0.32), rest], samples=4),
+        lambda t: 0.0068 - 0.0012 * t,
+        metal,
+        root,
+        sides=6,
     )
+    stem.data.transform(GROWN)
+    finish(stem, wear_boost=1.6)
 
-    # The mourner's one light fills the mouth and sags just below the lip,
-    # so it shows as a sliver from the side, with the clapper dark against
-    # it, and through every chip.
-    core.revolve(
+    drop = Vector((0.006, 0.001, -0.052))
+    light = core.tube(
         "bell_light",
-        [(0.0, LIP - 0.007), (0.04, LIP - 0.006), (0.075, LIP - 0.002), (0.093, LIP + 0.006), (0.09, LIP + 0.03)],
+        [rest - drop * 0.08 + drop * step / 7 for step in range(8)],
+        # A tear: drawn to the stem at its top, round at its foot.
+        lambda t: 0.0035 + 0.0145 * math.sin(math.pi * min(1.0, t**0.7)) ** 0.75,
         core.material("accent"),
         root,
-        segments=32,
-        shape=lambda angle, radius, height: (radius * (1 + 0.03 * math.cos(angle * 2 + 0.7)), height),
+        sides=8,
     )
+    light.data.transform(GROWN)
 
     return root

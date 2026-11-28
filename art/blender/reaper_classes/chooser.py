@@ -1,73 +1,104 @@
 """The chooser: the one who picks who falls, then strikes once.
 
-Silhouette: a wing of feathers raised over one shoulder and a spear leaning
-the other way, on a slim, upright body. The outline reads as a lopsided "X".
+Silhouette: a pair of carrion wings on bone arms behind square shoulders, a
+great faceted bone helm, and a spear stood at the weapon side like a
+verdict already given. The outline reads as a tall "Y" with one hard
+vertical beside it: the wings are the head and shoulder line, the spear is
+the weapon side, and the spear is the figure's one asymmetry.
+
+Three families show: the surcoat and the cloth at the throat (`cloth`),
+the feathers (`feather`), and the helm, the wings' arms and the hands
+(`bone`). Cobalt is the darkest light, so the bone carries the figure's
+value (docs/art-bible.md 6.2). Each wing has seven large primaries, pointed
+and longest at the tip, and every mantle is a pair of wings, so the class
+reads as winged whatever it wears.
 """
 
 import math
-import random
 
 import bmesh
-from mathutils import Vector
+import bpy
+from mathutils import Matrix, Vector
 
 from lib import cloth, core
 from lib.figure import HEAD_HEIGHT, NECK_HEIGHT, SHOULDER_HEIGHT, arms, eyes, finish, void_head
 
-ROBE_TOP = SHOULDER_HEIGHT + 0.06
-ROBE_HEM = 0.1
+ROBE_TOP = SHOULDER_HEIGHT + 0.07
+ROBE_HEM = 0.06
 
-# The spear leans away from the wing, and the wing is rooted behind the
-# off-hand shoulder. Those two diagonals are the whole silhouette.
-SPEAR_LEAN = math.radians(27)
-WING_SHOULDER = Vector((0.2, 0.0, SHOULDER_HEIGHT))
-WING_ROOT = Vector((0.15, 0.075, SHOULDER_HEIGHT + 0.015))
+# A surcoat cut square at the shoulder, with a hard corner where the flat
+# of the shoulder turns down the arm, close at the waist and falling
+# straight to a wide hem: (depth, half-width, half-depth) from the collar.
+SURCOAT = ((0.0, 0.12, 0.1), (0.028, 0.268, 0.132), (0.07, 0.272, 0.14), (0.2, 0.235, 0.135), (0.36, 0.162, 0.112), (0.52, 0.18, 0.135), (1.0, 0.29, 0.25))
 
-HELM_CENTRE = Vector((0, -0.012, HEAD_HEIGHT))
-HELM_WIDTH = 0.128
-HELM_DEPTH = 0.14
+# A broad belt round the waist, standing proud of the surcoat: the one
+# break in the column, and a ledge for the off hand.
+BELT = (1.06, 1.15, 0.024)
+
+# The shoulders, square with the surcoat's corners.
+SHOULDER_X = 0.25
+
+# Every wing grows from behind its shoulder blade.
+WING_ROOT = Vector((0.1, 0.11, SHOULDER_HEIGHT - 0.07))
+
+# The middle of every helm. A helm is about 1.3 times a head, carved in
+# planes, and the eye line lib/face.py draws the lights on runs through its
+# visor (`EYE`, above the middle, for each helm in turn).
+HELM_CENTRE = Vector((0, -0.006, HEAD_HEIGHT + 0.004))
+EYE = (0.008, 0.0, 0.037)
 
 
 def build():
-    """The one who picks who falls: one wing, one spear, a hidden face."""
+    """The one who picks who falls: wings, a bone helm, an upright spear."""
 
     root = core.empty("reaper")
     cloth_mat = core.material("cloth")
 
-    # A slim coat, its hem carried sideways as if a wind crossed the figure.
+    # Four hems. None sweeps or leans: the chooser stands upright, and its
+    # one asymmetry is the spear.
     hems = [
-        (-0.26, dict(tatter=0.3, tears=6, slits=8, fold_depth=0.14, seed=41, lean=0.06)),
-        (-0.36, dict(tatter=0.38, tears=9, slits=14, fold_depth=0.16, seed=42, lean=0.1)),
-        (-0.18, dict(tatter=0.24, tears=4, slits=5, fold_depth=0.12, seed=43)),
-        (-0.3, dict(tatter=0.34, tears=7, slits=10, fold_depth=0.18, seed=44, lean=0.17)),
+        dict(tatter=0.2, tears=4, slits=4, fold_depth=0.1, seed=41),
+        dict(tatter=0.34, tears=7, slits=8, fold_depth=0.12, seed=42),
+        dict(tatter=0.16, tears=3, slits=2, fold_depth=0.09, seed=43),
+        dict(tatter=0.28, tears=5, slits=10, fold_depth=0.13, seed=44),
     ]
 
-    for index, (sweep, hem) in enumerate(hems):
+    for index, hem in enumerate(hems):
         robe = cloth.robe(
             f"robe_{index}",
             cloth_mat,
             root,
             top=ROBE_TOP,
             hem=ROBE_HEM,
-            profile=((0.0, 0.11, 0.1), (0.05, 0.19, 0.12), (0.13, 0.205, 0.125), (0.4, 0.15, 0.125), (0.74, 0.185, 0.16), (1.0, 0.25, 0.22)),
-            rings=48,
-            segments=112,
+            profile=SURCOAT,
+            folds=(3, 5, 11),
+            rings=40,
+            segments=96,
             **hem,
         )
-        finish(_sweep(robe, sweep), seed=index)
+        finish(_belt(robe, *BELT), seed=index)
 
-    weapon_arm, _ = arms(
+    # The weapon hand closes on the haft with no turn of its own, as every
+    # class's does, so the spear meets the thrust level with the ground
+    # where lib/motion.py aims it.
+    arms(
         root,
-        weapon_side_path=[(-0.2, 0.0, SHOULDER_HEIGHT - 0.03), (-0.29, -0.01, 1.39), (-0.25, -0.2, 1.31)],
-        off_side_path=[(0.2, 0.0, SHOULDER_HEIGHT - 0.03), (0.29, 0.02, 1.3), (0.3, -0.04, 1.02)],
-        sleeve_shoulder=0.07,
-        sleeve_cuff=0.088,
-        droop=0.14,
+        # The upper arm hangs and the forearm points ahead, so the fist
+        # stands out from the hip with the haft upright in it.
+        weapon_side_path=[(-SHOULDER_X, 0.0, SHOULDER_HEIGHT - 0.03), (-0.335, 0.06, 1.31), (-0.38, -0.05, 1.25)],
+        # The off hand closes into a fist at the belt.
+        off_side_path=[(SHOULDER_X, 0.0, SHOULDER_HEIGHT - 0.03), (0.32, 0.07, 1.33), (0.27, 0.0, 1.16)],
+        sleeve_shoulder=0.074,
+        sleeve_cuff=0.082,
+        droop=0.05,
+        off_curl=1.0,
+        tatter=0.12,
     )
 
-    # Rolling the wrist is what leans the spear: its point away from the
-    # wing, its butt across the body.
-    socket = next(child for child in weapon_arm.children_recursive if child.name == "socket_weapon")
-    socket.rotation_euler = (0, -SPEAR_LEAN, 0)
+    # A fist at the belt, the back of the hand turned out and the palm in
+    # toward the thigh.
+    fist = next(child for child in root.children_recursive if child.name == "arm_l_hand")
+    fist.rotation_euler = (math.radians(92), math.radians(12), math.radians(-10))
 
     head = core.empty("head", root, location=(0, 0, NECK_HEIGHT))
     _heads(head)
@@ -76,30 +107,116 @@ def build():
     return root
 
 
-def _sweep(robe, amount):
-    """Carries the hem `amount` metres sideways, more the lower it hangs.
-
-    Every shape key moves alike, so the cloth still stirs as the game expects.
-    """
-
-    offsets = [amount * max(0.0, (ROBE_TOP - vertex.co.z) / (ROBE_TOP - ROBE_HEM)) ** 2 for vertex in robe.data.vertices]
-
-    for vertex, offset in zip(robe.data.vertices, offsets):
-        vertex.co.x += offset
-
-    for key in robe.data.shape_keys.key_blocks:
-        for point, offset in zip(key.data, offsets):
-            point.co.x += offset
-
-    return robe
-
-
 def _smooth(value):
     """Eases 0..1 in and out, and holds outside it."""
 
     value = max(0.0, min(1.0, value))
 
     return value * value * (3 - 2 * value)
+
+
+def _belt(robe, low, high, proud):
+    """Girds `robe` with a belt from height `low` to `high`, `proud` outside
+    the surcoat: the cloth is cut along both edges, twice, so the belt
+    steps out of it square, and the band is drawn true round the waist
+    rather than following the folds.
+
+    Every shape key moves with the cloth it belongs to, so the belt sways
+    with the robe; a humanoid fit draws it back into the robe's surface."""
+
+    mesh = bmesh.new()
+    mesh.from_mesh(robe.data)
+
+    for height in (low - 0.005, low, high, high + 0.005):
+        geometry = mesh.verts[:] + mesh.edges[:] + mesh.faces[:]
+        bmesh.ops.bisect_plane(mesh, geom=geometry, plane_co=(0, 0, height), plane_no=(0, 0, 1))
+
+    shapes = mesh.verts.layers.shape.values()
+    band = [vertex for vertex in mesh.verts if low - 1e-5 <= vertex.co.z <= high + 1e-5]
+
+    for vertex in band:
+        x, y = vertex.co.x, vertex.co.y
+        turn = math.atan2(y, x)
+        # The band's own ellipse: the widest the surcoat comes at this
+        # height, so every fold is covered.
+        width, depth = _radii(vertex.co.z)
+        target = Vector((math.cos(turn) * (width * 1.035 + proud), math.sin(turn) * (depth * 1.035 + proud), vertex.co.z))
+        shift = target - vertex.co
+        vertex.co = target
+
+        for shape in shapes:
+            vertex[shape] += shift
+
+    mesh.to_mesh(robe.data)
+    mesh.free()
+
+    return robe
+
+
+def _radii(height):
+    """The surcoat's half-width and half-depth at `height`, before folds."""
+
+    depth = (ROBE_TOP - height) / (ROBE_TOP - ROBE_HEM)
+
+    for (d0, w0, t0), (d1, w1, t1) in zip(SURCOAT, SURCOAT[1:]):
+        if depth <= d1:
+            blend = _smooth((depth - d0) / (d1 - d0))
+
+            return w0 + (w1 - w0) * blend, t0 + (t1 - t0) * blend
+
+    return SURCOAT[-1][1:]
+
+
+# Planes ------------------------------------------------------------------
+
+
+def _solid(name, rings, mat, cap_top=True, cap_bottom=True):
+    """A block skinned over `rings`, equal-length loops from one end to the
+    other, with flat faces."""
+
+    mesh = bmesh.new()
+    rows = [[mesh.verts.new(point) for point in ring] for ring in rings]
+    count = len(rows[0])
+
+    for upper, lower in zip(rows, rows[1:]):
+        for index in range(count):
+            follow = (index + 1) % count
+            mesh.faces.new((upper[index], lower[index], lower[follow], upper[follow]))
+
+    if cap_top:
+        mesh.faces.new(rows[0])
+
+    if cap_bottom:
+        mesh.faces.new(list(reversed(rows[-1])))
+
+    return core.object_from_bmesh(name, mesh, mat, smooth=False)
+
+
+def _box(name, low, high):
+    """A cutter: the box between corners `low` and `high`."""
+
+    (x0, y0, z0), (x1, y1, z1) = low, high
+    ring = lambda y: [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]  # noqa: E731
+
+    return _solid(name, [ring(y0), ring(y1)], core.material("bone"))
+
+
+def _cut(target, cutters):
+    """Cuts `cutters` out of `target` and removes them."""
+
+    for cutter in cutters:
+        modifier = target.modifiers.new("Cut", "BOOLEAN")
+        modifier.operation = "DIFFERENCE"
+        modifier.object = cutter
+        modifier.solver = "EXACT"
+        modifier.use_hole_tolerant = True
+        core.activate(target)
+        bpy.ops.object.modifier_apply(modifier=modifier.name)
+        mesh = cutter.data
+        bpy.data.objects.remove(cutter, do_unlink=True)
+        bpy.data.meshes.remove(mesh)
+
+    return target
 
 
 # Feathers ---------------------------------------------------------------
@@ -120,45 +237,49 @@ def _skin(mesh, rings):
     mesh.faces.new(list(reversed(rows[-1])))
 
 
-def _feather(mesh, base, tip, facing, width, generator, curl=0.07, bend=0.0, cup=0.35, quill=0.1, vane=1.0, shaft=0.0045, segments=10):
-    """Adds one feather to `mesh`: a flat, cupped leaf either side of a raised
-    spine, growing from a bare quill at `base` to a point at `tip`.
+def _feather(mesh, spine, facing, width, cup=0.22, shaft=0.007, lead=0.45, hand=1, notch=None, point=True):
+    """Adds one feather to `mesh` along `spine`, its quill first: a broad
+    blade either side of a raised shaft. A `point`ed feather is widest a
+    quarter of the way out and tapers straight to a hard point, as a
+    primary does; otherwise it holds its width and rounds off, as the
+    feathers that lie over others do, so only the wingtip is sharp.
 
-    `facing` is the way the feather's upper side looks. `curl` bows the spine
-    toward it and `bend` bows it sideways, within the leaf. `vane` below 1
-    burns the leaf back toward the quill and leaves the rest of the spine
-    bare.
+    `facing` is the way its upper side looks. `lead` is the leading vane's
+    share of the trailing one, as on a flight feather, and `notch` (a share
+    of the length) bites one nick out of the trailing edge.
     """
 
-    base = Vector(base)
-    axis = Vector(tip) - base
-    forward = axis.normalized()
-    side = forward.cross(Vector(facing)).normalized()
-    normal = side.cross(forward)
-
-    # Most feathers have a split somewhere in the vane.
-    nick = generator.randrange(segments // 2, segments - 1) if generator.random() < 0.55 else None
+    facing = Vector(facing)
+    count = len(spine) - 1
     rings = []
 
-    for step in range(segments + 1):
-        # Rings bunch toward the tip of a whole feather, so that it comes
-        # out rounded. A burned one has no tip left to round.
-        t = 1 - (1 - step / segments) ** (1.5 if vane >= 1 else 1.0)
-        centre = base + axis * t + (normal * curl + side * bend) * (axis.length * 4 * t * (1 - t))
-        radius = shaft * (1 - 0.8 * t)
-        along = max(0.0, (t - quill) / (1 - quill))
-        leaf = min(1.0, along / 0.2) ** 0.7 * (1 - along**3.2) ** 0.5 * _smooth((vane - along) / 0.3)
-        trailing = max(width * leaf * (0.6 if step == nick else 1.0), radius * 0.4)
-        leading = max(width * leaf * 0.7, radius * 0.4)
+    for step, centre in enumerate(spine):
+        t = step / count
+        forward = (spine[min(step + 1, count)] - spine[max(step - 1, 0)]).normalized()
+        normal = (facing - forward * facing.dot(forward)).normalized()
+        # A right wing's feathers are its left's mirrored (`hand` -1).
+        side = forward.cross(normal) * hand
+        radius = shaft * (1 - 0.7 * t)
+        if point:
+            leaf = min(1.0, t / 0.14) ** 0.55 * max(0.0, 1 - max(0.0, t - 0.28) / 0.72) ** 0.8
+        else:
+            leaf = min(1.0, t / 0.16) ** 0.6 * max(0.0, 1 - t**2.6) ** 0.55
+
+        trailing = max(width * leaf, radius * 0.5)
+
+        if notch is not None and abs(t - notch) < 0.5 / count:
+            trailing *= 0.6
+
+        leading = max(width * leaf * lead, radius * 0.5)
 
         rings.append(
             [
                 centre - side * (radius + trailing) - normal * cup * trailing,
-                centre - side * (radius + trailing * 0.5) - normal * cup * trailing * 0.25,
+                centre - side * (radius + trailing * 0.5) - normal * cup * trailing * 0.2,
                 centre - side * radius,
-                centre + normal * radius * 1.3,
+                centre + normal * radius * 1.2,
                 centre + side * radius,
-                centre + side * (radius + leading * 0.5) - normal * cup * leading * 0.25,
+                centre + side * (radius + leading * 0.5) - normal * cup * leading * 0.2,
                 centre + side * (radius + leading) - normal * cup * leading,
                 centre - normal * radius,
             ]
@@ -167,362 +288,453 @@ def _feather(mesh, base, tip, facing, width, generator, curl=0.07, bend=0.0, cup
     _skin(mesh, rings)
 
 
-def _fan(mesh, generator, count, angles, reach, width, arm, depth=0.0, sweep=0.2, back=False, ragged=0.06, bend=-0.05, vane=(1.0, 1.0), **shape):
-    """Adds one layer of a wing: feathers rooted along the wing's `arm` and
-    fanned across the plane the figure is seen in, front and back.
+class _Plane:
+    """A wing's own plane: `out` along the wing, `up` across it, and depth
+    toward the figure's back. Points are given in it as (along, up)."""
 
-    `angles` are the first and last feather's, in degrees up from level, and
-    `reach` gives each one's length from how far along the arm it is rooted.
-    `depth` sets the layer behind the others, `sweep` trails the tips back,
-    and a `back` layer shows its upper side to whoever stands behind. The
-    feathers arc as they go, each tip falling away from the arm.
+    def __init__(self, side, sweep, root=WING_ROOT, tilt=0.0):
+        turn = math.radians(sweep)
+        self.side = side
+        self.root = Vector((root.x * side, root.y, root.z))
+        self.out = Vector((side * math.cos(turn), math.sin(turn), 0))
+        self.up = Vector((0, 0, 1))
+        self.back = self.up.cross(self.out).normalized() * side
+
+        if tilt:
+            # Leans the whole wing forward over the shoulder.
+            self.up = (self.up + Vector((0, -math.tan(math.radians(tilt)), 0))).normalized()
+
+    def at(self, along, up, depth=0.0):
+        return self.root + self.out * along + self.up * up + self.back * depth
+
+    def toward(self, degrees):
+        """A direction in the plane, `degrees` up from straight out."""
+
+        turn = math.radians(degrees)
+
+        return self.out * math.cos(turn) + self.up * math.sin(turn)
+
+
+def _wing(mesh, bones, side, sweep, edge, primaries, secondaries, coverts, tilt=0.0, droop=0.0, width=0.08):
+    """Adds one wing to `mesh`, and its arm to `bones`.
+
+    `edge` is the leading edge as (along, up) stops in the wing's plane,
+    from the shoulder to the wrist and on to the hand. `primaries` and
+    `secondaries` are (angle, length) pairs, the first rooted along the
+    hand from the wrist outward, the second along the forearm from the
+    shoulder to the wrist; `coverts` are laid over the secondaries' roots.
+    Angles are in degrees up from straight out along the wing. Each primary
+    turns `droop` degrees further down on its way to its tip.
     """
 
-    for index in range(count):
-        share = index / (count - 1)
-        base = WING_ROOT + arm * share + Vector((0, depth + 0.003 * index, 0))
-        turn = math.radians(angles[0] + (angles[1] - angles[0]) * share + generator.uniform(-2.5, 2.5))
-        direction = Vector((math.cos(turn), sweep, math.sin(turn))).normalized()
-        length = (reach(share) if callable(reach) else reach) * generator.uniform(1 - ragged, 1.05)
+    plane = _Plane(side, sweep, tilt=tilt)
+    line = [Vector(point) for point in core.bezier(edge, samples=6)]
+    wrist = len(line) * 2 // 3
 
-        _feather(
-            mesh,
-            base,
-            base + direction * length,
-            (0, 1 if back else -1, 0),
-            width * generator.uniform(0.92, 1.08),
-            generator,
-            vane=generator.uniform(*vane),
-            bend=-bend if back else bend,
-            **shape,
-        )
+    def stop(share, start, end):
+        position = start + (end - start) * share
+        index = min(int(position), len(line) - 2)
+
+        return line[index].lerp(line[index + 1], position - index)
+
+    def spine(points, angle, length, depth, bow, turn):
+        """A feather's spine from `points` in the plane, turning `turn`
+        degrees down along its length and bowed `bow` toward the viewer."""
+
+        along, up = points
+        position = plane.at(along, up, depth)
+        result = [position.copy()]
+        segments = 9
+
+        for step in range(segments):
+            share = (step + 0.5) / segments
+            heading = plane.toward(angle - turn * share**1.4)
+            position = position + heading * (length / segments)
+            result.append(position - plane.back * bow * length * 4 * share * (1 - share))
+
+        return result
+
+    # The arm of the wing, in bone: shoulder, elbow and wrist along the
+    # leading edge, a knuckle at the wrist, and the alula's claw standing
+    # forward from it, so the wing reads as a limb with feathers hung on
+    # it rather than as a fan.
+    arm = [plane.at(*point, -0.018) for point in line]
+    bone = core.tube("_wing_arm", arm, lambda t: 0.03 - 0.014 * t + 0.012 * math.exp(-(((t - 0.66) / 0.06) ** 2)), core.material("bone"), sides=8)
+    bones.from_mesh(bone.data)
+    _remove(bone)
+    knuckle = plane.at(*line[wrist], -0.018)
+    lead = (line[min(wrist + 2, len(line) - 1)] - line[max(wrist - 2, 0)]).normalized()
+    claw_axis = (plane.out * lead.x + plane.up * lead.y).normalized()
+    claw = core.tube(
+        "_wing_claw",
+        [knuckle, knuckle + claw_axis * 0.06 - plane.up * 0.01, knuckle + claw_axis * 0.11 - plane.up * 0.03],
+        lambda t: 0.017 * (1 - t) + 0.002,
+        core.material("bone"),
+        sides=8,
+    )
+    bones.from_mesh(claw.data)
+    _remove(claw)
+
+    for index, (angle, length) in enumerate(primaries):
+        share = index / max(len(primaries) - 1, 1)
+        points = spine(stop(share, wrist, len(line) - 1), angle, length, 0.012 + 0.005 * index, 0.03, droop)
+        _feather(mesh, points, -plane.back, width * (1.0 + 0.12 * share), hand=side, notch=0.72 if index % 3 == 1 else None)
+
+    for index, (angle, length) in enumerate(secondaries):
+        share = (index + 0.5) / len(secondaries)
+        points = spine(stop(share, 0, wrist), angle, length, 0.0, 0.025, droop * 0.4)
+        _feather(mesh, points, -plane.back, width * 0.95, lead=0.6, hand=side, point=False)
+
+    for index, (angle, length) in enumerate(coverts):
+        share = (index + 0.35) / len(coverts)
+        points = spine(stop(share, 0, wrist + 2), angle, length, -0.026, 0.08, 0.0)
+        _feather(mesh, points, -plane.back, width * 0.8, lead=0.8, hand=side, point=False)
 
 
-def _row(mesh, generator, count, span, pitch, reach, width, radius, height, vane=(1.0, 1.0), **shape):
-    """Adds a row of feathers laid round the off-hand shoulder.
-
-    `span` is the arc in degrees, from 0 pointing out along +X round to 90
-    behind the figure. `pitch` is the feathers' tilt in degrees up from level,
-    so a negative one lays them down over the arm.
-    """
-
-    for index in range(count):
-        turn = math.radians(span[0] + (span[1] - span[0]) * index / (count - 1) + generator.uniform(-3, 3))
-        outward = Vector((math.cos(turn), math.sin(turn), 0))
-        base = WING_SHOULDER + outward * radius + Vector((0, 0, height + generator.uniform(-0.006, 0.006)))
-        tilt = math.radians(pitch + generator.uniform(-4, 4))
-        direction = outward * math.cos(tilt) + Vector((0, 0, math.sin(tilt)))
-
-        _feather(
-            mesh,
-            base,
-            base + direction * reach * generator.uniform(0.92, 1.08),
-            outward,
-            width * generator.uniform(0.92, 1.08),
-            generator,
-            vane=generator.uniform(*vane),
-            curl=0.1,
-            segments=7,
-            **shape,
-        )
+def _remove(obj):
+    mesh = obj.data
+    bpy.data.objects.remove(obj, do_unlink=True)
+    bpy.data.meshes.remove(mesh)
 
 
-def _grow(first, last, scale=1.0):
-    """How long a feather of a wing is by where it is rooted: `first` at the
-    shoulder, growing to `last` at the end of the arm."""
+def _scapulars(mesh, side):
+    """Broad feathers laid over each shoulder like a pauldron's lames, in
+    two courses, the upper over the lower: they carry the shoulder line out
+    flat and square past the sleeve, and end in points."""
 
-    return lambda share: scale * (first + (last - first) * share)
+    for course, (height, reach, droop, width) in enumerate(((0.085, 0.24, -12, 0.095), (0.045, 0.27, -26, 0.105))):
+        for index in range(3):
+            turn = math.radians(-48 + 48 * index)
+            outward = Vector((side * 0.8, math.sin(turn) * 0.6, 0)).normalized()
+            base = Vector((side * 0.13, 0.02 + math.sin(turn) * 0.06, SHOULDER_HEIGHT + height))
+            tilt = math.radians(droop - 8 * abs(math.sin(turn)))
+            direction = outward * math.cos(tilt) + Vector((0, 0, math.sin(tilt)))
+            facing = Vector((0, -0.15, 1)) + outward * 0.3
+            spine = [base + direction * reach * step / 6 + facing.normalized() * 0.018 * math.sin(math.pi * step / 6) for step in range(7)]
+            _feather(mesh, spine, facing, width, cup=0.3, lead=1.0, hand=side, point=False)
 
 
-def _mantle(index, root, mesh):
-    """Turns the feathers in `mesh` into mantle `index`, tied on with red
-    thread across the chest and under the weapon arm."""
+def _mantle(index, root, build_wing):
+    """A pair of wings as mantle `index`, mirrored across the back, with
+    their arms in bone."""
 
     group = core.empty(f"mantle_{index}", root)
-    feathers = core.object_from_bmesh(f"wing_{index}", mesh, core.material("feather"), group)
-    finish(core.shade_smooth(feathers, angle=40), wear_boost=1.4, seed=index)
+    mesh = bmesh.new()
+    bones = bmesh.new()
 
-    threads = []
+    for side in (-1, 1):
+        build_wing(mesh, bones, side)
+        _scapulars(mesh, side)
 
-    for strand, shift in enumerate((0.0, 0.024)):
-        threads.append(
-            core.tube(
-                f"wing_{index}_thread_{strand}",
-                core.bezier(
-                    [
-                        (0.2, -0.105, 1.6 - shift),
-                        (0.04, -0.14, 1.49 - shift),
-                        (-0.145, -0.125, 1.33 - shift),
-                        (-0.185, 0.02, 1.27 - shift),
-                        (-0.08, 0.135, 1.36 - shift),
-                        (0.07, 0.14, 1.5 - shift),
-                        (0.17, 0.11, 1.61 - shift),
-                    ],
-                    samples=6,
-                ),
-                0.0065,
-                core.material("cloth_alt"),
-                sides=5,
-            )
-        )
-
-    tie = core.join(threads, f"wing_{index}_threads")
-    tie.parent = group
-    finish(tie)
+    wings = core.object_from_bmesh(f"wing_{index}", mesh, core.material("feather"), group)
+    finish(core.shade_smooth(wings, angle=40), wear_boost=1.4, seed=index)
+    arms = core.object_from_bmesh(f"wing_{index}_bone", bones, core.material("bone"), group)
+    finish(core.shade_smooth(arms), wear_boost=1.6, seed=index)
 
 
 def _mantles(root):
-    """Three mantles of feathers, all worn on the off-hand shoulder."""
+    """Three pairs of wings."""
 
-    lifted = Vector((0.19, 0.03, 0.31))
-    folded = Vector((0.21, 0.03, 0.3))
+    # Raised: each wing climbs from the shoulder to a wrist level with the
+    # crown, and its seven primaries stand close and overlapping, longest
+    # at the outer edge, so the wing ends in one hard point up and out.
+    def raised(mesh, bones, side):
+        _wing(
+            mesh,
+            bones,
+            side,
+            sweep=24,
+            edge=[(0.0, 0.0), (0.2, 0.14), (0.34, 0.32), (0.4, 0.42)],
+            primaries=[(98, 0.52), (90, 0.57), (82, 0.62), (74, 0.67), (66, 0.72), (58, 0.8), (51, 0.84)],
+            secondaries=[(-56, 0.44), (-38, 0.48), (-20, 0.5), (-2, 0.52), (16, 0.52)],
+            coverts=[(-44, 0.26), (-26, 0.28), (-8, 0.29), (10, 0.28), (28, 0.27)],
+            droop=10,
+            width=0.085,
+        )
 
-    # A wing raised over the shoulder. Its arm climbs away from the head and
-    # its feathers turn from level at the shoulder to follow the arm at its
-    # end, with shorter ones laid over their roots, front and back.
-    generator = random.Random(3)
-    mesh = bmesh.new()
+    _mantle(0, root, raised)
 
-    _fan(mesh, generator, 10, (-8, 64), _grow(0.42, 0.58), 0.072, lifted, depth=0.02)
-    _fan(mesh, generator, 9, (-10, 62), _grow(0.42, 0.58, 0.6), 0.064, lifted)
-    _fan(mesh, generator, 8, (-14, 60), _grow(0.42, 0.58, 0.33), 0.054, lifted, depth=-0.02, segments=7)
-    _fan(mesh, generator, 8, (42, 60), 0.15, 0.046, lifted, depth=-0.03, segments=7)
-    _fan(mesh, generator, 8, (-10, 62), _grow(0.42, 0.58, 0.52), 0.064, lifted, depth=0.06, back=True)
-    _fan(mesh, generator, 7, (-14, 60), _grow(0.42, 0.58, 0.28), 0.054, lifted, depth=0.075, back=True, segments=7)
-    _row(mesh, generator, 7, (-80, 105), -48, 0.14, 0.048, radius=0.03, height=0.065)
-    _row(mesh, generator, 8, (-85, 110), -70, 0.2, 0.05, radius=0.075, height=0.02)
-    _mantle(0, root, mesh)
+    # Folded: the wrist stands over each shoulder like a horn, and the
+    # primaries fall from it outside the arms to the knee, the outer two
+    # longest, crossing at their points.
+    def folded(mesh, bones, side):
+        _wing(
+            mesh,
+            bones,
+            side,
+            sweep=14,
+            edge=[(0.0, 0.0), (0.11, 0.28), (0.2, 0.5), (0.23, 0.56)],
+            primaries=[(-96, 0.74), (-92, 0.8), (-88, 0.86), (-85, 0.92), (-82, 0.98), (-79, 1.06), (-76, 1.1)],
+            secondaries=[(-100, 0.56), (-96, 0.64), (-92, 0.7), (-88, 0.74), (-84, 0.76)],
+            coverts=[(-100, 0.26), (-94, 0.28), (-88, 0.3), (-82, 0.3), (-76, 0.28)],
+            droop=6,
+        )
 
-    # The same wing folded: its wrist stands over the shoulder, and long
-    # feathers droop from it down the arm and the back.
-    generator = random.Random(4)
-    mesh = bmesh.new()
+    _mantle(1, root, folded)
 
-    _fan(mesh, generator, 9, (-98, -79), _grow(0.76, 1.08), 0.075, folded, depth=0.02, curl=0.05)
-    _fan(mesh, generator, 9, (-101, -72), _grow(0.76, 1.08, 0.6), 0.066, folded)
-    _fan(mesh, generator, 8, (-105, -62), 0.26, 0.056, folded, depth=-0.02, segments=7)
-    _fan(mesh, generator, 8, (56, -52), 0.21, 0.04, folded, depth=-0.03, segments=7)
-    _fan(mesh, generator, 8, (-101, -74), _grow(0.76, 1.08, 0.64), 0.066, folded, depth=0.06, back=True)
-    _fan(mesh, generator, 7, (-105, -64), 0.27, 0.056, folded, depth=0.075, back=True, segments=7)
-    _row(mesh, generator, 7, (-80, 105), -48, 0.14, 0.048, radius=0.03, height=0.065)
-    _row(mesh, generator, 8, (-85, 110), -70, 0.2, 0.05, radius=0.075, height=0.02)
-    _mantle(1, root, mesh)
+    # Mantled, after the fire: spread wide and low over the fallen, as a
+    # bird of prey shields its kill. The primaries lie close over one
+    # another and droop at their points, so the wing is one mass with a
+    # scalloped edge.
+    def mantled(mesh, bones, side):
+        _wing(
+            mesh,
+            bones,
+            side,
+            sweep=28,
+            edge=[(0.0, 0.0), (0.2, 0.17), (0.36, 0.24), (0.43, 0.22)],
+            primaries=[(-4, 0.46), (-12, 0.52), (-20, 0.57), (-28, 0.6), (-36, 0.62), (-44, 0.6), (-52, 0.56)],
+            secondaries=[(-92, 0.4), (-84, 0.44), (-76, 0.47), (-68, 0.48), (-60, 0.48)],
+            coverts=[(-88, 0.2), (-78, 0.21), (-68, 0.22), (-58, 0.21), (-48, 0.2)],
+            droop=30,
+            width=0.09,
+        )
 
-    # The raised wing after the fire: bare quills, some snapped short, with
-    # a rag of vane left near the root of a few.
-    generator = random.Random(5)
-    mesh = bmesh.new()
-
-    _fan(mesh, generator, 9, (-8, 64), _grow(0.42, 0.58), 0.05, lifted, depth=0.02, ragged=0.3, bend=-0.1, vane=(0.0, 0.3), shaft=0.0095)
-    _fan(mesh, generator, 7, (-10, 62), _grow(0.42, 0.58, 0.62), 0.048, lifted, ragged=0.25, bend=-0.08, vane=(0.15, 0.6), shaft=0.008)
-    _fan(mesh, generator, 6, (-14, 60), _grow(0.42, 0.58, 0.36), 0.03, lifted, depth=-0.02, vane=(0.3, 0.8), shaft=0.007)
-    _fan(mesh, generator, 6, (40, 60), 0.22, 0.026, lifted, depth=-0.03, vane=(0.35, 0.8), shaft=0.007)
-    _row(mesh, generator, 5, (-80, 105), -48, 0.14, 0.044, radius=0.03, height=0.065, vane=(0.3, 0.9))
-    _row(mesh, generator, 6, (-85, 110), -70, 0.2, 0.046, radius=0.075, height=0.02, vane=(0.2, 0.7), shaft=0.006)
-    _mantle(2, root, mesh)
+    _mantle(2, root, mantled)
 
 
 # Helms ------------------------------------------------------------------
 
 
-def _helm_surface(crown, taper, brow, gape, jaw=-0.095, nape=-0.115, flare=0.15):
-    """Returns `at(angle, share)`, a point on a helm's outer surface.
+def _course(height, front, recede, width, back, rake=0.0, cheek=0.62):
+    """One course of a helm round the head at `height` above its middle:
+    ten points, flat between them, from the front round to the back and
+    mirrored. `recede` draws the front back from its middle, so the face is
+    two planes meeting on a keel; `rake` lifts the course behind."""
 
-    `angle` runs around the head and `share` from the crown (0) to the rim
-    (1). The rim is at `brow` over the face, an opening `gape` degrees to
-    either side, and drops to `jaw` at the cheeks and `nape` behind. All
-    three are heights from the middle of the head.
-    """
+    half = [
+        (0.0, -front),
+        (width * cheek, -front + recede),
+        (width, -front * 0.42),
+        (width * 0.97, back * 0.42),
+        (width * 0.6, back - 0.02),
+        (0.0, back),
+    ]
+    loop = half + [(-x, y) for x, y in reversed(half[1:-1])]
 
-    def rim(angle):
-        away = math.degrees(abs((angle + math.pi * 1.5) % math.tau - math.pi))
-        face = 1 - _smooth((away - gape[0]) / (gape[1] - gape[0]))
-        low = jaw + (nape - jaw) * _smooth((away - 80) / 100)
-
-        return brow * face + low * (1 - face)
-
-    def at(angle, share, scale=1.0):
-        edge = rim(angle)
-        reach = math.acos(edge / crown) / (math.pi / 2) if edge > 0 else 1 - edge / crown
-        drop = max(reach * share, 0.03)
-
-        if drop <= 1:
-            spread = math.sin(drop * math.pi / 2) ** taper
-            height = crown * math.cos(drop * math.pi / 2)
-        else:
-            spread = 1 + flare * (drop - 1) ** 2
-            height = -(drop - 1) * crown
-
-        return HELM_CENTRE + Vector((math.cos(angle) * HELM_WIDTH * spread, math.sin(angle) * HELM_DEPTH * spread, height)) * scale
-
-    return at
+    return [HELM_CENTRE + Vector((x, y, height + rake * y)) for x, y in loop]
 
 
-def _helm(name, at, segments=56, rings=14):
-    """The parts of a close helm: a shell with an inner wall, so it still
-    reads as plate when an outfit empties it, rolled at the rim and banded
-    over the crown."""
+def _helm(name, courses, eye, stem=True):
+    """A helm of bone plates from `courses`, crown first, open below, with
+    a visor cut through it at `eye` above its middle: a slot across the
+    eyes and, with `stem`, a slot down from it over the nose and mouth, so
+    the face is a dark T in the bone."""
 
-    metal = core.material("metal")
-    angles = [math.tau * segment / segments for segment in range(segments)]
-    shell = [[at(angle, ring / rings) for angle in angles] for ring in range(rings + 1)]
-    shell += [[at(angle, ring / rings, 0.93) for angle in angles] for ring in range(rings, -1, -3)]
-    parts = [core.loft(f"{name}_shell", shell, metal, cap_start=True, cap_end=True)]
+    rings = [_course(*course) for course in courses]
+    shell = _solid(f"{name}_shell", rings, core.material("bone"), cap_bottom=False)
+    core.apply_modifier(shell, "SOLIDIFY", thickness=0.012, offset=-1.0, use_even_offset=True)
+    _outward(shell)
 
-    rim = [at(angle, 1.0) for angle in angles]
-    parts.append(core.tube(f"{name}_rim", rim + rim[:1], 0.0065, metal, sides=6, cap=False))
+    centre = HELM_CENTRE
+    cutters = [_box(f"{name}_slot", (centre.x - 0.118, centre.y - 0.3, centre.z + eye - 0.014), (centre.x + 0.118, centre.y - 0.05, centre.z + eye + 0.015))]
 
-    for band, angle in enumerate((-math.pi / 2, 0.0)):
-        over = [at(angle, ring / rings) for ring in range(rings, -1, -1)] + [at(angle + math.pi, ring / rings) for ring in range(rings + 1)]
-        parts.append(core.tube(f"{name}_band_{band}", over, 0.007, metal, sides=6))
+    if stem:
+        cutters.append(_box(f"{name}_stem", (centre.x - 0.019, centre.y - 0.3, centre.z - 0.118), (centre.x + 0.019, centre.y - 0.05, centre.z + eye)))
 
-    return parts
+    _cut(shell, cutters)
+
+    return core.crisp(shell, 0.003, angle=24, segments=1)
 
 
-def _beak(name):
-    """A visor shaped like a raven's bill, drawn down over the face.
+def _outward(obj):
+    """Turns every face of a closed mesh to face out."""
 
-    Its ridge runs up to the brow and its shoulders stop short of it, which
-    leaves one narrow slit over each eye.
-    """
+    mesh = bmesh.new()
+    mesh.from_mesh(obj.data)
+    bmesh.ops.recalc_face_normals(mesh, faces=mesh.faces)
+    mesh.to_mesh(obj.data)
+    mesh.free()
+
+    return obj
+
+
+def _beak(name, root_height, length=0.4, drop=0.17, width=0.12, height=0.09):
+    """A raven's upper bill in bone, grown from the helm's face below the
+    visor and hooked down at its point: a wedge of four flat faces, ridged
+    on top and flat beneath."""
 
     rings = []
 
-    for step in range(15):
-        t = step / 14
-        thin = max(1 - t, 0.04)
-        centre = Vector((0, -0.15 - 0.19 * t, HEAD_HEIGHT - 0.025 - 0.05 * t - 0.05 * t * t))
-        ring = []
+    for step in range(7):
+        t = step / 6
+        thin = max(1 - t, 0.04) ** 0.85
+        centre = Vector((0, HELM_CENTRE.y - 0.16 - length * t, root_height - drop * t**1.7))
+        half = width * 0.5 * thin
+        rise = height * 0.6 * thin
+        rings.append([centre + Vector((0, 0, rise)), centre + Vector((half, 0, -rise * 0.15)), centre + Vector((half * 0.5, 0, -rise * 0.5)), centre + Vector((-half * 0.5, 0, -rise * 0.5)), centre + Vector((-half, 0, -rise * 0.15))])
 
-        for point in range(24):
-            angle = math.tau * point / 24
-            across = math.sin(angle) * 0.132 * thin**1.5
-            lift = math.copysign(abs(math.cos(angle)) ** 0.6, math.cos(angle)) * 0.058 * thin**0.85
+    bill = _solid(name, rings, core.material("bone"))
 
-            # The ridge is a narrow crest along the top of the bill.
-            if lift > 0:
-                lift += (0.03 * thin**1.6 + 0.006 * thin) * math.exp(-((across / 0.02) ** 2))
-
-            # The root of the visor wraps round the front of the helm.
-            ring.append(centre + Vector((across, 5.5 * (1 - t) ** 2 * across * across, lift)))
-
-        rings.append(ring)
-
-    return core.loft(name, rings, core.material("metal"), cap_start=True, cap_end=True)
+    return core.crisp(bill, 0.002, angle=30, segments=1)
 
 
-def _aventail(name, parent, seed):
-    """Cloth hung from a helm's rim to the shoulders and drawn up over the
-    lower face, so that all a helm shows is a dark slot."""
+def _crest(name):
+    """A crest of feathers standing along a helm's crown from the brow over
+    to the nape, rising behind and sweeping back past the nape into a
+    point: from the front a dark fin on the dome, from the side a plume.
+
+    Skinned through sections across it rather than cut from one outline,
+    so that every face is a flat quad however the edge curves."""
+
+    sections = []
+
+    # (back, foot, top, half-thickness) from the helm's middle, front to
+    # back; the foot is sunk into the dome until the blade leaves it at the
+    # nape.
+    for back, foot, top, half in (
+        (-0.17, 0.09, 0.2, 0.016),
+        (-0.1, 0.18, 0.33, 0.017),
+        (0.0, 0.21, 0.4, 0.016),
+        (0.1, 0.19, 0.42, 0.014),
+        (0.2, 0.12, 0.39, 0.012),
+        (0.3, 0.17, 0.3, 0.009),
+        (0.38, 0.21, 0.225, 0.005),
+    ):
+        y = HELM_CENTRE.y + back
+        low, high = HELM_CENTRE.z + foot, HELM_CENTRE.z + top
+        sections.append([(-half, y, low), (-half, y, high), (half, y, high), (half, y, low)])
+
+    return _solid(name, sections, core.material("feather"))
+
+
+def _halo(name, radius=0.235, band=0.05, thickness=0.022, sides=14):
+    """A ring of bone standing behind the head: flat-faced, and broad
+    enough to print at a thumb's height. The chooser is crowned by nothing
+    but the light it judges by."""
+
+    centre = HELM_CENTRE + Vector((0, 0.235, 0.085))
+    rings = []
+
+    for step in range(sides):
+        turn = math.tau * (step + 0.5) / sides
+        out = Vector((math.cos(turn), 0, math.sin(turn)))
+        inner, outer = centre + out * (radius - band), centre + out * radius
+        lift = Vector((0, thickness / 2, 0))
+        rings.append([outer - lift, outer + lift, inner + lift, inner - lift])
+
+    # Skinned round the ring rather than along it.
+    mesh = bmesh.new()
+    rows = [[mesh.verts.new(point) for point in ring] for ring in rings]
+
+    for current, following in zip(rows, rows[1:] + rows[:1]):
+        for index in range(4):
+            follow = (index + 1) % 4
+            mesh.faces.new((current[index], following[index], following[follow], current[follow]))
+
+    ring = core.object_from_bmesh(name, mesh, core.material("bone"), smooth=False)
+
+    return core.crisp(ring, 0.003, angle=24, segments=1)
+
+
+def _aventail(name, seed):
+    """Cloth hung from inside a helm's rim to the shoulders and drawn up
+    over the throat. It is the surcoat's own cloth, so that the figure
+    shows three families."""
 
     curtain = cloth.robe(
         name,
-        core.material("cloth_alt"),
+        core.material("cloth"),
         None,
-        top=HEAD_HEIGHT - 0.03,
-        hem=SHOULDER_HEIGHT - 0.06,
-        profile=((0.0, 0.118, 0.128), (0.35, 0.124, 0.134), (0.62, 0.15, 0.14), (1.0, 0.225, 0.17)),
-        folds=(4, 7, 11),
-        fold_depth=0.1,
-        tatter=0.4,
-        tears=7,
+        top=HELM_CENTRE.z - 0.1,
+        hem=SHOULDER_HEIGHT - 0.04,
+        profile=((0.0, 0.13, 0.13), (0.5, 0.145, 0.14), (1.0, 0.21, 0.17)),
+        folds=(4, 6, 9),
+        fold_depth=0.07,
+        tatter=0.3,
+        tears=4,
         slits=0,
         seed=seed,
-        rings=14,
-        segments=64,
+        rings=8,
+        segments=40,
     )
     curtain.shape_key_clear()
     curtain.location = (0, HELM_CENTRE.y, 0)
-    curtain.parent = parent
 
     return finish(curtain, seed=seed)
 
 
-def _narrow(lights, squash=0.5, slant=0.32):
-    """Presses a pair of eyes into slits that tilt down toward the nose: a
-    chooser's stare is a narrow one.
-
-    The pair's origin is moved from one eye to midway between them, so that
-    the game's gaze scale widens both alike inside a narrow helm.
-    """
-
-    for vertex in lights.data.vertices:
-        vertex.co.x += lights.location.x
-
-    lights.location.x = 0
-
-    count = len(lights.data.vertices)
-    level = sum(vertex.co.z for vertex in lights.data.vertices) / count
-    middle = sum(abs(vertex.co.x) for vertex in lights.data.vertices) / count
-
-    for vertex in lights.data.vertices:
-        vertex.co.z = level + (vertex.co.z - level) * squash + (abs(vertex.co.x) - middle) * slant
-
-    return lights
-
-
 def _heads(head):
-    """Three helms. Each is closed but for a dark gap, and two narrow lights
-    in the gap."""
+    """Three bone helms, each carved in planes and half again the size of
+    a head, closed but for a dark visor where two narrow lights show
+    (lib/face.py sets them by the helm's index)."""
 
     offset = Vector(head.location)
 
-    def place(obj):
+    def place(obj, group):
+        obj.parent = group
         obj.location = Vector(obj.location) - offset
 
         return obj
 
-    variants = [
-        # A plain, pointed helm with a bar down over the nose.
-        dict(crown=0.2, taper=1.6, brow=0.036, gape=(28, 42), gaze=HEAD_HEIGHT + 0.012),
-        # A round helm, open only at a slot, with a crest of feathers.
-        dict(crown=0.152, taper=1.0, brow=0.024, gape=(23, 33), gaze=HEAD_HEIGHT + 0.004),
-        # A helm whose visor is a beak.
-        dict(crown=0.162, taper=1.1, brow=0.052, gape=(50, 64), gaze=HEAD_HEIGHT + 0.041),
-    ]
+    # The sentinel: a domed helm with a flat brow plate standing out over
+    # the visor, a face of two planes meeting on a keel with a T cut down
+    # it, cheek plates that flare out at the jaw, and a crest of black
+    # feathers along the crown sweeping back into a point behind. The crest
+    # is a part of its own, in the wings' feather, so that it reads against
+    # the bone in every view.
+    group = core.empty("head_0", head)
+    shell = _helm(
+        "helm_0_shell",
+        (
+            (0.245, 0.06, 0.0, 0.07, 0.12, 0.1),
+            (0.19, 0.135, 0.016, 0.128, 0.172, 0.0),
+            (0.11, 0.18, 0.026, 0.156, 0.196, 0.0),
+            (0.042, 0.2, 0.034, 0.162, 0.2, 0.0),
+            (-0.012, 0.188, 0.034, 0.158, 0.198, 0.0),
+            (-0.085, 0.186, 0.036, 0.17, 0.19, 0.0),
+            (-0.17, 0.176, 0.032, 0.205, 0.18, 0.0),
+        ),
+        EYE[0],
+    )
+    shell.name = shell.data.name = "helm_0"
+    place(finish(shell, wear_boost=1.6, seed=0), group)
+    place(finish(_crest("crest_0"), seed=0), group)
 
-    for index, variant in enumerate(variants):
-        group = core.empty(f"head_{index}", head)
-        at = _helm_surface(variant["crown"], variant["taper"], variant["brow"], variant["gape"])
-        parts = _helm(f"helm_{index}", at)
+    # The raven: a lower, rounder helm with a narrow slot for a visor and
+    # the bill of a carrion bird hung from below it.
+    group = core.empty("head_1", head)
+    shell = _helm(
+        "helm_1_shell",
+        (
+            (0.225, 0.06, 0.0, 0.06, 0.12, 0.12),
+            (0.17, 0.13, 0.012, 0.118, 0.172, 0.0),
+            (0.08, 0.172, 0.016, 0.152, 0.192, 0.0),
+            (0.03, 0.19, 0.02, 0.158, 0.198, 0.0),
+            (-0.03, 0.18, 0.02, 0.158, 0.195, 0.0),
+            (-0.1, 0.176, 0.02, 0.165, 0.188, 0.0),
+            (-0.165, 0.166, 0.018, 0.186, 0.176, 0.0),
+        ),
+        EYE[1],
+        stem=False,
+    )
+    helm = core.join([shell, _beak("helm_1_bill", HELM_CENTRE.z + EYE[1] - 0.04)], "helm_1")
+    place(finish(helm, wear_boost=1.6, seed=1), group)
 
-        if index == 0:
-            brow = at(-math.pi / 2, 1.0)
-            parts.append(
-                core.tube(
-                    "nasal",
-                    [brow + Vector((0, -0.004, 0.014)), brow + Vector((0, -0.013, -0.05)), brow + Vector((0, -0.007, -0.118))],
-                    lambda t: 0.016 - 0.008 * t,
-                    core.material("metal"),
-                    sides=8,
-                    flatten=0.4,
-                )
-            )
+    # The haloed: a close helm, smooth-crowned and plain, with a T for a
+    # face and a ring of bone standing behind it.
+    group = core.empty("head_2", head)
+    shell = _helm(
+        "helm_2_shell",
+        (
+            (0.25, 0.06, 0.0, 0.06, 0.12, 0.1),
+            (0.2, 0.13, 0.018, 0.118, 0.17, 0.0),
+            (0.12, 0.176, 0.026, 0.152, 0.19, 0.0),
+            (0.068, 0.198, 0.032, 0.16, 0.198, 0.0),
+            (0.0, 0.186, 0.032, 0.16, 0.196, 0.0),
+            (-0.09, 0.182, 0.032, 0.166, 0.19, 0.0),
+            (-0.165, 0.172, 0.03, 0.19, 0.176, 0.0),
+        ),
+        EYE[2],
+    )
+    helm = core.join([shell, _halo("helm_2_halo")], "helm_2")
+    place(finish(helm, wear_boost=1.6, seed=2), group)
 
-        if index == 2:
-            parts.append(_beak("visor"))
-
-        helm = core.join(parts, f"helm_{index}")
-        helm.parent = group
-        place(finish(core.shade_smooth(helm, angle=50), wear_boost=1.6, seed=index))
-
-        if index == 1:
-            # Six feathers rooted along the ridge, each longer and lying
-            # further back than the one in front of it.
-            generator = random.Random(9)
-            mesh = bmesh.new()
-
-            for feather in range(6):
-                ridge = -0.5 + 0.17 * feather
-                base = at(math.copysign(math.pi / 2, ridge), abs(ridge), 0.97)
-                rise = math.radians(62 - 4.4 * feather)
-                direction = Vector(((feather % 2 - 0.5) * 0.22, math.cos(rise), math.sin(rise)))
-
-                _feather(mesh, base, base + direction * (0.17 + 0.026 * feather), (0, -1, 0.3), 0.05, generator, curl=0.1, quill=0.0)
-
-            crest = core.object_from_bmesh("crest", mesh, core.material("feather"), group)
-            place(finish(core.shade_smooth(crest, angle=40), wear_boost=1.4, seed=6))
-
-        place(void_head(group, 0.0, f"void_{index}"))
-        place(_aventail(f"wrap_{index}", group, seed=50 + index))
-        place(_narrow(eyes(group, 0.0, spacing=0.035, height=variant["gaze"], size=0.011, name=f"eyes_{index}")))
+    for index in range(3):
+        group = next(child for child in head.children if child.name == f"head_{index}")
+        # The dark inside the helm, grown to fill it.
+        void = void_head(None, 0.0, f"void_{index}")
+        void.data.transform(Matrix.Diagonal((1.3, 1.3, 1.25, 1)))
+        place(void, group)
+        place(_aventail(f"wrap_{index}", seed=50 + index), group)
+        place(eyes(None, 0.0, spacing=0.035, height=HELM_CENTRE.z + EYE[index], size=0.011, name=f"eyes_{index}"), group)

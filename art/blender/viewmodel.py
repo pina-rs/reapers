@@ -35,7 +35,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(HERE)
 
-from lib import core, preview  # noqa: E402
+from lib import core, ink, review  # noqa: E402
 
 # The most triangles the first-person view may show at once.
 TRIANGLE_BUDGET = 6000
@@ -59,8 +59,20 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", required=True)
     parser.add_argument("--preview")
+    parser.add_argument("--cel", action="store_true", help="also render each review sheet in the cel look")
     parser.add_argument("--specs")
+    parser.add_argument("--fast", action="store_true", help="build and render the sheets: no export")
+    parser.add_argument("--cel-only", action="store_true", help="render the sheets in the cel look alone")
+    parser.add_argument("--scene", help="draw every cel sheet in this scene of cel.toml")
     options = parser.parse_args(arguments)
+
+    if options.fast and not options.preview:
+        parser.error("--fast renders sheets instead of writing a model: give it --preview")
+
+    # A moment may show 6,000 triangles and the parts are within a few dozen
+    # of it, so the building blocks spend none they were not asked for
+    # (lib/core.py): the parts are made rounder or chamfered where they say.
+    core.LIFTS_ADD_TRIANGLES = False
 
     os.makedirs(options.out, exist_ok=True)
     _build_viewmodel(options)
@@ -104,7 +116,10 @@ def _build_viewmodel(options):
     _export(options, root, "viewmodel.glb")
 
     if options.preview:
-        _sheet(options, "viewmodel", root)
+        os.makedirs(options.preview, exist_ok=True)
+
+        for look in review.looks(options.cel, options.cel_only, options.scene):
+            review.first_person(MOMENTS, options.preview, cel_look=look)
 
 
 def _build_orb(options):
@@ -119,7 +134,7 @@ def _build_orb(options):
     _export(options, root, "viewmodel_orb.glb")
 
     if options.preview:
-        _sheet(options, "viewmodel_orb", root)
+        _sheet(options, "viewmodel_orb")
 
 
 def _build_fx(options):
@@ -133,6 +148,12 @@ def _build_fx(options):
         raise SystemExit(f"The effects have {triangles} triangles; the budget is {FX_TRIANGLE_BUDGET}")
 
     _export(options, root, "viewmodel_fx.glb")
+
+    if options.preview:
+        os.makedirs(options.preview, exist_ok=True)
+
+        for look in review.looks(options.cel, options.cel_only, options.scene):
+            review.effects(options.preview, cel_look=look)
 
 
 def _triangles(root):
@@ -150,21 +171,19 @@ def _triangles(root):
     return counts
 
 
-def _sheet(options, name, root):
+def _sheet(options, name):
     os.makedirs(options.preview, exist_ok=True)
-    centre, distance = preview.frame(margin=1.05)
-    preview.render_sheet(
-        os.path.join(options.preview, f"{name}.png"),
-        centre=centre,
-        distance=distance,
-        width=520,
-        height=520,
-        views=("front", "threequarter", "side", "silhouette"),
-        eye_height=distance * 0.18,
-    )
+
+    for look in review.looks(options.cel, options.cel_only, options.scene):
+        review.whole(options.preview, name, cel_look=look)
 
 
 def _export(options, root, file):
+    if options.fast:
+        ink.weigh(root, "first_person")
+        print(f"BUILT {file} (fast: not exported) triangles={core.triangle_count(root)}")
+        return
+
     path = os.path.join(options.out, file)
     core.export_glb(path, root)
     print(f"BUILT {path} triangles={core.triangle_count(root)}")

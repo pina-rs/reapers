@@ -8,14 +8,19 @@ Conventions used throughout:
 
 - Metres, Z up, the character facing -Y (Blender's front view). The glTF
   exporter converts to Y up on the way out.
-- Every mesh carries one colour attribute named `Color`. The game's material
-  reads its channels as masks, not as a colour:
+- Every finished mesh carries one colour attribute named `Color` while it
+  is built. Its channels are masks, not a colour:
     R  ambient occlusion and grime (1 is clean and open)
     G  char: how soon this spot burns as an outfit darkens (1 burns first)
     B  wear: raised edges that catch the light
     A  hollow: how soon this spot vanishes as an outfit hollows (0 goes first)
-- Every mesh carries two UV channels that are not texture coordinates: they
-  hold each vertex's rest position, which the material uses for surface grain.
+- Every finished mesh carries one UV channel, `UVMap` (`TEXCOORD_0`): a box
+  projection of each vertex's object-space position at 3.5 per metre
+  (`box_uvs`). No model carries a surface texture: Second Ink draws every
+  material in flat bands (docs/art-bible.md, 5.6).
+- On export (`export_glb`) the masks move into a second colour set, `Ink`
+  (`COLOR_1`), whose red they give up to each vertex's ink weight, and
+  `Color` is left white, so gltfpack drops it (lib/ink.py).
 """
 
 import math
@@ -26,6 +31,10 @@ import bpy
 from mathutils import Vector, noise
 
 COLOR_ATTRIBUTE = "Color"
+
+# The surface a material stands for, which the normal review sheets shade by
+# (`material(..., pbr=)`).
+SURFACE_PROPERTY = "_pina_pbr_kind"
 
 
 def reset_scene():
@@ -49,24 +58,13 @@ def empty(name, parent=None, location=(0, 0, 0)):
     return node
 
 
-_AUTO_PBR_SURFACES = {
-    "cloth": (1.0, 0.0),
-    "cloth_alt": (1.0, 0.0),
-    "metal": (1.0, 1.0),
-    "gold": (1.0, 1.0),
-    "wood": (1.0, 0.0),
-    "bone": (1.0, 0.0),
-    "rope": (1.0, 0.0),
-    "feather": (1.0, 0.0),
-}
-
-
-def material(name, color=(0.5, 0.5, 0.5), roughness=0.85, metallic=0.0, emission=None, strength=0.0, pbr=None, use_albedo=True):
+def material(name, color=(0.5, 0.5, 0.5), roughness=0.85, metallic=0.0, emission=None, strength=0.0, pbr=None):
     """Returns the shared material called `name`, creating it on first use.
 
-    Standard reaper/weapon surfaces automatically receive deterministic
-    procedural PBR normal, ORM, and subtle albedo textures; husks may pass
-    `pbr="<preset>"` with explicit `color`, `roughness`, and `metallic`.
+    `pbr` names the surface a husk's material stands for (`fur`, `machined`,
+    `stone`...); the normal review sheets shade by it. It makes no texture:
+    the models carry none, because Second Ink draws every material in flat
+    bands (docs/art-bible.md, 5.6).
     """
 
     existing = bpy.data.materials.get(name)
@@ -86,13 +84,8 @@ def material(name, color=(0.5, 0.5, 0.5), roughness=0.85, metallic=0.0, emission
         shader.inputs["Emission Color"].default_value = (*emission, 1)
         shader.inputs["Emission Strength"].default_value = strength
 
-    from . import textures
-
     if pbr is not None:
-        textures.apply_pbr(result, pbr, roughness=roughness, metallic=metallic, use_albedo=use_albedo)
-    elif name in _AUTO_PBR_SURFACES:
-        auto_rough, auto_metal = _AUTO_PBR_SURFACES[name]
-        textures.apply_pbr(result, name, roughness=auto_rough, metallic=auto_metal, use_albedo=True)
+        result[SURFACE_PROPERTY] = pbr
 
     return result
 
@@ -181,6 +174,40 @@ def shade_smooth(obj, angle=None):
 
 # Building blocks -------------------------------------------------------
 
+# Whether the building blocks may spend triangles a caller did not ask for:
+# more sides on a wide round section (`sides_for`) and a chamfer on sheet
+# (`plate`). viewmodel.py turns it off, since a first-person moment may show
+# 6,000 triangles and its parts are within a few dozen of that.
+LIFTS_ADD_TRIANGLES = True
+
+# The most a round section's outline may stray from the true circle, in
+# metres: under a device pixel on a reaper framed for the roster (300 pt for
+# 2.2 m on a 3x phone, 2.4 mm a pixel). A tube or a revolve with too few
+# sides for its radius gets more (`sides_for`), since a key line traces
+# every facet of an outline (docs/art-bible.md 6.1). It is the wide sections
+# this reaches, a sleeve or a bell, not a haft, whose facets the line
+# itself covers.
+ROUND_TOLERANCE = 0.002
+# The most sides that rule ever asks of one section.
+MOST_SIDES = 16
+# Fewer sides than this are asked for on purpose (a hexagonal nut, a square
+# post), and are kept.
+FACETED = 8
+
+
+def sides_for(radius, sides):
+    """`sides`, or more if a section of `radius` meant to be round needs
+    them to look round within `ROUND_TOLERANCE`: a chord of an n-gon strays
+    r(1 - cos(pi / n)) from its circle. A section given fewer than
+    `FACETED` sides is faceted on purpose and keeps them."""
+
+    if not LIFTS_ADD_TRIANGLES or sides < FACETED or radius <= ROUND_TOLERANCE:
+        return sides
+
+    needed = math.ceil(math.pi / math.acos(1 - ROUND_TOLERANCE / radius))
+
+    return max(sides, min(needed, MOST_SIDES))
+
 
 def loft(name, rings, mat, parent=None, closed=True, cap_start=False, cap_end=False):
     """Skins a surface over `rings`, a list of equal-length point loops.
@@ -216,6 +243,7 @@ def revolve(name, profile, mat, parent=None, segments=48, shape=None, cap_top=Fa
     """
 
     rings = []
+    segments = sides_for(max(radius for radius, _ in profile), segments)
 
     for radius, height in profile:
         ring = []
@@ -241,6 +269,8 @@ def tube(name, path, radius, mat, parent=None, sides=12, cap=True, twist=0.0, fl
     points = [Vector(point) for point in path]
     rings = []
     normal = None
+    widest = max(radius(index / max(len(points) - 1, 1)) for index in range(len(points))) if callable(radius) else radius
+    sides = sides_for(widest, sides)
 
     for index, point in enumerate(points):
         ahead = points[min(index + 1, len(points) - 1)]
@@ -296,11 +326,15 @@ def bezier(points, samples=24):
     return result
 
 
-def plate(name, outline, thickness, mat, parent=None, bevel=0.0):
+def plate(name, outline, thickness, mat, parent=None, bevel=None):
     """Extrudes a flat outline in the XZ plane into a plate `thickness` deep.
 
     Used for blades, pans and anything cut from sheet. `outline` is a list of
-    (x, z) pairs running once around the shape.
+    (x, z) pairs running once around the shape. Its edges are bevelled
+    `bevel` wide in two segments, or left sharp at 0. When None, a sheet
+    (`SHEET` thick or less) is chamfered a third of its thickness wide, at
+    most `PLATE_BEVEL`, and a slab left sharp. A bevelled plate's normals
+    are welded across its bevels (`crisp`).
     """
 
     mesh = bmesh.new()
@@ -317,10 +351,41 @@ def plate(name, outline, thickness, mat, parent=None, bevel=0.0):
 
     result = object_from_bmesh(name, mesh, mat, parent, smooth=False)
 
+    if bevel is None:
+        # A chamfer on sheet, one segment enough to turn the edge. A slab
+        # thicker than `SHEET` is the caller's to bevel as it likes.
+        bevel, segments = (min(thickness / 3, PLATE_BEVEL) if LIFTS_ADD_TRIANGLES and thickness <= SHEET else 0.0), 1
+    else:
+        segments = 2
+
     if bevel > 0:
-        apply_modifier(result, "BEVEL", width=bevel, segments=2, limit_method="ANGLE")
+        crisp(result, bevel, segments=segments)
 
     return result
+
+
+# The widest a plate's edges are bevelled unless it says otherwise, and the
+# thickest plate that is sheet, bevelled at all unless it says so.
+PLATE_BEVEL = 0.003
+SHEET = 0.02
+
+
+def crisp(obj, width, angle=30.0, segments=2):
+    """Bevels every edge of `obj` sharper than `angle` degrees `width` wide,
+    and gives each vertex one normal, weighted by the faces round it, so
+    flat faces stay flat and only the bevels turn.
+
+    A hard edge splits a vertex's normal in two, and an outline pushed along
+    split normals tears open at the edge. A bevel with one normal a vertex
+    keeps the edge reading crisp in hard bands, catches the paper highlight
+    on its turn (docs/art-bible.md 5.3), and gives the key line a closed
+    surface to push (4.4)."""
+
+    apply_modifier(obj, "BEVEL", width=width, segments=segments, limit_method="ANGLE", angle_limit=math.radians(angle))
+    shade_smooth(obj)
+    apply_modifier(obj, "WEIGHTED_NORMAL", weight=50, mode="FACE_AREA", keep_sharp=False)
+
+    return obj
 
 
 def sculpt(name, blobs, mat, parent=None, voxel=0.012, smooth=2):
@@ -362,6 +427,33 @@ def sculpt(name, blobs, mat, parent=None, voxel=0.012, smooth=2):
         result.parent = parent
 
     return shade_smooth(result)
+
+
+def planes(obj, triangles, flat=9.0, crease=34.0):
+    """Cuts a voxel sculpt into planes: its near-flat stretches merged into
+    flat facets (faces within `flat` degrees of each other), a hard edge
+    wherever two facets meet at more than `crease` degrees, and at most about
+    `triangles` triangles in all. See `creature.facet`."""
+
+    def count():
+        return sum(len(polygon.vertices) - 2 for polygon in obj.data.polygons)
+
+    # Down to twice the target first, evenly, then the near-flat stretches
+    # merged, which takes it the rest of the way without a speckle.
+    if count() > 2 * triangles:
+        decimate(obj, 2 * triangles / count())
+
+    apply_modifier(obj, "DECIMATE", decimate_type="DISSOLVE", angle_limit=math.radians(flat), use_dissolve_boundaries=False)
+    apply_modifier(obj, "TRIANGULATE", quad_method="BEAUTY", ngon_method="BEAUTY")
+
+    if count() > triangles:
+        decimate(obj, triangles / count())
+
+    # Simplifying can leave faces folded onto each other, which the exporter
+    # warns about and may write wrongly.
+    obj.data.validate()
+
+    return shade_smooth(obj, angle=crease)
 
 
 def carve(target, cutter):
@@ -451,16 +543,30 @@ def paint_masks(obj, char=None, hollow=None, wear_boost=1.0, ao_samples=24, seed
 
 
 def _write_rest_position(obj, scale=3.5):
-    """Writes clean world-scale box-projected UVs into `TEXCOORD_0`.
+    box_uvs(obj, scale)
 
-    `leptoskit_3d` computes tangent frames from screen-space derivatives of
-    `TEXCOORD_0`, so box-projected coordinates avoid vertical smearing and give
-    every procedural normal/roughness/AO map consistent scale across folds.
-    """
 
-    from . import textures
+def box_uvs(obj, scale=3.5):
+    """Writes `obj`'s only UV channel, `UVMap` (`TEXCOORD_0`): each face's
+    vertices projected along the axis it faces most, at `scale` per metre,
+    in object space. Replaces any UV channel the mesh had."""
 
-    textures.write_box_uvs(obj, scale=scale)
+    mesh = obj.data
+
+    for layer in list(mesh.uv_layers):
+        mesh.uv_layers.remove(layer)
+
+    corners = mesh.uv_layers.new(name="UVMap").data
+    vertices = mesh.vertices
+
+    for polygon in mesh.polygons:
+        x, y, z = (abs(component) for component in polygon.normal)
+        # The two axes the face is projected onto.
+        first, second = (0, 1) if z >= x and z >= y else (0, 2) if y >= x else (1, 2)
+
+        for loop in polygon.loop_indices:
+            position = vertices[mesh.loops[loop].vertex_index].co
+            corners[loop].uv = (position[first] * scale, position[second] * scale)
 
 
 # What a class or weapon module calls on each finished part.
@@ -566,7 +672,13 @@ def add_shape_key(obj, name, move):
 
 
 def export_glb(path, root, animations=False):
-    """Exports `root` and everything under it as one binary glTF file."""
+    """Exports `root` and everything under it as one binary glTF file, with
+    each vertex's ink weight in `ink.CARRIER` (lib/ink.py: the one place
+    that decides how the weight reaches the game)."""
+
+    from . import ink
+
+    carried = ink.carry(root)
 
     for obj in bpy.context.scene.objects:
         obj.select_set(False)
@@ -588,9 +700,6 @@ def export_glb(path, root, animations=False):
         export_apply=False,
         export_morph=True,
         export_morph_normal=True,
-        export_vertex_color="ACTIVE",
-        export_all_vertex_colors=False,
-        export_active_vertex_color_when_no_material=True,
         export_animations=animations,
         export_animation_mode="NLA_TRACKS",
         export_nla_strips=True,
@@ -599,6 +708,7 @@ def export_glb(path, root, animations=False):
         export_optimize_animation_size=False,
         export_optimize_animation_keep_anim_object=True,
         export_materials="EXPORT",
+        **carried,
     )
 
 
