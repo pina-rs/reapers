@@ -253,7 +253,6 @@ impl HuntState {
 		);
 		arena.height = size.1;
 		arena.spot = crate::ink::light(props.brief.loadout.reaper_class);
-		arena.light = light_of(&props.brief);
 		let shared = Shared {
 			environment: arena.environment.clone(),
 			scene: Some(arena.scene.id().0),
@@ -1271,6 +1270,30 @@ mod tests {
 			on_finished: Arc::new(|_, _| {}),
 			on_difficulty: None,
 		})
+	}
+
+	#[test]
+	fn a_hunt_prints_in_its_reapers_spot() {
+		use reapers_rules::ReaperClass;
+
+		for class in [ReaperClass::Ferryman, ReaperClass::Mourner] {
+			let hunt = HuntState::new(&HuntViewProps {
+				brief: HuntBrief {
+					nft: market_listings()[0],
+					seed: 7,
+					loadout: HuntLoadout {
+						reaper_class: class,
+						..HuntLoadout::BORROWED
+					},
+					sighting_id: None,
+				},
+				difficulty: Difficulty::default(),
+				autoplay: false,
+				on_finished: Arc::new(|_, _| {}),
+				on_difficulty: None,
+			});
+			assert_eq!(hunt.arena.spot, crate::ink::light(class), "{class:?}");
+		}
 	}
 
 	/// A turn of `angle` about the platform's vertical, as a quaternion.
