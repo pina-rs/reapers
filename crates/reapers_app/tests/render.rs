@@ -4,15 +4,16 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![recursion_limit = "256"]
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use leptoskit_3d::Asset;
 use leptoskit_3d::Renderer;
 use leptoskit_3d::client::Scene;
 use reapers_app::render::appearance::ReaperAppearance;
-use reapers_app::render::camera::HERO_DISTANCE;
 use reapers_app::render::camera::STAGE_DISTANCE;
 use reapers_app::render::camera::hero_camera;
+use reapers_app::render::camera::hero_distance;
 use reapers_app::render::camera::stage_camera;
 use reapers_app::render::print::Framing;
 use reapers_app::render::rig::ReaperRig;
@@ -155,106 +156,173 @@ fn silhouette(pixels: &[u8], (width, height): (u32, u32)) -> Option<(u32, u32, u
 	found
 }
 
+/// The chain whip is the one silhouette that leaves the stage as it turns:
+/// idle, both profiles and a full turn.
+const HERO_TURNS: [f32; 4] = [
+	0.0,
+	std::f32::consts::FRAC_PI_2,
+	std::f32::consts::PI,
+	3.0 * std::f32::consts::FRAC_PI_2,
+];
+
+/// Draws `kind` in the sanctum at `turn` and checks the whole silhouette sits
+/// inside the stage with room at every edge. `shown` records the weapons the
+/// caller's matrix has covered.
+fn check_hero(
+	gpu: &leptoskit_3d::Gpu,
+	calling: ReaperClass,
+	stature: u32,
+	kind: WeaponKind,
+	size: (u32, u32),
+	turn: f32,
+	shown: &mut BTreeSet<WeaponKind>,
+) {
+	let genome = ReaperGenome {
+		reaper_class: calling,
+		stature,
+		..ReaperGenome::shuffle(7)
+	};
+	let show = hero_show(genome, Weapon::new(kind, Temper::Sworn), Outfit::Sworn);
+	assert_eq!(show.framing, Framing::Hero, "the sanctum frames its hero");
+	assert_eq!(
+		show.distance,
+		hero_distance(kind),
+		"{calling:?} with {kind:?} uses the sanctum's distance for it"
+	);
+	assert!(!show.focus_face && !show.turns_on_its_own);
+	// What the hero seam sends: its framing, its rig and its camera.
+	let scene = Scene::new(leptoskit_3d::SceneId(1));
+	light_stage(&scene, show.framing);
+	ReaperRig::spawn(
+		&scene,
+		None,
+		show.genome,
+		show.weapon,
+		show.outfit,
+		show.appearance,
+	);
+	scene.push(hero_camera(turn, show.distance, show.weapon.kind));
+	let pixels = draw(gpu, &scene, 0.5, size);
+	let stature_label = if stature == ReaperGenome::TRAIT_SCALE {
+		"tall"
+	} else {
+		"short"
+	};
+	let degrees = (turn * 180.0 / std::f32::consts::PI).round() as i32;
+	let name = format!(
+		"hero_{}_{stature_label}_{}_{}x{}_turn{degrees:03}",
+		calling.name(),
+		kind.name(),
+		size.0,
+		size.1
+	);
+	save(&name, &pixels, size);
+	let (left, top, right, bottom) =
+		silhouette(&pixels, size).unwrap_or_else(|| panic!("{name}: nothing drawn"));
+	let margins = [left, top, size.0 - 1 - right, size.1 - 1 - bottom];
+	eprintln!("{name}: margins {margins:?}");
+	assert!(
+		margins.iter().all(|margin| *margin >= 2),
+		"{name}: the hero is cut by the stage edge, margins {margins:?}"
+	);
+	// The chain whip's trail is 2.8 m wide, so its camera stands at 7.4 m
+	// and looks toward the trail: a tall Hollow fills 220 of 439 px and a
+	// short one 194. Keep those floors so a later pull-back cannot quietly
+	// shrink the widest hero out of the sanctum.
+	let tall = bottom - top + 1;
+	let floor = match (kind, stature == ReaperGenome::TRAIT_SCALE) {
+		(WeaponKind::ChainWhip, true) => 49,
+		(WeaponKind::ChainWhip, false) => 43,
+		_ => 60,
+	};
+	assert!(
+		tall * 100 >= size.1 * floor,
+		"{name}: the hero fills only {tall} of {} pixels, below {floor}%",
+		size.1
+	);
+	if calling == ReaperClass::Chooser
+		&& stature == ReaperGenome::TRAIT_SCALE
+		&& kind == WeaponKind::Spear
+	{
+		assert!(
+			tall * 100 >= size.1 * 80,
+			"{name}: the tallest Chooser fills only {tall} of {} pixels",
+			size.1
+		);
+	}
+	shown.insert(kind);
+}
+
 /// The sanctum's hero stands whole in its 52vh stage: the bound reaper and
 /// the weapon it holds, with room at every edge. The stage is 390 × 439 on
 /// a 390 × 844 phone, and 360 × 439 on a narrower one. The old 5.5 m camera
-/// cut the robe off at the bottom.
+/// cut the robe off at the bottom; at 6.8 m the chain whip's trail then ran
+/// off both sides of the narrow stage.
 #[test]
 fn the_sanctum_hero_holds_the_whole_reaper_and_weapon() {
 	let Some(gpu) = gpu() else {
 		return;
 	};
-	// Every class, the tallest and widest class weapons, and the shortest
-	// and tallest Chooser: the silhouettes the hero camera must hold.
-	let cases = [
-		(
-			ReaperClass::Chooser,
-			ReaperGenome::TRAIT_SCALE,
-			WeaponKind::Spear,
-		),
-		(ReaperClass::Chooser, 0, WeaponKind::Spear),
-		(
-			ReaperClass::Ferryman,
-			ReaperGenome::TRAIT_SCALE,
-			WeaponKind::LanternPole,
-		),
-		(
-			ReaperClass::Harvester,
-			ReaperGenome::TRAIT_SCALE,
-			WeaponKind::Scythe,
-		),
-		(
-			ReaperClass::Weigher,
-			ReaperGenome::TRAIT_SCALE,
-			WeaponKind::BalanceFlail,
-		),
-		(
-			ReaperClass::Mourner,
-			ReaperGenome::TRAIT_SCALE,
-			WeaponKind::Bell,
-		),
-		(
-			ReaperClass::Hollow,
-			ReaperGenome::TRAIT_SCALE,
-			WeaponKind::Spear,
-		),
-	];
 	for size in [(390, 439), (360, 439)] {
-		for (calling, stature, kind) in cases {
-			let genome = ReaperGenome {
-				reaper_class: calling,
-				stature,
-				..ReaperGenome::shuffle(7)
-			};
-			let show = hero_show(genome, Weapon::new(kind, Temper::Sworn), Outfit::Sworn);
-			assert_eq!(show.framing, Framing::Hero, "the sanctum frames its hero");
-			assert!((show.distance - HERO_DISTANCE).abs() < 1e-6);
-			assert!(!show.focus_face && !show.turns_on_its_own);
-			// What the hero seam sends: its framing, its rig and its camera.
-			let scene = Scene::new(leptoskit_3d::SceneId(1));
-			light_stage(&scene, show.framing);
-			ReaperRig::spawn(
-				&scene,
-				None,
-				show.genome,
-				show.weapon,
-				show.outfit,
-				show.appearance,
-			);
-			scene.push(hero_camera(0.0));
-			let pixels = draw(&gpu, &scene, 0.5, size);
-			let stature_label = if stature == ReaperGenome::TRAIT_SCALE {
-				"tall"
+		let mut shown = BTreeSet::new();
+		// Each class with the weapon it actually starts with, read from the
+		// calling itself: no test may stand in a narrower weapon for the
+		// Hollow's chain whip.
+		for calling in ReaperClass::ALL {
+			let kind = calling.weapon();
+			let turns: &[f32] = if kind == WeaponKind::ChainWhip {
+				&HERO_TURNS
 			} else {
-				"short"
+				&[0.0]
 			};
-			let name = format!(
-				"hero_{}_{stature_label}_{}x{}",
-				calling.name(),
+			for &turn in turns {
+				check_hero(
+					&gpu,
+					calling,
+					ReaperGenome::TRAIT_SCALE,
+					kind,
+					size,
+					turn,
+					&mut shown,
+				);
+			}
+		}
+		// The shortest Hollow still carries the same trail.
+		for &turn in &HERO_TURNS {
+			check_hero(
+				&gpu,
+				ReaperClass::Hollow,
+				0,
+				ReaperClass::Hollow.weapon(),
+				size,
+				turn,
+				&mut shown,
+			);
+		}
+		// The sanctum shows `player.weapon()`, whatever class the player is:
+		// a bought chain whip, and the two heavy weapons no class starts with.
+		for (calling, kind) in [
+			(ReaperClass::Chooser, WeaponKind::ChainWhip),
+			(ReaperClass::Hollow, WeaponKind::Greatsword),
+			(ReaperClass::Hollow, WeaponKind::Axe),
+		] {
+			check_hero(
+				&gpu,
+				calling,
+				ReaperGenome::TRAIT_SCALE,
+				kind,
+				size,
+				0.0,
+				&mut shown,
+			);
+		}
+		for kind in WeaponKind::ALL {
+			assert!(
+				shown.contains(&kind),
+				"{kind:?} never stood in the {}x{} sanctum",
 				size.0,
 				size.1
 			);
-			save(&name, &pixels, size);
-			let (left, top, right, bottom) =
-				silhouette(&pixels, size).unwrap_or_else(|| panic!("{name}: nothing drawn"));
-			let margins = [left, top, size.0 - 1 - right, size.1 - 1 - bottom];
-			assert!(
-				margins.iter().all(|margin| *margin >= 2),
-				"{name}: the hero is cut by the stage edge, margins {margins:?}"
-			);
-			let tall = bottom - top + 1;
-			assert!(
-				tall * 100 >= size.1 * 60,
-				"{name}: the hero fills only {tall} of {} pixels",
-				size.1
-			);
-			if calling == ReaperClass::Chooser && stature == ReaperGenome::TRAIT_SCALE {
-				assert!(
-					tall * 100 >= size.1 * 80,
-					"{name}: the tallest Chooser fills only {tall} of {} pixels",
-					size.1
-				);
-			}
 		}
 	}
 }

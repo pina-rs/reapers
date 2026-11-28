@@ -4,6 +4,7 @@
 use leptoskit::scene3d::Op;
 use leptoskit::scene3d::Transform;
 use reapers_rules::ReaperClass;
+use reapers_rules::WeaponKind;
 
 /// A point or a direction, in metres: right-handed, +Y up, as glTF and the
 /// renderer have it.
@@ -101,12 +102,35 @@ pub const STUDIO_DISTANCE: f32 = 7.6;
 ///
 /// The Second Ink models hang below the floor: a hem reaches -0.1 m, the
 /// Harvester's scythe butt -0.25 m, and the Ferryman's lantern pole 3.3 m.
-/// At 5.5 m the stage cut the robe off at the bottom. The chain whip's
-/// ground trail still runs past the edge of a narrow phone's stage; holding
-/// it would stand the camera a quarter further back and shrink every hero.
+/// At 5.5 m the stage cut the robe off at the bottom.
 pub const HERO_DISTANCE: f32 = 6.8;
+
+/// How far back the sanctum stands when the hero holds the chain whip. Its
+/// ground trail is the widest thing any reaper carries: the silhouette it
+/// makes is 2.8 m across at its resting turn, so at 6.8 m it runs off both
+/// sides of a 360 pt stage even when the camera looks along it. The extra
+/// 0.6 m, with [`CHAIN_WHIP_HERO_TARGET`], holds the whole trail with a
+/// measured margin of at least 8 px on that stage. Every other weapon keeps
+/// [`HERO_DISTANCE`].
+pub const CHAIN_WHIP_HERO_DISTANCE: f32 = 7.4;
 const HERO_EYE: f32 = 1.34;
 const HERO_TARGET: Point = [0.0, 1.53, 0.0];
+
+/// Where the sanctum's camera looks when the hero holds the chain whip: the
+/// trail hangs to the reaper's left, so the camera centres between the body
+/// and the trail, 0.34 m left and 0.20 m in front of the chest. Measured
+/// from the idle silhouette over a full turn; the ordinary hero target
+/// would leave the trail at the stage's edge.
+const CHAIN_WHIP_HERO_TARGET: Point = [-0.34, 1.53, 0.20];
+
+/// How far back the sanctum stands for a hero holding `weapon`.
+pub const fn hero_distance(weapon: WeaponKind) -> f32 {
+	if matches!(weapon, WeaponKind::ChainWhip) {
+		CHAIN_WHIP_HERO_DISTANCE
+	} else {
+		HERO_DISTANCE
+	}
+}
 
 /// The stage's lens: 30° tall.
 pub const STAGE_FOV: f32 = 30.0 * std::f32::consts::PI / 180.0;
@@ -169,15 +193,17 @@ pub fn stage_camera(turn: f32, distance: f32, face: Option<(ReaperClass, f32)>) 
 	}
 }
 
-/// The sanctum's camera, turned `turn` radians round its hero.
-pub fn hero_camera(turn: f32) -> Op {
-	let eye = [
-		turn.sin() * HERO_DISTANCE,
-		HERO_EYE,
-		turn.cos() * HERO_DISTANCE,
-	];
+/// The sanctum's camera, turned `turn` radians round its hero, at
+/// `distance`, looking at the balance point for `weapon`.
+pub fn hero_camera(turn: f32, distance: f32, weapon: WeaponKind) -> Op {
+	let target = if matches!(weapon, WeaponKind::ChainWhip) {
+		CHAIN_WHIP_HERO_TARGET
+	} else {
+		HERO_TARGET
+	};
+	let eye = [turn.sin() * distance, HERO_EYE, turn.cos() * distance];
 	Op::SetCamera {
-		transform: look_at(eye, HERO_TARGET, [0.0, 1.0, 0.0]),
+		transform: look_at(eye, target, [0.0, 1.0, 0.0]),
 		fov_y: STAGE_FOV,
 		near: 0.05,
 		far: 40.0,
@@ -246,12 +272,48 @@ mod tests {
 
 	#[test]
 	fn the_hero_camera_stands_closer_and_nearly_level() {
-		let Op::SetCamera { transform, .. } = hero_camera(0.0) else {
+		let Op::SetCamera { transform, .. } = hero_camera(0.0, HERO_DISTANCE, WeaponKind::Scythe)
+		else {
 			unreachable!()
 		};
 		close(transform.translation, [0.0, HERO_EYE, HERO_DISTANCE]);
 		const { assert!(HERO_DISTANCE < STAGE_DISTANCE * 0.85) };
 		let forward = rotate(transform.rotation, [0.0, 0.0, -1.0]);
 		assert!(forward[1] > 0.0 && forward[1] < 0.05, "{forward:?}");
+		assert!(
+			forward[0].abs() < 1e-5,
+			"an ordinary weapon is centred on the body"
+		);
+	}
+
+	#[test]
+	fn the_chain_whip_camera_stands_back_and_looks_toward_its_trail() {
+		assert_eq!(hero_distance(WeaponKind::ChainWhip), 7.4);
+		for weapon in WeaponKind::ALL {
+			if weapon == WeaponKind::ChainWhip {
+				continue;
+			}
+			assert_eq!(
+				hero_distance(weapon),
+				HERO_DISTANCE,
+				"{weapon:?} keeps the common framing"
+			);
+		}
+		let Op::SetCamera { transform, .. } = hero_camera(
+			0.0,
+			hero_distance(WeaponKind::ChainWhip),
+			WeaponKind::ChainWhip,
+		) else {
+			unreachable!()
+		};
+		close(
+			transform.translation,
+			[0.0, HERO_EYE, CHAIN_WHIP_HERO_DISTANCE],
+		);
+		let forward = rotate(transform.rotation, [0.0, 0.0, -1.0]);
+		assert!(
+			forward[0] < -0.01,
+			"the camera looks left, where the trail hangs: {forward:?}"
+		);
 	}
 }
