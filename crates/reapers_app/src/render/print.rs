@@ -335,8 +335,8 @@ pub struct HuskInk {
 	pub detail: Rgb,
 	/// The light of the reaper who sees it, for the clash rule.
 	pub player: Option<Rgb>,
-	/// A blow prints it in this spot, the light touching the dead, and
-	/// presses its line (§10.3, §11.2).
+	/// A blow prints it flat in this ink, the ground the splat in the
+	/// reaper's spot reads on, and presses its line (§10.3, §11.2).
 	pub struck: Option<Rgb>,
 }
 
@@ -390,20 +390,24 @@ impl HuskInk {
 			Surface::Image => Family::Paper,
 			_ => Family::Cloth,
 		};
-		if let Some(spot) = self.struck {
-			// Every surface but its eyes and seals prints as gilt in the
-			// reaper's light: spot, with key over it for shade and deep.
+		if let Some(ink) = self.struck {
+			// Every surface but its eyes, seals, emptiness and sockets prints
+			// flat in the blow's ink: key, the ground the splat reads on, with
+			// no rim and no tone of its own.
 			if !matches!(
 				family,
 				Family::Accent | Family::Glow | Family::Void | Family::Dark
 			) {
-				let gilt = ReaperInk::arm(spot).print(Family::Gold);
 				return Printed {
+					lit: ink,
+					shade: ink,
+					deep: ink,
+					flat: true,
+					hatch: 0.0,
 					cross: false,
-					rim: false,
 					specular: 0.0,
+					rim: false,
 					line: STRUCK_LINE,
-					..gilt
 				};
 			}
 		}
@@ -629,15 +633,15 @@ mod tests {
 			dead.printed(Surface::Family(Family::Accent)).unwrap().lit,
 			ink::PAPER
 		);
-		// Struck, it prints in the reaper's spot with a pressed line, but its
-		// eyes stay paper.
+		// Struck, it prints flat in the blow's ink, key, with a pressed line,
+		// but its eyes stay paper.
 		let struck = Inking::Husk(HuskInk {
-			struck: Some(ink::LANTERN),
+			struck: Some(ink::KEY),
 			..husk
 		});
 		let body = struck.printed(Surface::Own(Own::Body)).unwrap();
-		assert_eq!(body.lit, ink::LANTERN);
-		assert!(body.line > 1.0);
+		assert_eq!(body.lit, ink::KEY);
+		assert!(body.flat && !body.rim && body.line > 1.0);
 		assert_eq!(
 			struck.printed(Surface::Family(Family::Accent)).unwrap().lit,
 			ink::PAPER
