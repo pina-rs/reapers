@@ -78,4 +78,3 @@ def build(parent):
     common.merge(root, "scythe")
 
     return root
-
