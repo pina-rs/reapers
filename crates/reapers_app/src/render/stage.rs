@@ -22,9 +22,9 @@ use reapers_rules::ReaperMotion;
 use reapers_rules::Weapon;
 
 use super::appearance::ReaperAppearance;
-use super::camera::HERO_DISTANCE;
 use super::camera::STAGE_DISTANCE;
 use super::camera::hero_camera;
+use super::camera::hero_distance;
 use super::camera::stage_camera;
 use super::playback::ReaperPlayback;
 use super::pointer::Gesture;
@@ -218,7 +218,7 @@ impl Stage {
 			.focus_face
 			.then(|| (show.genome.reaper_class, stature(&show.genome)));
 		let camera = if show.framing == Framing::Hero && face.is_none() {
-			hero_camera(self.turn)
+			hero_camera(self.turn, show.distance, show.weapon.kind)
 		} else {
 			stage_camera(self.turn, show.distance, face)
 		};
@@ -412,7 +412,7 @@ pub const fn plain_show(
 /// rim carries its silhouette (art bible §5.4, §9).
 pub const fn hero_show(genome: ReaperGenome, weapon: Weapon, outfit: Outfit) -> StageShow {
 	StageShow {
-		distance: HERO_DISTANCE,
+		distance: hero_distance(weapon.kind),
 		framing: Framing::Hero,
 		..plain_show(genome, weapon, outfit, false, false)
 	}
@@ -424,6 +424,7 @@ mod tests {
 	use reapers_rules::Temper;
 	use reapers_rules::WeaponKind;
 
+	use super::super::camera::HERO_DISTANCE;
 	use super::*;
 
 	fn show(seed: i64) -> StageShow {
