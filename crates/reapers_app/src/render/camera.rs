@@ -94,13 +94,19 @@ pub const STAGE_DISTANCE: f32 = 8.4;
 pub const STUDIO_DISTANCE: f32 = 7.6;
 
 /// Where the sanctum's camera stands for its hero: close, and nearly level
-/// with the reaper's middle. The 30° lens then holds 0.1 m to 3.05 m, so
-/// the bound reaper and the tallest thing it holds stand about 400 pt tall
-/// in the sanctum's 52vh stage, whole, and a little above the eye (art
+/// with the reaper's middle. The 30° lens then holds -0.28 m to 3.37 m, so
+/// the bound reaper and the tallest thing it holds stand up to about 400 pt
+/// tall in the sanctum's 52vh stage, whole, and a little above the eye (art
 /// bible §9).
-pub const HERO_DISTANCE: f32 = 5.5;
+///
+/// The Second Ink models hang below the floor: a hem reaches -0.1 m, the
+/// Harvester's scythe butt -0.25 m, and the Ferryman's lantern pole 3.3 m.
+/// At 5.5 m the stage cut the robe off at the bottom. The chain whip's
+/// ground trail still runs past the edge of a narrow phone's stage; holding
+/// it would stand the camera a quarter further back and shrink every hero.
+pub const HERO_DISTANCE: f32 = 6.8;
 const HERO_EYE: f32 = 1.34;
-const HERO_TARGET: Point = [0.0, 1.58, 0.0];
+const HERO_TARGET: Point = [0.0, 1.53, 0.0];
 
 /// The stage's lens: 30° tall.
 pub const STAGE_FOV: f32 = 30.0 * std::f32::consts::PI / 180.0;
@@ -244,7 +250,7 @@ mod tests {
 			unreachable!()
 		};
 		close(transform.translation, [0.0, HERO_EYE, HERO_DISTANCE]);
-		const { assert!(HERO_DISTANCE < STAGE_DISTANCE * 0.7) };
+		const { assert!(HERO_DISTANCE < STAGE_DISTANCE * 0.85) };
 		let forward = rotate(transform.rotation, [0.0, 0.0, -1.0]);
 		assert!(forward[1] > 0.0 && forward[1] < 0.05, "{forward:?}");
 	}

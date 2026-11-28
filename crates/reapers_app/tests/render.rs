@@ -10,16 +10,20 @@ use leptoskit_3d::Asset;
 use leptoskit_3d::Renderer;
 use leptoskit_3d::client::Scene;
 use reapers_app::render::appearance::ReaperAppearance;
+use reapers_app::render::camera::HERO_DISTANCE;
 use reapers_app::render::camera::STAGE_DISTANCE;
+use reapers_app::render::camera::hero_camera;
 use reapers_app::render::camera::stage_camera;
 use reapers_app::render::print::Framing;
 use reapers_app::render::rig::ReaperRig;
 use reapers_app::render::scene::light_stage;
+use reapers_app::render::stage::hero_show;
 use reapers_rules::Outfit;
 use reapers_rules::ReaperClass;
 use reapers_rules::ReaperGenome;
 use reapers_rules::Temper;
 use reapers_rules::Weapon;
+use reapers_rules::WeaponKind;
 
 fn gpu() -> Option<leptoskit_3d::Gpu> {
 	match leptoskit_3d::Gpu::headless() {
@@ -128,6 +132,130 @@ fn a_reaper_stands_on_the_stage_in_its_own_colours() {
 			loud < 0.05,
 			"{calling:?} is blotched: {loud:.3} of it is loud red"
 		);
+	}
+}
+
+/// The bounds of the pixels a scene covered: (left, top, right, bottom),
+/// inclusive, or `None` where nothing was drawn.
+fn silhouette(pixels: &[u8], (width, height): (u32, u32)) -> Option<(u32, u32, u32, u32)> {
+	let mut found: Option<(u32, u32, u32, u32)> = None;
+	for y in 0..height {
+		for x in 0..width {
+			if pixels[((y * width + x) * 4 + 3) as usize] < 16 {
+				continue;
+			}
+			found = Some(match found {
+				None => (x, y, x, y),
+				Some((left, top, right, bottom)) => {
+					(left.min(x), top.min(y), right.max(x), bottom.max(y))
+				}
+			});
+		}
+	}
+	found
+}
+
+/// The sanctum's hero stands whole in its 52vh stage: the bound reaper and
+/// the weapon it holds, with room at every edge. The stage is 390 × 439 on
+/// a 390 × 844 phone, and 360 × 439 on a narrower one. The old 5.5 m camera
+/// cut the robe off at the bottom.
+#[test]
+fn the_sanctum_hero_holds_the_whole_reaper_and_weapon() {
+	let Some(gpu) = gpu() else {
+		return;
+	};
+	// Every class, the tallest and widest class weapons, and the shortest
+	// and tallest Chooser: the silhouettes the hero camera must hold.
+	let cases = [
+		(
+			ReaperClass::Chooser,
+			ReaperGenome::TRAIT_SCALE,
+			WeaponKind::Spear,
+		),
+		(ReaperClass::Chooser, 0, WeaponKind::Spear),
+		(
+			ReaperClass::Ferryman,
+			ReaperGenome::TRAIT_SCALE,
+			WeaponKind::LanternPole,
+		),
+		(
+			ReaperClass::Harvester,
+			ReaperGenome::TRAIT_SCALE,
+			WeaponKind::Scythe,
+		),
+		(
+			ReaperClass::Weigher,
+			ReaperGenome::TRAIT_SCALE,
+			WeaponKind::BalanceFlail,
+		),
+		(
+			ReaperClass::Mourner,
+			ReaperGenome::TRAIT_SCALE,
+			WeaponKind::Bell,
+		),
+		(
+			ReaperClass::Hollow,
+			ReaperGenome::TRAIT_SCALE,
+			WeaponKind::Spear,
+		),
+	];
+	for size in [(390, 439), (360, 439)] {
+		for (calling, stature, kind) in cases {
+			let genome = ReaperGenome {
+				reaper_class: calling,
+				stature,
+				..ReaperGenome::shuffle(7)
+			};
+			let show = hero_show(genome, Weapon::new(kind, Temper::Sworn), Outfit::Sworn);
+			assert_eq!(show.framing, Framing::Hero, "the sanctum frames its hero");
+			assert!((show.distance - HERO_DISTANCE).abs() < 1e-6);
+			assert!(!show.focus_face && !show.turns_on_its_own);
+			// What the hero seam sends: its framing, its rig and its camera.
+			let scene = Scene::new(leptoskit_3d::SceneId(1));
+			light_stage(&scene, show.framing);
+			ReaperRig::spawn(
+				&scene,
+				None,
+				show.genome,
+				show.weapon,
+				show.outfit,
+				show.appearance,
+			);
+			scene.push(hero_camera(0.0));
+			let pixels = draw(&gpu, &scene, 0.5, size);
+			let stature_label = if stature == ReaperGenome::TRAIT_SCALE {
+				"tall"
+			} else {
+				"short"
+			};
+			let name = format!(
+				"hero_{}_{stature_label}_{}x{}",
+				calling.name(),
+				size.0,
+				size.1
+			);
+			save(&name, &pixels, size);
+			let (left, top, right, bottom) =
+				silhouette(&pixels, size).unwrap_or_else(|| panic!("{name}: nothing drawn"));
+			let margins = [left, top, size.0 - 1 - right, size.1 - 1 - bottom];
+			assert!(
+				margins.iter().all(|margin| *margin >= 2),
+				"{name}: the hero is cut by the stage edge, margins {margins:?}"
+			);
+			let tall = bottom - top + 1;
+			assert!(
+				tall * 100 >= size.1 * 60,
+				"{name}: the hero fills only {tall} of {} pixels",
+				size.1
+			);
+			if calling == ReaperClass::Chooser && stature == ReaperGenome::TRAIT_SCALE {
+				assert!(
+					tall * 100 >= size.1 * 80,
+					"{name}: the tallest Chooser fills only {tall} of {} pixels",
+					size.1
+				);
+			}
+		}
 	}
 }
 
