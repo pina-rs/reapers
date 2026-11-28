@@ -22,23 +22,24 @@ use reapers_rules::ReaperMotion;
 use reapers_rules::Weapon;
 
 use super::appearance::ReaperAppearance;
+use super::camera::HERO_DISTANCE;
 use super::camera::STAGE_DISTANCE;
+use super::camera::hero_camera;
 use super::camera::stage_camera;
 use super::playback::ReaperPlayback;
 use super::pointer::Gesture;
+use super::print::Framing;
 use super::rig::ReaperRig;
 use super::rig::stature;
 use super::scene::GameScene;
 use super::scene::Key;
-use super::scene::light_sanctum;
+use super::scene::light_stage;
 use super::scene::scene;
 
 /// How fast a stage turns by itself, in radians a second.
 const TURN_SPEED: f32 = 0.25;
 /// How far a drag turns it, in radians per CSS pixel.
 const DRAG_TURN: f32 = 0.012;
-/// How often the robe's sway is sent to the host, in ticks.
-const STIR_EVERY: u32 = 2;
 
 /// What a stage shows, beyond the seam's props: the studio's controls.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,6 +52,9 @@ pub struct StageShow {
 	pub focus_face: bool,
 	/// How far back the camera stands.
 	pub distance: f32,
+	/// How the reaper is framed, which sets its light, line and hatch: the
+	/// sanctum's hero, or a figure everywhere else.
+	pub framing: Framing,
 }
 
 /// Where a stage's model has got to, for the view to show a stand-in until
@@ -75,7 +79,6 @@ pub struct Stage {
 	dragging: bool,
 	mounted: u32,
 	ticking: bool,
-	ticks: u32,
 	listening: bool,
 	loading: RwSignal<Loading>,
 }
@@ -101,7 +104,6 @@ pub fn stage(key: Key) -> Rc<RefCell<Stage>> {
 					dragging: false,
 					mounted: 0,
 					ticking: false,
-					ticks: 0,
 					listening: false,
 					loading: crate::ui::lasting(|| RwSignal::new(Loading::Waiting)),
 				}))
@@ -134,11 +136,12 @@ impl Stage {
 		let ops = self.scene.ops();
 		let before = self.shown;
 		let fresh = before.is_none_or(|before| before.genome != show.genome);
+		if before.is_none_or(|before| before.framing != show.framing) {
+			light_stage(ops, show.framing);
+		}
 		if fresh {
 			if let Some(rig) = self.rig.take() {
 				rig.remove(ops);
-			} else {
-				light_sanctum(ops);
 			}
 			self.loading.set(Loading::Waiting);
 			let mut rig = ReaperRig::spawn(
@@ -214,9 +217,12 @@ impl Stage {
 		let face = show
 			.focus_face
 			.then(|| (show.genome.reaper_class, stature(&show.genome)));
-		self.scene
-			.ops()
-			.push(stage_camera(self.turn, show.distance, face));
+		let camera = if show.framing == Framing::Hero && face.is_none() {
+			hero_camera(self.turn)
+		} else {
+			stage_camera(self.turn, show.distance, face)
+		};
+		self.scene.ops().push(camera);
 	}
 
 	fn tick(&mut self, delta: f64) {
@@ -224,6 +230,13 @@ impl Stage {
 			return;
 		};
 		let still = crate::platform::reduced_motion();
+		// The player changed their device's setting while the stage was
+		// shown: the clip is sent again, held or moving as they now ask.
+		if let Some(rig) = self.rig.as_mut()
+			&& rig.held_still() != still
+		{
+			rig.perform(self.scene.ops(), &self.playback);
+		}
 		if !still {
 			self.playback.advance(delta);
 		}
@@ -231,10 +244,11 @@ impl Stage {
 			self.turn += delta as f32 * TURN_SPEED;
 			self.aim();
 		}
-		self.ticks = self.ticks.wrapping_add(1);
+		// The robe's morphs are set at once, not eased by the host, so they
+		// are sent every frame the ticker runs; the rig sends only the
+		// weights that moved.
 		if !still
 			&& self.playback.playing()
-			&& self.ticks.is_multiple_of(STIR_EVERY)
 			&& let Some(rig) = self.rig.as_mut()
 		{
 			rig.stir(self.scene.ops(), self.playback.seconds());
@@ -369,7 +383,7 @@ pub fn stage_view(key: Key, show: StageShow) -> (Rc<RefCell<Stage>>, Element) {
 	(stage, view)
 }
 
-/// The defaults the seam's props leave out.
+/// The defaults the seam's props leave out: a figure, seen whole.
 pub const fn plain_show(
 	genome: ReaperGenome,
 	weapon: Weapon,
@@ -390,6 +404,17 @@ pub const fn plain_show(
 		turns_on_its_own,
 		focus_face,
 		distance: STAGE_DISTANCE,
+		framing: Framing::Figure,
+	}
+}
+
+/// The sanctum's hero: the bound reaper close, and lit from behind so the
+/// rim carries its silhouette (art bible §5.4, §9).
+pub const fn hero_show(genome: ReaperGenome, weapon: Weapon, outfit: Outfit) -> StageShow {
+	StageShow {
+		distance: HERO_DISTANCE,
+		framing: Framing::Hero,
+		..plain_show(genome, weapon, outfit, false, false)
 	}
 }
 
@@ -521,6 +546,16 @@ mod tests {
 		assert!(camera(&stage)[2] < 2.0);
 		stage.show(show(3));
 		assert!(camera(&stage)[2] > 8.0);
+		let hero = |seed| {
+			let show = show(seed);
+			hero_show(show.genome, show.weapon, show.outfit)
+		};
+		stage.show(hero(3));
+		assert!(
+			(camera(&stage)[2] - HERO_DISTANCE).abs() < 1e-4,
+			"the hero stands closer"
+		);
+		stage.show(show(3));
 		let mut gestures = super::super::pointer::NativeGestures::default();
 		for (phase, dx) in [
 			(leptoskit::scene3d::PointerPhase::Down, 0.0),
@@ -544,6 +579,48 @@ mod tests {
 		assert!(stage.dragging);
 		stage.gesture(Gesture::Up);
 		assert!(!stage.dragging);
+	}
+
+	#[test]
+	fn a_stage_prints_for_its_framing_once() {
+		let style = |sent: &[Op]| {
+			sent.iter()
+				.filter_map(|op| {
+					match op {
+						Op::SetStyle(style) => Some(style.ink.map(|ink| ink.width)),
+						_ => None,
+					}
+				})
+				.collect::<Vec<_>>()
+		};
+		let stage = stage(Key::Fixed("test-e"));
+		let mut stage = stage.borrow_mut();
+		stage.show(show(9));
+		let figure = style(&stage.scene.sent());
+		assert_eq!(figure.len(), 1, "a stage is styled once");
+		stage.show(show(10));
+		assert_eq!(style(&stage.scene.sent()).len(), 1, "a new reaper keeps it");
+		let shown = show(10);
+		stage.show(hero_show(shown.genome, shown.weapon, shown.outfit));
+		let both = style(&stage.scene.sent());
+		assert_eq!(both.len(), 2, "the hero is styled afresh");
+		assert_ne!(both[0], both[1], "the hero's line is its own");
+		assert!(
+			stage
+				.scene
+				.sent()
+				.iter()
+				.any(|op| matches!(op, Op::SetPrint { .. })),
+			"the reaper prints"
+		);
+		assert!(
+			!stage
+				.scene
+				.sent()
+				.iter()
+				.any(|op| matches!(op, Op::SetMaterial { .. })),
+			"nothing on a stage is tinted outside the print"
+		);
 	}
 
 	#[test]
@@ -584,5 +661,45 @@ mod tests {
 				.any(|op| matches!(op, Op::SetMorphWeight { target, .. } if target == "sway_x"))
 		);
 		assert!((stage.turn - 0.25).abs() < 1e-6);
+	}
+
+	#[test]
+	fn asking_for_less_motion_while_the_stage_shows_holds_its_clip_at_once() {
+		let stage = stage(Key::Fixed("test-d"));
+		let mut stage = stage.borrow_mut();
+		let mut turning = show(6);
+		turning.turns_on_its_own = true;
+		stage.show(turning);
+		let speeds = |sent: &[Op]| {
+			sent.iter()
+				.filter_map(|op| {
+					match op {
+						Op::Play { play, .. } => Some(play.speed),
+						_ => None,
+					}
+				})
+				.collect::<Vec<_>>()
+		};
+		// Moving, nothing is sent again.
+		let before = stage.scene.sent().len();
+		stage.tick(0.1);
+		assert_eq!(speeds(&stage.scene.sent()[before..]), Vec::<f32>::new());
+		// The player asks for less motion: the next frame holds the clip,
+		// and the stage stops turning.
+		crate::platform::set_reduced_motion(true);
+		let before = stage.scene.sent().len();
+		let turn = stage.turn;
+		stage.tick(0.1);
+		stage.tick(0.1);
+		let held = speeds(&stage.scene.sent()[before..]);
+		assert_eq!(held, vec![0.0], "held once");
+		assert_eq!(stage.turn, turn);
+		// And back: the clip plays again.
+		crate::platform::set_reduced_motion(false);
+		let before = stage.scene.sent().len();
+		stage.tick(0.1);
+		let moving = speeds(&stage.scene.sent()[before..]);
+		assert_eq!(moving.len(), 1);
+		assert!(moving[0] > 0.0, "{moving:?}");
 	}
 }

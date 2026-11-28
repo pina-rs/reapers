@@ -20,6 +20,9 @@ use reapers_rules::HuskPose;
 use reapers_rules::Vec3;
 use reapers_rules::Vessel;
 
+use super::spring::Spring;
+use super::spring::inertia;
+
 /// What a limb is to the body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LimbKind {
@@ -207,16 +210,19 @@ const STRIDE_LEGS: f64 = 1.8;
 /// of the leg: about 37°. A faster gait than this allows takes quicker
 /// steps rather than longer ones.
 const REACH: f64 = 0.6;
-/// The quickest a stride cycles, in cycles a second. The rig is told where
-/// it is thirty times a second, and a quicker cycle would flicker; a body
-/// going faster lets its feet slip rather than blur.
+/// The quickest a stride cycles, in cycles a second. A slow display tells
+/// the rig where it is only thirty times a second, and a quicker cycle
+/// would flicker there; a body going faster lets its feet slip rather than
+/// blur.
 const MOST_CADENCE: f64 = 4.0;
 /// Slower than this, in metres a second, a body is standing.
 const STILL_SPEED: f64 = 0.04;
 /// How quickly a stride fades in and settles out, per second.
 const SETTLE_RATE: f64 = 7.0;
-/// How quickly the head follows what it looks at, per second.
-const GAZE_RATE: f64 = 9.0;
+/// How quickly the head follows what it looks at: the frequency of a
+/// critically damped spring, so it turns, slows and settles on a thing with
+/// no snap at the start of a turn and no wobble at its end.
+const GAZE_FREQUENCY: f64 = 2.2;
 /// The farthest the head turns, and tips up and down, in radians.
 const GAZE_TURN: f64 = 1.1;
 const GAZE_UP: f64 = 0.45;
@@ -239,6 +245,20 @@ const REACH_SHARE: f64 = 0.3;
 /// A move longer than this between two frames is the husk set down
 /// somewhere new, not a step.
 const TELEPORT: f64 = 0.5;
+/// Left where it is for longer than this, in seconds, by rules that move it
+/// sixty times a second, a body is standing.
+const STILL_AFTER: f64 = 0.05;
+/// How the body springs back from a leap the rules give no warning of: the
+/// spring's frequency, and the kick of a take-off (a stretch) and of the
+/// deepest landing (a squash). Each peaks at about a sixth of a second at
+/// [`TAKE_OFF_STRETCH`] and [`LAND_SQUASH_MOST`].
+const BOUNCE_FREQUENCY: f64 = 3.0;
+/// How long the body blends out of how it was held when its state changes
+/// (a crouch into a leap, a leap into a landing), in seconds.
+const CHANGE_BLEND: f64 = 0.12;
+/// How many numbers a carriage holds besides its gaze, which follows on a
+/// spring of its own.
+const CHANNELS: usize = 4 + 2 * MAX_LIMBS;
 
 /// A smooth step from 0 to 1.
 fn smooth(t: f64) -> f64 {
@@ -254,10 +274,24 @@ fn approach(value: &mut f64, target: f64, rate: f64, delta: f64) {
 /// Where a foot is along the ground in its stride at `phase` (wrapped to
 /// 0..1), from 1 (as far forward as it goes) to −1: planted and pushed back
 /// at an even pace for the first half, then swung forward again.
-pub fn foot_reach(phase: f64) -> f64 {
+///
+/// The swing leaves the ground at the pace the foot was pushed back at and
+/// comes down at the pace it will be pushed back at, so the foot never stops
+/// dead: it follows through a little behind where it lifts, sweeps forward,
+/// and reaches a little past where it plants before it settles back onto
+/// it. A Hermite curve from −1 to 1 whose slopes at both ends match the
+/// planted foot's.
+///
+/// For a player who asked for less motion (`lively` false) the swing does
+/// not follow through: it eases from where the foot lifts to where it
+/// plants and no further.
+pub fn foot_reach(phase: f64, lively: bool) -> f64 {
 	let phase = phase.rem_euclid(1.0);
 	if phase < 0.5 {
 		1.0 - 4.0 * phase
+	} else if lively {
+		let swung = (phase - 0.5) * 2.0;
+		((-8.0 * swung + 12.0) * swung - 2.0) * swung - 1.0
 	} else {
 		-1.0 + 2.0 * smooth((phase - 0.5) * 2.0)
 	}
@@ -271,16 +305,39 @@ pub struct Footwork {
 	phase: f64,
 	/// How much the body is walking, from 0 (standing) to 1.
 	stride: f64,
-	/// Where the body was last frame, and which way it faced.
+	/// Where the rules last put the body, and which way it faced.
 	last: Option<(Vec3, f64)>,
-	/// How fast it rose last frame, in metres a second.
+	/// How long the rules have left it where it is, in seconds: a display
+	/// drawing faster than they move it sees it still between their ticks.
+	unmoved: f64,
+	/// How fast the body went and rose the last time the rules moved it, in
+	/// metres a second.
+	speed: f64,
 	rising: f64,
 	/// The highest the body rose in the leap under way, and how far the
 	/// last leap fell.
 	apex: f64,
 	fall: f64,
 	/// The head's turn and tip, as they follow what it looks at.
-	look: (f64, f64),
+	look: [Spring; 2],
+	/// The state of its walk on the grid, and whether it is in a leap: a
+	/// change of either can change how it is held at once.
+	act: Option<(Option<HuskMotionState>, bool)>,
+	/// The carriage last shown, and how fast each of its numbers moved.
+	shown: Option<([f64; CHANNELS], [f64; CHANNELS])>,
+	/// What a change left to blend out of: how far the carriage before it
+	/// was from the new one, how fast that was changing, and how long ago
+	/// the change came, in seconds.
+	change: Option<([f64; CHANNELS], [f64; CHANNELS], f64)>,
+	/// The stretch of a take-off and the squash of a landing for a leap
+	/// off the room's grid, as a share of its height, on a spring.
+	bounce: Spring,
+	/// Whether what is only for liveliness moves: off for a player who
+	/// asked for less motion.
+	lively: bool,
+	/// Whether a leap off the grid may spring the body about its feet: off
+	/// while its seals must stay where the rules put them.
+	bouncy: bool,
 }
 
 impl Footwork {
@@ -291,11 +348,33 @@ impl Footwork {
 			phase: 0.0,
 			stride: 0.0,
 			last: None,
+			unmoved: 0.0,
+			speed: 0.0,
 			rising: 0.0,
 			apex: f64::NEG_INFINITY,
 			fall: 0.0,
-			look: (0.0, 0.0),
+			look: [Spring::new(GAZE_FREQUENCY, 0.0); 2],
+			act: None,
+			shown: None,
+			change: None,
+			bounce: Spring::new(BOUNCE_FREQUENCY, 0.0),
+			lively: true,
+			bouncy: true,
 		}
+	}
+
+	/// Lets what is only for liveliness move, or holds it still for a
+	/// player who asked for less motion.
+	pub fn set_lively(&mut self, lively: bool) {
+		self.lively = lively;
+	}
+
+	/// Lets a leap off the room's grid stretch and squash the body, or
+	/// holds it at the size the rules give it: a husk whose ward holds
+	/// carries its seals where the rules put them, and a squash about its
+	/// feet would carry them off.
+	pub fn set_bouncy(&mut self, bouncy: bool) {
+		self.bouncy = bouncy;
 	}
 
 	/// How the creature is built, if it walks at all.
@@ -322,8 +401,8 @@ impl Footwork {
 			return Carriage::REST;
 		};
 		let delta = delta.max(0.0);
-		let (covered, rising) = self.travel(pose, delta);
-		let speed = if delta > 0.0 { covered / delta } else { 0.0 };
+		let covered = self.travel(pose, delta);
+		let speed = self.speed;
 		let state = pose.locomotion.map(|locomotion| locomotion.state);
 		let airborne =
 			matches!(state, Some(HuskMotionState::Air)) || pose.leaping && state.is_none();
@@ -337,7 +416,6 @@ impl Footwork {
 			SETTLE_RATE,
 			delta,
 		);
-		self.rising = rising;
 		let mut carriage = self.walk(build, pose, stride_length);
 		if let Some(locomotion) = pose.locomotion {
 			self.act(
@@ -347,31 +425,135 @@ impl Footwork {
 				locomotion.state_fraction,
 				&mut carriage,
 			);
-		} else if pose.leaping {
-			tuck(build, 1.0, 0.0, &mut carriage);
+		} else {
+			if pose.leaping {
+				tuck(build, 1.0, 0.0, &mut carriage);
+			}
+			self.spring_off(pose, delta, &mut carriage);
 		}
+		self.blend(state, pose.leaping, delta, &mut carriage);
 		let target = Self::gaze(pose);
-		approach(&mut self.look.0, target.0, GAZE_RATE, delta);
-		approach(&mut self.look.1, target.1, GAZE_RATE, delta);
-		carriage.look = self.look;
+		carriage.look = (
+			self.look[0].step(target.0, delta),
+			self.look[1].step(target.1, delta),
+		);
 		carriage
 	}
 
+	/// Off the room's grid the rules leap a husk with no crouch before it:
+	/// the body stretches as it takes off and squashes as it lands, by how
+	/// far it fell, on a spring around where the rules hold it.
+	fn spring_off(&mut self, pose: &HuskPose, delta: f64, carriage: &mut Carriage) {
+		let was_leaping = self.act.is_some_and(|(_, leaping)| leaping);
+		if pose.leaping {
+			self.apex = self.apex.max(pose.position.y);
+		}
+		if !self.lively || !self.bouncy {
+			self.bounce.settle(0.0);
+			if !pose.leaping {
+				self.apex = f64::NEG_INFINITY;
+			}
+			return;
+		}
+		carriage.squash *= 1.0 + self.bounce.step(0.0, delta);
+		// The take-off or the landing is seen as this frame ends: its kick
+		// starts from here, whatever the frame rate. A kick of speed v rises
+		// to v/(ωe) on a critically damped spring.
+		let peak = |share: f64| share * TAU * BOUNCE_FREQUENCY * std::f64::consts::E;
+		if self.act.is_some() {
+			if pose.leaping && !was_leaping {
+				self.bounce.velocity += peak(TAKE_OFF_STRETCH);
+			} else if !pose.leaping && was_leaping && self.apex.is_finite() {
+				self.fall = (self.apex - pose.position.y).max(0.0);
+				self.bounce.velocity -= peak(landing_squash(self.fall));
+			}
+		}
+		if !pose.leaping {
+			self.apex = f64::NEG_INFINITY;
+		}
+	}
+
+	/// Carries `carriage` on from the one shown before when the body's state
+	/// changed, so a crouch, a take-off or a landing that changes how it is
+	/// held at once is not a cut: the difference, and the speed it was
+	/// changing at, die away over [`CHANGE_BLEND`].
+	fn blend(
+		&mut self,
+		state: Option<HuskMotionState>,
+		leaping: bool,
+		delta: f64,
+		carriage: &mut Carriage,
+	) {
+		let act = (state, leaping);
+		let raw = channels(carriage);
+		if self.act.is_some_and(|before| before != act)
+			&& let Some((shown, speed)) = self.shown
+		{
+			let offset = std::array::from_fn(|slot| shown[slot] - raw[slot]);
+			self.change = Some((offset, speed, 0.0));
+		}
+		self.act = Some(act);
+		let mut blended = raw;
+		if let Some((offset, speed, since)) = &mut self.change {
+			*since += delta;
+			if *since >= CHANGE_BLEND {
+				self.change = None;
+			} else {
+				for (slot, value) in blended.iter_mut().enumerate() {
+					*value += f64::from(inertia(
+						offset[slot] as f32,
+						speed[slot] as f32,
+						CHANGE_BLEND as f32,
+						*since as f32,
+					));
+				}
+			}
+		}
+		let speed = match self.shown {
+			Some((shown, _)) if delta > 0.0 => {
+				std::array::from_fn(|slot| (blended[slot] - shown[slot]) / delta)
+			}
+			Some((_, speed)) => speed,
+			None => [0.0; CHANNELS],
+		};
+		self.shown = Some((blended, speed));
+		set_channels(carriage, blended);
+	}
+
 	/// How far the body covered over the ground since last frame, counting
-	/// a turn on the spot as the steps it takes, and how fast it rose.
-	fn travel(&mut self, pose: &HuskPose, delta: f64) -> (f64, f64) {
+	/// a turn on the spot as the steps it takes, and how fast it went and
+	/// rose over the time the rules took to move it. Between the rules' ticks
+	/// the body is not standing still, only not yet moved again: its speed is
+	/// held until it has been left where it is for longer than a tick or two.
+	fn travel(&mut self, pose: &HuskPose, delta: f64) -> f64 {
 		let now = (pose.position, pose.heading);
 		let Some((was, heading)) = self.last.replace(now) else {
-			return (0.0, 0.0);
+			return 0.0;
 		};
+		if now == (was, heading) {
+			self.unmoved += delta;
+			if self.unmoved > STILL_AFTER {
+				self.speed = 0.0;
+				self.rising = 0.0;
+			}
+			return 0.0;
+		}
+		let span = self.unmoved + delta;
+		self.unmoved = 0.0;
 		let moved = pose.position - was;
 		let flat = moved.x.hypot(moved.z);
 		if flat > TELEPORT {
-			return (0.0, 0.0);
+			self.speed = 0.0;
+			self.rising = 0.0;
+			return 0.0;
 		}
 		let turned = reapers_rules::wrap_angle(pose.heading - heading).abs() * pose.half_width();
-		let rising = if delta > 0.0 { moved.y / delta } else { 0.0 };
-		(flat + 0.5 * turned, rising)
+		let covered = flat + 0.5 * turned;
+		if span > 0.0 {
+			self.speed = covered / span;
+			self.rising = moved.y / span;
+		}
+		covered
 	}
 
 	/// The legs in step with the ground, the waddle and the bob of each
@@ -390,7 +572,7 @@ impl Footwork {
 					// goes forward half a stride.
 					let leg = limb.length * pose.scale;
 					let reach = (0.25 * stride_length).min(REACH * leg);
-					let along = foot_reach(phase) * reach;
+					let along = foot_reach(phase, self.lively) * reach;
 					-(along / leg).clamp(-1.0, 1.0).asin() * stride
 				}
 				LimbKind::Arm => -0.35 * (TAU * phase).cos() * stride,
@@ -491,6 +673,25 @@ impl Footwork {
 	}
 }
 
+/// A carriage's numbers besides its gaze, in one order.
+fn channels(carriage: &Carriage) -> [f64; CHANNELS] {
+	let mut all = [0.0; CHANNELS];
+	all[..4].copy_from_slice(&[carriage.squash, carriage.pitch, carriage.roll, carriage.bob]);
+	for (slot, (swing, spread)) in carriage.limbs.iter().enumerate() {
+		all[4 + 2 * slot] = *swing;
+		all[5 + 2 * slot] = *spread;
+	}
+	all
+}
+
+fn set_channels(carriage: &mut Carriage, all: [f64; CHANNELS]) {
+	[carriage.squash, carriage.pitch, carriage.roll, carriage.bob] =
+		[all[0], all[1], all[2], all[3]];
+	for (slot, limb) in carriage.limbs.iter_mut().enumerate() {
+		*limb = (all[4 + 2 * slot], all[5 + 2 * slot]);
+	}
+}
+
 /// How deep a landing from `fall` metres squashes the body.
 fn landing_squash(fall: f64) -> f64 {
 	LAND_SQUASH_LEAST + (LAND_SQUASH_MOST - LAND_SQUASH_LEAST) * (fall / DEEP_FALL).clamp(0.0, 1.0)
@@ -573,11 +774,66 @@ mod tests {
 
 	#[test]
 	fn a_stride_pushes_back_evenly_and_swings_forward() {
-		assert!((foot_reach(0.0) - 1.0).abs() < 1e-12);
-		assert!(foot_reach(0.25).abs() < 1e-12);
-		assert!((foot_reach(0.5) + 1.0).abs() < 1e-12);
-		assert!((foot_reach(0.75)).abs() < 1e-12);
-		assert!((foot_reach(1.0) - 1.0).abs() < 1e-12);
+		for lively in [true, false] {
+			assert!((foot_reach(0.0, lively) - 1.0).abs() < 1e-12);
+			assert!(foot_reach(0.25, lively).abs() < 1e-12);
+			assert!((foot_reach(0.5, lively) + 1.0).abs() < 1e-12);
+			assert!((foot_reach(0.75, lively)).abs() < 1e-12);
+			assert!((foot_reach(1.0, lively) - 1.0).abs() < 1e-12);
+		}
+	}
+
+	#[test]
+	fn a_foot_swings_on_at_the_pace_it_was_planted() {
+		let step = 1e-6;
+		let pace = |phase: f64| {
+			(foot_reach(phase + step, true) - foot_reach(phase - step, true)) / (2.0 * step)
+		};
+		// No stop where it lifts or where it plants: the planted pace, −4
+		// strides' reach a stride, carries through both.
+		for at in [0.5, 1.0] {
+			let before = (foot_reach(at - step, true) - foot_reach(at - 2.0 * step, true)) / step;
+			let after = (foot_reach(at + 2.0 * step, true) - foot_reach(at + step, true)) / step;
+			assert!(
+				(before - after).abs() < 1e-3,
+				"at {at}: {before} then {after}"
+			);
+			assert!((before + 4.0).abs() < 1e-3);
+		}
+		// It follows through a little past each end, and no further.
+		let swing: Vec<f64> = (0..=1000)
+			.map(|n| foot_reach(0.5 + 0.0005 * f64::from(n), true))
+			.collect();
+		let lowest = swing.iter().copied().fold(f64::INFINITY, f64::min);
+		let highest = swing.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+		assert!(lowest < -1.05 && lowest > -1.1, "{lowest}");
+		assert!(highest > 1.05 && highest < 1.1, "{highest}");
+		assert!(pace(0.75) > 4.0, "it sweeps forward fast in the middle");
+	}
+
+	#[test]
+	fn for_less_motion_a_foot_swings_no_further_than_it_plants() {
+		let swing: Vec<f64> = (0..=1000)
+			.map(|n| foot_reach(0.5 + 0.0005 * f64::from(n), false))
+			.collect();
+		assert!(swing.iter().all(|reach| (-1.0..=1.0).contains(reach)));
+		// And a body walked for a player who asked for less motion swings
+		// its legs on that stride, not the one that follows through.
+		let walked = |lively: bool| {
+			let mut footwork = Footwork::new(Vessel::Penguin);
+			footwork.set_lively(lively);
+			let mut z = 2.0;
+			let mut swings = Vec::new();
+			walk(
+				&mut footwork,
+				Vessel::Penguin.walk_speed(),
+				2.0,
+				&mut z,
+				|_, carriage, _| swings.push(carriage.limbs[0].0),
+			);
+			swings
+		};
+		assert_ne!(walked(true), walked(false));
 	}
 
 	#[test]
@@ -647,8 +903,8 @@ mod tests {
 		assert!(footwork.stride_length(&pose, 0.1) > 0.0);
 	}
 
-	/// The carriage of a penguin `fraction` through `state`, after a leap
-	/// that fell `fall` metres.
+	/// The carriage of a penguin held `fraction` through `state`, once it has
+	/// blended into it, after a leap that fell `fall` metres.
 	fn holding(state: HuskMotionState, fraction: f64, fall: f64) -> Carriage {
 		let mut footwork = Footwork::new(Vessel::Penguin);
 		// Up in the air, then down, so it knows how far it fell.
@@ -660,7 +916,105 @@ mod tests {
 			&penguin(Vec3::new(0.0, -1.0, 2.0), HuskMotionState::Land, 0.0),
 			FRAME,
 		);
-		footwork.step(&penguin(Vec3::new(0.0, -1.0, 2.0), state, fraction), FRAME)
+		let held = penguin(Vec3::new(0.0, -1.0, 2.0), state, fraction);
+		for _ in 0..10 {
+			footwork.step(&held, FRAME);
+		}
+		footwork.step(&held, FRAME)
+	}
+
+	#[test]
+	fn a_leap_off_the_grid_stretches_on_take_off_and_squashes_on_landing() {
+		let off_grid = |height: f64, leaping: bool| {
+			HuskPose {
+				leaping,
+				..HuskPose::new(Vessel::Penguin, Vec3::new(0.0, height, 2.0), 0.0)
+			}
+		};
+		let leap = |lively: bool, rate: f64| {
+			let mut footwork = Footwork::new(Vessel::Penguin);
+			footwork.set_lively(lively);
+			let mut squashes = Vec::new();
+			let frames = (1.5 * rate) as usize;
+			for frame in 0..frames {
+				let t = frame as f64 / rate;
+				// Up for half a second, rising half a metre and falling a
+				// metre, then down.
+				let leaping = (0.2..0.7).contains(&t);
+				let height = if leaping {
+					let share = (t - 0.2) / 0.5;
+					-1.0 + 2.0 * share * (1.0 - share) - 0.5 * share
+				} else if t < 0.2 {
+					-1.0
+				} else {
+					-1.5
+				};
+				squashes.push(footwork.step(&off_grid(height, leaping), 1.0 / rate).squash);
+			}
+			squashes
+		};
+		let sixty = leap(true, 60.0);
+		let most = sixty.iter().copied().fold(0.0_f64, f64::max);
+		let least = sixty.iter().copied().fold(2.0_f64, f64::min);
+		assert!(most > 1.0 + 0.6 * TAKE_OFF_STRETCH, "it stretches: {most}");
+		assert!(
+			least < 1.0 - 0.6 * LAND_SQUASH_LEAST,
+			"it squashes: {least}"
+		);
+		assert!((sixty.last().unwrap() - 1.0).abs() < 1e-3, "and settles");
+		// The same at thirty frames a second, but for the frame a take-off
+		// or a landing is first seen in, which a slower display sees later.
+		let thirty = leap(true, 30.0);
+		for (frame, squash) in thirty.iter().enumerate() {
+			let t = frame as f64 / 30.0;
+			if [0.2, 0.7].iter().any(|at| (t - at).abs() < 0.04) {
+				continue;
+			}
+			assert!(
+				(squash - sixty[2 * frame]).abs() < 0.012,
+				"{frame}: {squash} {}",
+				sixty[2 * frame]
+			);
+		}
+		let fewest = thirty.iter().copied().fold(2.0_f64, f64::min);
+		assert!((fewest - least).abs() < 0.015, "{fewest} {least}");
+		// Held still for a player who asked for less motion.
+		assert!(
+			leap(false, 60.0)
+				.iter()
+				.all(|squash| (*squash - 1.0).abs() < 1e-12)
+		);
+	}
+
+	#[test]
+	fn a_change_of_state_carries_on_how_the_body_was_held() {
+		// Reaching for the ground at the end of a leap, then landing: the
+		// legs are not snapped from their reach to their brace.
+		let mut footwork = Footwork::new(Vessel::Penguin);
+		let at = Vec3::new(0.0, -1.0, 2.0);
+		let mut reaching = Carriage::REST;
+		for fraction in [0.9, 0.95, 0.99] {
+			reaching = footwork.step(&penguin(at, HuskMotionState::Air, fraction), FRAME);
+		}
+		let landed = footwork.step(&penguin(at, HuskMotionState::Land, 0.0), FRAME);
+		let mut fresh = Footwork::new(Vessel::Penguin);
+		let raw = fresh.step(&penguin(at, HuskMotionState::Land, 0.0), FRAME);
+		let jump = (raw.limbs[0].0 - reaching.limbs[0].0).abs();
+		assert!(jump > 0.15, "a cut to blend: {jump}");
+		// A frame on, it has gone on the way it was going, not jumped.
+		let moved = (landed.limbs[0].0 - reaching.limbs[0].0).abs();
+		assert!(moved < 0.5 * jump, "{moved} of {jump}");
+		// Once the blend is over, the landing is held as it would be anyway.
+		let mut later = landed;
+		for _ in 0..4 {
+			later = footwork.step(&penguin(at, HuskMotionState::Land, 0.0), FRAME);
+		}
+		for _ in 0..4 {
+			fresh.step(&penguin(at, HuskMotionState::Land, 0.0), FRAME);
+		}
+		let settled = fresh.step(&penguin(at, HuskMotionState::Land, 0.0), FRAME);
+		assert!((later.limbs[0].0 - settled.limbs[0].0).abs() < 1e-9);
+		assert!((later.squash - settled.squash).abs() < 1e-9);
 	}
 
 	#[test]
@@ -730,5 +1084,48 @@ mod tests {
 		let (_, perched) = look(None, Footing::Ledge);
 		assert!(perched > 0.4, "{perched}");
 		assert_eq!(look(None, Footing::Open), (0.0, 0.0));
+	}
+
+	#[test]
+	fn the_head_eases_into_a_turn_and_settles_without_a_wobble() {
+		let pose = HuskPose {
+			locomotion: Some(HuskLocomotion {
+				state: HuskMotionState::Idle,
+				state_fraction: 0.0,
+				support_height: -0.6,
+				next_foothold: Some(Vec3::new(1.5, -0.3, 3.3)),
+			}),
+			..HuskPose::new(Vessel::Ape, Vec3::new(0.0, -0.3, 2.5), 0.0)
+		};
+		let turned = |rate: f64| {
+			let mut footwork = Footwork::new(Vessel::Ape);
+			(1..=(rate as usize))
+				.map(|_| footwork.step(&pose, 1.0 / rate).look.0)
+				.collect::<Vec<_>>()
+		};
+		let sixty = turned(60.0);
+		let target = *sixty.last().unwrap();
+		assert!(target > 0.5, "{target}");
+		// It starts slowly, never passes what it looks at, and is there by
+		// the end of a second.
+		assert!(sixty[0] < 0.05 * target, "{} of {target}", sixty[0]);
+		assert!(sixty.windows(2).all(|pair| pair[1] >= pair[0]));
+		assert!(sixty.iter().all(|turn| *turn <= target + 1e-9));
+		assert!((Footwork::gaze(&pose).0 - target).abs() < 0.01 * target);
+		// The same at thirty and a hundred and twenty frames a second.
+		for (rate, every) in [(30.0, 2), (120.0, 1)] {
+			let other = turned(rate);
+			for (at, turn) in sixty.iter().enumerate().skip(1).step_by(2) {
+				let other = if rate < 60.0 {
+					other[at / every]
+				} else {
+					other[2 * at + 1]
+				};
+				assert!(
+					(turn - other).abs() < 1e-9,
+					"{rate} Hz at {at}: {turn} against {other}"
+				);
+			}
+		}
 	}
 }

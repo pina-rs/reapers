@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use leptoskit::scene3d::Op;
 use leptoskit::scene3d::Transform;
+use reapers_rules::Archetype;
 use reapers_rules::HuntEvent;
 use reapers_rules::HuntPhase;
 use reapers_rules::HuntSim;
@@ -27,6 +28,7 @@ use super::arms::HuskMarks;
 use super::controller::FrameEye;
 use super::controller::HuntController;
 use super::controller::PauseStatus;
+use super::overlay::Sight;
 use crate::render::camera::look_at;
 use crate::render::husk::HuskMood;
 use crate::render::husk::HuskRig;
@@ -44,6 +46,7 @@ use crate::seams::ViewmodelProps;
 use crate::seams::WorldView;
 use crate::seams::dive;
 use crate::seams::shake_turn;
+use crate::theme::Rgb;
 
 /// The vertical field of view the hunt is drawn with when there is no
 /// camera picture to match: a browser, a simulator, a refused permission.
@@ -100,6 +103,12 @@ pub struct Arena {
 	pub fov: f64,
 	/// The view's width over its height.
 	pub aspect: f64,
+	/// The reaper's spot, the second ink its blows print in, and the
+	/// hunt's light, the husk's, that the sight shows an open seal in.
+	pub spot: Rgb,
+	pub light: Rgb,
+	/// Where the phone pointed last tick, for the sight.
+	forward: Option<Vec3>,
 	/// The camera last sent, so a still view sends nothing, and its turn.
 	camera: Option<([i32; 10], i32)>,
 	turned: [f32; 4],
@@ -166,6 +175,9 @@ impl Arena {
 			over_for: 0.0,
 			fov: HUNT_FOV,
 			aspect,
+			spot: crate::ink::CHAFF,
+			light: crate::theme::BONE,
+			forward: None,
 			camera: None,
 			turned: [0.0, 0.0, 0.0, 1.0],
 			room_frame: None,
@@ -394,6 +406,7 @@ impl Arena {
 			},
 			fov_y: self.view_fov() as f32,
 			aspect: self.aspect as f32,
+			height: self.height as f32,
 			husk: marks.scene_point(husk.position),
 			ground: marks.scene_point(Vec3::new(
 				husk.position.x,
@@ -402,7 +415,17 @@ impl Arena {
 			)),
 		};
 		let turn = self.turn_rate.map(|rate| rate as f32);
-		Some(arms.props(sim, Some(world), turn))
+		let mut props = arms.props(sim, Some(world), turn, self.spot);
+		// The sight, while a press can strike and the fight runs.
+		let aiming = matches!(
+			sim.phase(),
+			HuntPhase::Fight | HuntPhase::Windup | HuntPhase::Charge | HuntPhase::Broken
+		) && controller.pause_status() == PauseStatus::Playing;
+		props.sight = self
+			.forward
+			.filter(|_| aiming)
+			.map(|forward| (Sight::of(sim, forward), self.light));
+		Some(props)
 	}
 
 	fn marks(&self) -> HuskMarks {
@@ -434,6 +457,7 @@ impl Arena {
 	/// While nothing is being fought: the husk drifts and the rules wait.
 	pub fn idle(&mut self, delta: f64, live: ArPose) {
 		self.aim(&live);
+		self.rig.seen_by(self.scene.ops(), self.spot);
 		self.rig.animate(
 			self.scene.ops(),
 			delta,
@@ -466,6 +490,7 @@ impl Arena {
 	/// Advances the fight and everything drawn from it, with the player at
 	/// `live`, and returns what happened, each on the rules' tick it happened
 	/// on. Before a fight is engaged this only idles.
+	#[allow(clippy::too_many_lines, reason = "one tick, in the order it happens")]
 	pub fn advance(
 		&mut self,
 		delta: f64,
@@ -485,6 +510,7 @@ impl Arena {
 		};
 		let was_paused = controller.pause_status() != PauseStatus::Playing;
 		let events = controller.frame(delta, &pose, frame_eye);
+		self.forward = Some(pose.forward);
 		let delta = if (was_paused || controller.pause_status() != PauseStatus::Playing)
 			&& !controller.sim().is_over()
 		{
@@ -497,6 +523,25 @@ impl Arena {
 		self.follow_turn(delta, &pose);
 		for (_, event) in &events {
 			match event {
+				HuntEvent::HitLanded {
+					weapon: Archetype::Gun,
+					empowered,
+					seal,
+					critical,
+					..
+				} => {
+					// A shot's impact frame (art bible §11.2): the husk alone
+					// is held, three frames on the body and five on a seal, and
+					// printed in the reaper's spot. Its reaction is never held
+					// again on top, so the hold is the frames it says.
+					self.rig.print(self.spot);
+					self.rig.stop(if seal.is_some() { 5 } else { 3 });
+					self.rig.hit(
+						*seal,
+						if *empowered || *critical { 1.0 } else { 0.75 },
+						false,
+					);
+				}
 				HuntEvent::HitLanded {
 					empowered,
 					seal,
@@ -563,6 +608,7 @@ impl Arena {
 		let dissolve = self.come_apart.max(1.0 - self.gathered).max(self.taken);
 		self.rig
 			.dissolve(if hidden { dissolve.max(0.92) } else { dissolve });
+		self.rig.seen_by(self.scene.ops(), self.spot);
 		self.rig.animate(self.scene.ops(), delta, mood, plight);
 		self.aim(&pose);
 		self.scene.flush();

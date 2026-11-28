@@ -6,6 +6,12 @@
 //! and the orb as its rules see it ([`OrbView`]), all in the hunt's own
 //! ticks. The weapon and the orb are the rules' own types.
 //!
+//! The seam shows the arms once for every frame the display draws, one
+//! frame ahead: each pose is sampled where the hunt will be when the frame
+//! is shown and eased into over it, so it is reached when it is due. The
+//! hunt's tick it shows runs on with the display between the rules' ticks,
+//! never back, and never more than one of them ahead.
+//!
 //! The rules' events say when an action begins: `WeaponDrawn` is
 //! [`ViewAction::Draw`]; `ShotFired` is [`ViewAction::Fire`];
 //! `ReloadStarted` and `ReloadJammed` are [`ViewAction::Reload`] and
@@ -36,9 +42,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use leptoskit::native::animation::Easing;
-use leptoskit::native::animation::Keyframe;
-use leptoskit::native::animation::Keyframes;
 use leptoskit::native::reactive::For;
 use leptoskit::prelude::*;
 use leptoskit::scene3d::SceneId;
@@ -50,8 +53,12 @@ use reapers_rules::OrbView;
 use reapers_rules::WeaponKind;
 use reapers_world::pose::to_platform;
 
+use crate::hunt::blow;
+use crate::hunt::blow::TagLook;
+use crate::hunt::marks;
+use crate::hunt::overlay::Sight;
+use crate::ink;
 use crate::render::arms;
-use crate::render::arms::FLASH_FRAME_SECONDS;
 use crate::render::arms::TICKS_PER_SECOND;
 pub use crate::render::arms::ViewAction;
 use crate::render::camera::Point;
@@ -76,21 +83,16 @@ use crate::render::turn::view_turn;
 use crate::render::viewmodel::VIEWMODEL_FOV;
 use crate::render::viewmodel::ViewmodelRig;
 use crate::render::viewmodel::place;
-use crate::theme::BONE;
+use crate::theme::Rgb;
 
 /// The arms' own scene.
 pub const VIEWMODEL: Key = Key::Fixed("viewmodel");
 
-/// How many guest frames a tracer lasts.
+/// How many frames a tracer lasts, and how long each is.
 const TRACER_FRAMES: f32 = 4.0;
+const TRACER_FRAME_SECONDS: f32 = 1.0 / 30.0;
 /// How long a burst of shards flies, in seconds.
 const SHARD_SECONDS: f32 = 0.4;
-/// How long a damage number floats, in milliseconds.
-const NUMBER_MILLIS: f32 = 800.0;
-/// How long the arms take to trail a turn of the view, in seconds.
-const SWAY_LAG: f32 = 0.08;
-/// How far the arms trail at most, in radians.
-const SWAY_MOST: f32 = 0.12;
 
 /// The room the effects are drawn in: the world's scene and its camera.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,6 +105,8 @@ pub struct WorldView {
 	pub fov_y: f32,
 	/// The view's width over its height. The arms' view fills the same box.
 	pub aspect: f32,
+	/// The view's height in layout points, for the marks printed over it.
+	pub height: f32,
 	/// The middle of the husk, and the ground under it, in the scene.
 	pub husk: Point,
 	pub ground: Point,
@@ -118,6 +122,10 @@ pub struct HitView {
 	pub at: Point,
 	pub damage: i64,
 	pub crit: bool,
+	/// Whether it struck an open seal, and the hits in a row it is, counting
+	/// itself.
+	pub seal: bool,
+	pub cadence: i64,
 	/// The husk's own light. Its shards fly in this colour, never white.
 	pub color: [f32; 3],
 }
@@ -149,6 +157,11 @@ pub struct ViewmodelProps {
 	pub world: Option<WorldView>,
 	/// The latest blow that struck.
 	pub hit: Option<HitView>,
+	/// The reaper's spot, the second ink its marks are printed in.
+	pub spot: Rgb,
+	/// The sight at the middle of the view, while there is one: what a press
+	/// would do now, and the light it shows an open seal in.
+	pub sight: Option<(Sight, Rgb)>,
 }
 
 impl ViewmodelProps {
@@ -167,6 +180,8 @@ impl ViewmodelProps {
 			orb: None,
 			world: None,
 			hit: None,
+			spot: ink::CHAFF,
+			sight: None,
 		}
 	}
 
@@ -205,34 +220,49 @@ pub fn shake_turn(juice: &Juice, tick: f64, fov_y: f32, height: f32) -> [f32; 4]
 	view_turn(shake.x * most, shake.y * most, shake.roll * most)
 }
 
-/// A damage number, rising from where the blow struck.
+/// A blow that landed, as its marks remember it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Number {
-	/// The tick of the blow, which tells numbers apart.
-	tick: i64,
-	/// Where it rises from, in percent of the view's width and height.
-	x: f32,
-	y: f32,
-	damage: i64,
-	crit: bool,
+struct Landed {
+	hit: HitView,
+	/// Where it struck from the husk's middle, in the scene: its splat goes
+	/// where the husk goes.
+	from_husk: Point,
+	/// The way the shot crossed the screen, as a unit vector.
+	toward: marks::At,
+	/// Where the middle of its tag stands before it rises, and the slip's
+	/// size.
+	tag: marks::At,
+	slip: marks::At,
 }
 
 /// The seam's state between renders.
 struct Seam {
 	props: Option<ViewmodelProps>,
-	/// Seconds since the props arrived.
-	elapsed: f64,
+	/// The hunt's tick the arms were last shown at: the rules' tick, and as
+	/// far past it as the display has run since.
+	shown: Option<f64>,
+	/// The action the latest one cut short, for the arms to blend out of.
+	cut: Option<arms::Cut>,
 	rig: Option<ViewmodelRig>,
 	/// The effects, and the scene they were spawned in: a world scene that
 	/// was forgotten and made afresh needs them again.
 	world: Option<(Key, SceneId, WorldFx)>,
-	/// The arms' trail behind the view's turn, in radians.
-	sway: [f32; 2],
+	/// What lags behind the arms: their trail behind the view's turn, and
+	/// the hand behind the forearm.
+	trailing: arms::Trailing,
 	/// Where the orb left the hand, for the throw released on that tick.
 	thrown: Option<(i64, Point)>,
 	/// The latest two blows: two bursts of shards in flight at once.
 	shards: [Option<HitView>; 2],
-	numbers: RwSignal<Vec<Number>>,
+	/// The latest blows that landed, oldest first, while their marks show.
+	landed: Vec<Landed>,
+	/// The tags the marks' layer shows.
+	tags: RwSignal<Vec<TagLook>>,
+	/// What was last printed over the view, and the print the marks' layer
+	/// shows, numbered so that a changed print replaces the last.
+	print: Option<marks::Print>,
+	prints: u64,
+	printed: RwSignal<Vec<(u64, marks::Print)>>,
 	mounted: u32,
 	ticking: bool,
 }
@@ -246,13 +276,18 @@ fn seam() -> Rc<RefCell<Seam>> {
 		seam.get_or_insert_with(|| {
 			Rc::new(RefCell::new(Seam {
 				props: None,
-				elapsed: 0.0,
+				shown: None,
+				cut: None,
 				rig: None,
 				world: None,
-				sway: [0.0; 2],
+				trailing: arms::Trailing::default(),
 				thrown: None,
 				shards: [None; 2],
-				numbers: crate::ui::lasting(|| RwSignal::new(Vec::new())),
+				landed: Vec::new(),
+				tags: crate::ui::lasting(|| RwSignal::new(Vec::new())),
+				print: None,
+				prints: 0,
+				printed: crate::ui::lasting(|| RwSignal::new(Vec::new())),
 				mounted: 0,
 				ticking: false,
 			}))
@@ -268,8 +303,43 @@ pub fn viewmodel_show(props: &ViewmodelProps) {
 	if seam.props.as_ref() == Some(props) {
 		return;
 	}
+	if let Some(before) = seam.props {
+		seam.cut = next_cut(&before, props, seam.cut);
+	}
 	seam.props = Some(*props);
-	seam.elapsed = 0.0;
+}
+
+/// What the arms blend out of once `after` follows `before`, which blended
+/// out of `cut`: a new action cuts the one before short where it had got
+/// to; the same action goes on blending; a hunt shown from an earlier tick
+/// (a bench scrubbing back) has nothing to blend out of.
+fn next_cut(
+	before: &ViewmodelProps,
+	after: &ViewmodelProps,
+	cut: Option<arms::Cut>,
+) -> Option<arms::Cut> {
+	if (after.action, after.action_tick) == (before.action, before.action_tick) {
+		return cut;
+	}
+	if after.action_tick < before.action_tick || after.now < before.now {
+		return None;
+	}
+	Some(arms::Cut {
+		from: before.action,
+		played: before.action_seconds(after.action_tick as f64),
+	})
+}
+
+/// The hunt's tick to show after `shown` once `delta` more seconds have
+/// passed, for props at the rules' tick `now`, passing at `rate` a second:
+/// on with the display, but never behind the rules nor more than one of
+/// their ticks ahead of them. A clock that does not run shows its tick.
+fn shown_tick(shown: Option<f64>, delta: f64, now: i64, rate: f32) -> f64 {
+	let now = now as f64;
+	match shown {
+		Some(shown) if rate > 0.0 => (shown + delta * f64::from(rate)).clamp(now, now + 1.0),
+		_ => now,
+	}
 }
 
 /// Keeps the seam ticking while it is on screen: from this render until
@@ -306,25 +376,51 @@ fn mount(seam: &Rc<RefCell<Seam>>) {
 
 impl Seam {
 	fn tick(&mut self, delta: f64) {
-		self.elapsed += delta;
 		let Some(props) = self.props else {
 			return;
 		};
-		let tick = (self.elapsed * f64::from(props.rate)) + props.now as f64;
-		// Each pose is eased into over the time to the next tick.
-		let seconds = (delta as f32).clamp(0.016, 0.1);
+		let shown = shown_tick(self.shown, delta, props.now, props.rate);
+		self.shown = Some(shown);
+		// Each pose is sampled where the hunt will be one frame from now, and
+		// eased into over that frame, so it arrives when it is due.
+		let seconds = (delta as f32).clamp(1.0 / 240.0, 0.1);
+		let tick = shown + f64::from(seconds) * f64::from(props.rate);
 		let since = props.action_seconds(tick);
 		let clock = (props.juice.motion_tick(tick) / f64::from(TICKS_PER_SECOND)) as f32;
-		let mut pose = arms::pose(props.manner(), props.action, since, clock);
-		let follow = 1.0 - (-seconds / SWAY_LAG).exp();
-		for (sway, rate) in self.sway.iter_mut().zip(props.turn_rate) {
-			let trailing = (-rate * SWAY_LAG).clamp(-SWAY_MOST, SWAY_MOST);
-			*sway += (trailing - *sway) * follow;
-		}
-		arms::sway(&mut pose.arm, self.sway[0], self.sway[1]);
+		let lively = !crate::platform::reduced_motion();
+		let mut pose = arms::flowing(props.manner(), props.action, since, clock, self.cut, lively);
+		let untrailed = pose;
+		// The arms' own clock over the frame, which a hit-stop holds.
+		let before = tick - f64::from(seconds) * f64::from(props.rate);
+		let moved = ((props.juice.motion_tick(tick) - props.juice.motion_tick(before))
+			/ f64::from(TICKS_PER_SECOND))
+		.max(0.0) as f32;
+		self.trailing
+			.follow(&mut pose, props.turn_rate, seconds, moved, lively);
+		let (print, tags) = match props.world {
+			Some(world) => {
+				let shot = Shot {
+					props: &props,
+					since,
+					clock,
+					cut: self.cut,
+					lively,
+				};
+				let mut print = shot.print(&world, shown, &untrailed, &pose);
+				self.land(&props, &world, shown, &pose, print.view);
+				let tags = self.blows(&mut print, &props, &world, shown, lively);
+				(Some(print), tags)
+			}
+			None => (None, Vec::new()),
+		};
+		self.show_print(print);
+		self.show_tags(tags);
 		let arms_scene = scene(VIEWMODEL);
 		let ops = arms_scene.ops();
-		let rig = self.rig.get_or_insert_with(|| ViewmodelRig::spawn(ops));
+		let rig = self
+			.rig
+			.get_or_insert_with(|| ViewmodelRig::spawn(ops, props.spot));
+		rig.ink(ops, props.spot);
 		rig.show(
 			ops,
 			props.archetype,
@@ -339,7 +435,7 @@ impl Seam {
 		}
 	}
 
-	/// Shows the orb, the tracer, the shards and the numbers in the world.
+	/// Shows the orb, the tracer and the shards in the world.
 	fn show_world(
 		&mut self,
 		props: &ViewmodelProps,
@@ -356,11 +452,11 @@ impl Seam {
 			.as_ref()
 			.is_none_or(|(key, spawned, _)| *key != world.scene || *spawned != id)
 		{
-			self.world = Some((world.scene, id, WorldFx::spawn(ops, None)));
+			self.world = Some((world.scene, id, WorldFx::spawn(ops, None, props.spot)));
 			self.shards = [None; 2];
 			self.thrown = None;
-			self.sway = [0.0; 2];
-			self.numbers.set(Vec::new());
+			self.trailing = arms::Trailing::default();
+			self.landed.clear();
 		}
 		let mut frame = WorldFrame {
 			eye: world.camera.translation,
@@ -379,9 +475,6 @@ impl Seam {
 		}
 		for (slot, shard) in self.shards.iter().enumerate() {
 			frame.sparks[slot] = shard.and_then(|hit| shards(&hit, tick));
-		}
-		if let Some(hit) = props.hit {
-			self.number(world, &hit, tick);
 		}
 		if let Some((_, _, fx)) = &mut self.world {
 			fx.show(ops, &frame, seconds);
@@ -415,39 +508,144 @@ impl Seam {
 		(orb::look(orb, ticks, &place), target)
 	}
 
-	/// Puts up the number for `hit` the moment it lands.
-	fn number(&self, world: &WorldView, hit: &HitView, tick: f64) {
-		let landed = tick - hit.tick as f64;
-		if !(0.0..f64::from(TICKS_PER_SECOND)).contains(&landed) {
+	/// Remembers the latest blow once it has landed, by the hunt's tick
+	/// `shown`, with the arms at `pose`, on a view `view` points big: where it
+	/// struck the husk, the way the shot crossed the screen, and where its tag
+	/// stands. Blows whose marks have all gone are forgotten, and no more than
+	/// [`blow::MOST_TAGS`] are kept: a fourth sends the oldest at once.
+	fn land(
+		&mut self,
+		props: &ViewmodelProps,
+		world: &WorldView,
+		shown: f64,
+		pose: &arms::Pose,
+		view: marks::At,
+	) {
+		let showing = |tick: i64| blow::beat(marks::frames_since(shown, tick)) < blow::TAG_GONE;
+		self.landed.retain(|landed| showing(landed.hit.tick));
+		let Some(hit) = props.hit else {
 			return;
-		}
-		if self
-			.numbers
-			.with_untracked(|numbers| numbers.iter().any(|number| number.tick == hit.tick))
+		};
+		if marks::frames_since(shown, hit.tick) < 0
+			|| !showing(hit.tick)
+			|| self.landed.iter().any(|landed| landed.hit.tick == hit.tick)
 		{
 			return;
 		}
-		let Some((x, y)) = project(world, hit.at) else {
+		let Some(at) = screen_point(world, hit.at, view) else {
 			return;
 		};
-		self.numbers.update(|numbers| {
-			// Only numbers still rising are kept.
-			numbers.retain(|number| hit.tick - number.tick < 60);
-			numbers.push(Number {
-				tick: hit.tick,
-				x,
-				y,
-				damage: hit.damage,
-				crit: hit.crit,
+		// The shot crossed the screen from the muzzle; anything else is
+		// taken to come up from the hand, low and to the right.
+		let toward = on_screen(place(props.archetype, pose).muzzle, view)
+			.map(|from| (at.0 - from.0, at.1 - from.1))
+			.filter(|(across, down)| across.hypot(*down) > 1.0)
+			.map_or((-0.6, -0.8), |(across, down)| {
+				let length = across.hypot(down);
+				(across / length, down / length)
 			});
+		let figure = crate::app::messages().hunt_hit_figure(hit.damage);
+		let slip = blow::slip_size(figure.chars().count(), blow::figure_size(hit.cadence));
+		let tag = match self.landed.last() {
+			Some(last) if hit.tick - last.hit.tick < blow::STACK_BEATS => {
+				blow::keep_clear((last.tag.0, last.tag.1 - blow::STACK), view, slip)
+			}
+			_ => blow::tag_place(at, hit.tick, view, slip),
+		};
+		self.landed.push(Landed {
+			hit,
+			from_husk: sub(hit.at, world.husk),
+			toward,
+			tag,
+			slip,
 		});
+		if self.landed.len() > blow::MOST_TAGS {
+			self.landed.remove(0);
+		}
+	}
+
+	/// Adds the splats of the blows that landed to `print`, with the sight
+	/// stepped out for the latest, and returns their tags, at the hunt's tick
+	/// `shown`. A splat goes where the husk goes; a tag stays where it was
+	/// put, and rises, unless the player asks for less motion (`lively`
+	/// false).
+	fn blows(
+		&self,
+		print: &mut marks::Print,
+		props: &ViewmodelProps,
+		world: &WorldView,
+		shown: f64,
+		lively: bool,
+	) -> Vec<TagLook> {
+		let words = crate::app::messages();
+		let mut out = 0.0_f64;
+		let mut tags = Vec::new();
+		for landed in &self.landed {
+			let hit = landed.hit;
+			let beat = blow::beat(marks::frames_since(shown, hit.tick));
+			out = out.max(blow::sight_out(beat));
+			if blow::coverage(beat, lively) > 0.0
+				&& let Some(at) = screen_point(world, add(world.husk, landed.from_husk), print.view)
+			{
+				print.splats.push(blow::Splat {
+					at,
+					radius: if hit.seal {
+						blow::SEAL_SPLAT
+					} else {
+						blow::BODY_SPLAT
+					},
+					toward: landed.toward,
+					seed: hit.tick,
+					beat,
+					lively,
+				});
+			}
+			if let Some((scale, rise)) = blow::tag(beat, lively) {
+				tags.push(TagLook {
+					tick: hit.tick,
+					centre: (landed.tag.0, landed.tag.1 - rise),
+					slip: landed.slip,
+					turn: blow::tag_turn(hit.tick),
+					scale,
+					figure: words.hunt_hit_figure(hit.damage),
+					size: blow::figure_size(hit.cadence),
+					chip: hit.seal.then(|| words.hunt_hit_seal_chip().to_owned()),
+					spot: props.spot,
+				});
+			}
+		}
+		print.sight = props.sight.map(|(sight, light)| (sight, light, out));
+		tags
+	}
+
+	/// Hands the marks' layer `tags`, if they differ from what it shows.
+	fn show_tags(&self, tags: Vec<TagLook>) {
+		if self.tags.with_untracked(|shown| *shown == tags) {
+			return;
+		}
+		self.tags.set(tags);
+	}
+
+	/// Hands the marks' layer `print`, if it differs from what it shows.
+	fn show_print(&mut self, print: Option<marks::Print>) {
+		let print = print.filter(|print| !print.is_blank());
+		if self.print == print {
+			return;
+		}
+		self.print.clone_from(&print);
+		self.prints += 1;
+		let number = self.prints;
+		self.printed
+			.set(print.map(|print| (number, print)).into_iter().collect());
 	}
 
 	/// Hides every effect in the world.
 	fn hide_world(&mut self) {
 		self.shards = [None; 2];
 		self.thrown = None;
-		self.numbers.set(Vec::new());
+		self.landed.clear();
+		self.show_print(None);
+		self.show_tags(Vec::new());
 		let Some((key, id, fx)) = &mut self.world else {
 			return;
 		};
@@ -470,7 +668,7 @@ fn tracer(
 	tick: f64,
 ) -> Option<Tracer> {
 	let frames = ((tick - props.action_tick as f64) / f64::from(TICKS_PER_SECOND)) as f32
-		/ FLASH_FRAME_SECONDS;
+		/ TRACER_FRAME_SECONDS;
 	if !(0.0..TRACER_FRAMES).contains(&frames) {
 		return None;
 	}
@@ -541,13 +739,146 @@ fn project(world: &WorldView, point: Point) -> Option<(f32, f32)> {
 	Some((50.0 + 50.0 * x, 50.0 - 50.0 * y))
 }
 
-/// The arms over whatever is under them, and the damage numbers: a box
-/// filling its parent, that takes no touches.
+/// Where `point`, in the world's scene, is drawn on a view `view` points
+/// wide and high, or `None` behind the eye.
+fn screen_point(world: &WorldView, point: Point, view: marks::At) -> Option<marks::At> {
+	project(world, point)
+		.map(|(x, y)| (f64::from(x) / 100.0 * view.0, f64::from(y) / 100.0 * view.1))
+}
+
+/// Where `point`, in the arms' view, is drawn on a view `view` points wide
+/// and high, or `None` behind the eye.
+fn on_screen(point: Point, view: marks::At) -> Option<marks::At> {
+	let depth = f64::from(-point[2]);
+	if depth < 0.01 {
+		return None;
+	}
+	let focal = view.1 / 2.0 / f64::from((VIEWMODEL_FOV * 0.5).tan());
+	Some((
+		view.0 / 2.0 + focal * f64::from(point[0]) / depth,
+		view.1 / 2.0 - focal * f64::from(point[1]) / depth,
+	))
+}
+
+/// A shot, as the arms show it on one frame: what its marks are worked out
+/// from.
+struct Shot<'a> {
+	props: &'a ViewmodelProps,
+	/// Seconds into the shot, and the arms' own clock, as the frame shows them.
+	since: f32,
+	clock: f32,
+	/// What the shot cut short.
+	cut: Option<arms::Cut>,
+	/// Whether the arms move freely: not for a player who asks for less
+	/// motion.
+	lively: bool,
+}
+
+impl Shot<'_> {
+	/// What is printed over `world` at the hunt's tick `shown`, with the arms
+	/// at `pose`, which trails the view's turn, and at `untrailed` before it
+	/// did: the pistol's burst at its muzzle, and the smear of its kick from
+	/// where the muzzle was the three frames before.
+	fn print(
+		&self,
+		world: &WorldView,
+		shown: f64,
+		untrailed: &arms::Pose,
+		pose: &arms::Pose,
+	) -> marks::Print {
+		let props = self.props;
+		let view = (
+			f64::from(world.height * world.aspect),
+			f64::from(world.height),
+		);
+		let mut print = marks::Print::blank(view, props.spot);
+		if props.archetype != Archetype::Gun || props.action != ViewAction::Fire {
+			return print;
+		}
+		let frame = marks::frames_since(shown, props.action_tick);
+		let muzzle = |pose: &arms::Pose| on_screen(place(props.archetype, pose).muzzle, view);
+		let Some(now) = muzzle(pose) else {
+			return print;
+		};
+		if marks::burst_shows(frame, self.lively) {
+			print.burst = Some((now, props.action_tick));
+		}
+		if marks::smear_shows(frame, self.lively) {
+			// Where the muzzle was each frame before, without the trail, moved
+			// as far as the trail moves it now.
+			let Some(still) = muzzle(untrailed) else {
+				return print;
+			};
+			let trail = (now.0 - still.0, now.1 - still.1);
+			let mut points = [now; 4];
+			for (back, point) in points.iter_mut().enumerate().skip(1) {
+				let ago = back as f32 / TICKS_PER_SECOND;
+				let then = arms::flowing(
+					props.manner(),
+					props.action,
+					(self.since - ago).max(0.0),
+					self.clock - ago,
+					self.cut,
+					self.lively,
+				);
+				if let Some(at) = muzzle(&then) {
+					*point = (at.0 + trail.0, at.1 + trail.1);
+				}
+			}
+			print.smear = Some(points);
+		}
+		print
+	}
+}
+
+/// The marks the reaper's blows print flat over the view: a box filling its
+/// parent, over the room's marks and under the thumbs' controls, that takes
+/// no touches. Every frame's marks are worked out by the seam that
+/// [`viewmodel_view`] keeps ticking.
+pub fn viewmodel_marks() -> Element {
+	let (printed, tags) = {
+		let seam = seam();
+		let seam = seam.borrow();
+		(seam.printed, seam.tags)
+	};
+	View()
+		.class("absolute inset-0 overflow-hidden")
+		.test_id("viewmodel-marks")
+		.aria_hidden(true)
+		.child(
+			For(
+				move || printed.get(),
+				|(number, _)| *number,
+				|(_, print)| marks::print_view(&print),
+			)
+			.class("absolute inset-0")
+			.aria_hidden(true),
+		)
+		// A blow's tag over its splat: each is placed, turned and scaled by
+		// itself, and made afresh as it moves.
+		.child(
+			For(
+				move || tags.get(),
+				|tag| {
+					(
+						tag.tick,
+						(tag.centre.1 * 4.0).round() as i64,
+						(tag.scale * 100.0).round() as i64,
+					)
+				},
+				blow::tag_view,
+			)
+			.class("absolute inset-0")
+			.aria_hidden(true),
+		)
+}
+
+/// The arms over whatever is under them: a box filling its parent, that
+/// takes no touches.
 pub fn viewmodel_view(props: &ViewmodelProps) -> Element {
 	let seam = seam();
 	viewmodel_show(props);
 	mount(&seam);
-	let numbers = seam.borrow().numbers;
 	let id = scene(VIEWMODEL).id();
 	if let Some(world) = props.world {
 		let target = scene(world.scene).id();
@@ -571,58 +902,6 @@ pub fn viewmodel_view(props: &ViewmodelProps) -> Element {
 				.class("absolute inset-0 w-full h-full")
 				.aria_hidden(true),
 		)
-		// The list itself covers the view: each number is placed by a
-		// percentage of it.
-		.child(
-			For(move || numbers.get(), |number| number.tick, number_view)
-				.class("absolute inset-0")
-				.aria_hidden(true),
-		)
-}
-
-/// A damage number: it pops, rises and fades on the platform's own clock.
-/// A critical one is bigger, and gold.
-fn number_view(number: Number) -> Element {
-	let (size, colour, pop) = if number.crit {
-		(34, "#ffc24a".to_owned(), 1.7)
-	} else {
-		(22, BONE.hex(), 1.35)
-	};
-	let rise = Keyframes::new(
-		NUMBER_MILLIS,
-		[
-			Keyframe::at(0.0)
-				.opacity(1.0)
-				.transform(leptoskit::native::Transform::scale(pop))
-				.easing(Easing::EASE_OUT),
-			Keyframe::at(0.18)
-				.opacity(1.0)
-				.transform(leptoskit::native::Transform::IDENTITY),
-			Keyframe::at(0.6).opacity(1.0),
-			Keyframe::at(1.0)
-				.opacity(0.0)
-				.transform(leptoskit::native::Transform::translate(0.0, -44.0)),
-		],
-	);
-	// The anchor sits on the blow; the label is centred on it. At rest it
-	// is unseen, so it is gone once its rise ends.
-	View()
-		.class(format!(
-			"absolute left-[{:.1}%] top-[{:.1}%] w-0 h-0",
-			number.x, number.y
-		))
-		.child(
-			View()
-				.class(
-					"absolute left-[-60px] top-[-24px] w-[120px] h-[48px] items-center justify-center",
-				)
-				.opacity(0.0)
-				.keyframes(rise)
-				.child(
-					Text(number.damage.to_string())
-						.class(format!("text-[{size}px] font-bold text-[{colour}]")),
-				),
-		)
 }
 
 #[cfg(test)]
@@ -635,6 +914,7 @@ mod tests {
 			camera: Transform::IDENTITY,
 			fov_y: 62_f32.to_radians(),
 			aspect: 0.5,
+			height: 800.0,
 			husk: [0.0, -0.4, -3.0],
 			ground: [0.0, -1.2, -3.0],
 		}
@@ -673,6 +953,8 @@ mod tests {
 			at: world.husk,
 			damage: 12,
 			crit: false,
+			seal: false,
+			cadence: 1,
 			color: [0.9, 0.2, 0.3],
 		};
 		assert!(shards(&hit, 119.0).is_none());
@@ -684,6 +966,215 @@ mod tests {
 				.all(|(shown, own)| (shown - own).abs() < 1.0e-6)
 		}));
 		assert!(shards(&hit, 120.0 + 0.4 * 60.0).is_none());
+	}
+
+	/// What a shot on tick 100 prints at the hunt's tick `shown`, on a phone
+	/// 390 × 844 points, with the arms moving freely or not.
+	fn shot_print(archetype: Archetype, shown: f64, lively: bool) -> marks::Print {
+		let mut world = world();
+		world.height = 844.0;
+		world.aspect = 390.0 / 844.0;
+		let mut props =
+			ViewmodelProps::at_rest(archetype, WeaponKind::Scythe, shown.floor() as i64);
+		props.action = ViewAction::Fire;
+		props.action_tick = 100;
+		let since = props.action_seconds(shown);
+		let pose = arms::flowing(props.manner(), props.action, since, since, None, lively);
+		let shot = Shot {
+			props: &props,
+			since,
+			clock: since,
+			cut: None,
+			lively,
+		};
+		shot.print(&world, shown, &pose, &pose)
+	}
+
+	#[test]
+	fn a_shot_prints_its_burst_for_two_frames_and_its_smear_for_one() {
+		assert!(
+			shot_print(Archetype::Gun, 100.0, true).is_blank(),
+			"not yet heard"
+		);
+		// Its first frame, at sixty frames a second and at a hundred and twenty.
+		for shown in [101.0, 101.5] {
+			let first = shot_print(Archetype::Gun, shown, true);
+			assert!(
+				first.burst.is_some() && first.smear.is_some(),
+				"f0 at {shown}"
+			);
+		}
+		let second = shot_print(Archetype::Gun, 102.0, true);
+		assert!(
+			second.burst.is_some() && second.smear.is_none(),
+			"f1: the burst alone"
+		);
+		assert!(
+			shot_print(Archetype::Gun, 103.0, true).is_blank(),
+			"f2: gone"
+		);
+		// The burst is at the muzzle, low and right of the sight, and the smear
+		// runs from it back down the kick.
+		let first = shot_print(Archetype::Gun, 101.0, true);
+		let (burst, seed) = first.burst.unwrap();
+		assert_eq!(seed, 100, "turned the same way each frame of the shot");
+		assert!(
+			burst.0 > 215.0 && burst.1 > 422.0 + marks::CLEAR,
+			"{burst:?}"
+		);
+		let smear = first.smear.unwrap();
+		assert_eq!(smear[0], burst);
+		assert!(smear[3].1 > smear[0].1, "the muzzle rose: {smear:?}");
+		// Only the pistol fires so.
+		assert!(shot_print(Archetype::Blade, 101.0, true).is_blank());
+	}
+
+	/// A seal shot on tick 100 for 27, its pistol at rest, on a phone.
+	fn seal_shot() -> (ViewmodelProps, WorldView) {
+		let mut world = world();
+		world.height = 844.0;
+		world.aspect = 390.0 / 844.0;
+		let mut props = ViewmodelProps::at_rest(Archetype::Gun, WeaponKind::Scythe, 100);
+		props.action = ViewAction::Fire;
+		props.action_tick = 100;
+		props.world = Some(world);
+		props.sight = Some((Sight::Seal, BONE_LIGHT));
+		props.hit = Some(HitView {
+			tick: 100,
+			at: world.husk,
+			damage: 27,
+			crit: true,
+			seal: true,
+			cadence: 1,
+			color: [0.9, 0.2, 0.3],
+		});
+		(props, world)
+	}
+
+	const BONE_LIGHT: Rgb = Rgb(0xE9, 0xE4, 0xD4);
+
+	/// What the seam prints for `props` at the hunt's tick `shown`: the
+	/// print, and the tags.
+	fn printed_at(
+		seam: &mut Seam,
+		props: &ViewmodelProps,
+		world: &WorldView,
+		shown: f64,
+		lively: bool,
+	) -> (marks::Print, Vec<TagLook>) {
+		let pose = arms::flowing(props.manner(), ViewAction::Idle, 0.0, 0.0, None, true);
+		let mut print = marks::Print::blank((390.0, 844.0), props.spot);
+		seam.land(props, world, shown, &pose, print.view);
+		let tags = seam.blows(&mut print, props, world, shown, lively);
+		(print, tags)
+	}
+
+	#[test]
+	fn a_blow_keeps_to_the_hit_table_on_the_frame_its_sound_plays() {
+		let (props, world) = seal_shot();
+		let seam = seam();
+		let mut seam = seam.borrow_mut();
+		seam.landed.clear();
+		let mut splats = Vec::new();
+		let mut out = Vec::new();
+		let mut tags = Vec::new();
+		for shown in 100..=152 {
+			let (print, tagged) = printed_at(&mut seam, &props, &world, f64::from(shown), true);
+			if let Some(splat) = print.splats.first() {
+				splats.push((shown, splat.beat, splat.radius));
+			}
+			if print.sight.is_some_and(|(_, _, stepped)| stepped > 0.0) {
+				out.push(shown);
+			}
+			if let Some(tag) = tagged.first() {
+				tags.push((shown, tag.scale, tag.centre.1));
+			}
+		}
+		// The blow's tick is heard on tick 101, the shot's first frame, with
+		// the impact's sound: the splat lands then, as the bible's f1.
+		assert_eq!(splats.first(), Some(&(101, 1, blow::SEAL_SPLAT)));
+		assert_eq!(
+			splats.last().map(|splat| splat.0),
+			Some(133),
+			"wiped by f34"
+		);
+		assert_eq!(out, [101, 102], "the sight steps out on f1 and f2");
+		assert_eq!(
+			tags.first().map(|tag| (tag.0, tag.1)),
+			Some((102, 1.15)),
+			"f2"
+		);
+		assert_eq!(tags[2].1, 1.0, "f4");
+		assert_eq!(tags.last().map(|tag| tag.0), Some(150), "gone at 850 ms");
+		assert!(tags[30].2 < tags[2].2 - 17.0, "it has risen: {tags:?}");
+		assert!(seam.landed.is_empty(), "and forgotten");
+		// Its tag says what it did.
+		let (_, tagged) = printed_at(&mut seam, &props, &world, 105.0, true);
+		let tag = &tagged[0];
+		assert_eq!(tag.figure, "−27");
+		assert_eq!(tag.size, 40);
+		assert_eq!(tag.chip.as_deref(), Some("Seal ×2"));
+	}
+
+	#[test]
+	fn with_less_motion_a_shot_bursts_once_and_its_marks_hold_still_then_go() {
+		// The burst is one frame and there is no smear.
+		let first = shot_print(Archetype::Gun, 101.0, false);
+		assert!(first.burst.is_some() && first.smear.is_none());
+		assert!(shot_print(Archetype::Gun, 102.0, false).is_blank());
+		// The splat, scrawl and tag appear in place, held, and go in one step;
+		// the tag neither pops, rises nor shrinks.
+		let (props, world) = seal_shot();
+		let seam = seam();
+		let mut seam = seam.borrow_mut();
+		seam.landed.clear();
+		let mut coverage = Vec::new();
+		let mut tags = Vec::new();
+		for shown in 100..=152 {
+			let (print, tagged) = printed_at(&mut seam, &props, &world, f64::from(shown), false);
+			if let Some(splat) = print.splats.first() {
+				assert!(!splat.lively);
+				coverage.push(blow::coverage(splat.beat, splat.lively));
+			}
+			tags.extend(tagged.first().map(|tag| (tag.scale, tag.centre)));
+		}
+		assert_eq!(coverage.len(), 33, "f1 to f33");
+		assert_eq!(coverage, [1.0; 33]);
+		assert_eq!(tags.len(), 49, "f2 to f50");
+		assert!(tags.iter().all(|tag| *tag == tags[0]), "{tags:?}");
+		assert_eq!(tags[0].0, 1.0);
+	}
+
+	#[test]
+	fn a_quick_second_blow_stacks_its_tag_and_a_fourth_sends_the_first() {
+		let (mut props, world) = seal_shot();
+		let seam = seam();
+		let mut seam = seam.borrow_mut();
+		seam.landed.clear();
+		printed_at(&mut seam, &props, &world, 101.0, true);
+		let mut next = props.hit.unwrap();
+		next.tick = 120;
+		props.hit = Some(next);
+		let (_, tags) = printed_at(&mut seam, &props, &world, 121.0, true);
+		let first = seam.landed[0].tag;
+		let second = seam.landed[1].tag;
+		assert_eq!(tags.len(), 1, "the second's tag waits for f2");
+		assert!(
+			(second.1 - (first.1 - blow::STACK)).abs() < 1.0e-9,
+			"{first:?} {second:?}"
+		);
+		for tick in [130, 140] {
+			next.tick = tick;
+			props.hit = Some(next);
+			printed_at(&mut seam, &props, &world, tick as f64 + 1.0, true);
+		}
+		assert_eq!(seam.landed.len(), blow::MOST_TAGS);
+		assert_eq!(seam.landed[0].hit.tick, 120, "the oldest left at once");
+		// A miss lands nothing.
+		seam.landed.clear();
+		props.hit = None;
+		let (print, tags) = printed_at(&mut seam, &props, &world, 101.0, true);
+		assert!(print.splats.is_empty() && tags.is_empty());
 	}
 
 	#[test]
@@ -706,6 +1197,55 @@ mod tests {
 			"and back out as the rules' dive comes out"
 		);
 		assert_eq!(dive(ViewAction::Strike, 0.0), 0.0);
+	}
+
+	#[test]
+	fn the_shown_tick_runs_with_the_display_and_never_back() {
+		// A hundred and twenty frames a second over rules at sixty: half a
+		// tick a frame, on through the rules' ticks.
+		let mut shown = None;
+		let mut ticks = Vec::new();
+		for frame in 0..8 {
+			let now = 100 + frame / 2;
+			let next = shown_tick(shown, 1.0 / 120.0, now, TICKS_PER_SECOND);
+			shown = Some(next);
+			ticks.push(next);
+		}
+		assert!(ticks.windows(2).all(|pair| pair[1] > pair[0]), "{ticks:?}");
+		let steps: Vec<f64> = ticks.windows(2).map(|pair| pair[1] - pair[0]).collect();
+		assert!(
+			steps[1..].iter().all(|step| (step - 0.5).abs() < 1e-9),
+			"even steps: {steps:?}"
+		);
+		// A rules clock that ran ahead is caught up with; one that stalled is
+		// waited for, never run away from.
+		assert_eq!(shown_tick(Some(100.2), 1.0 / 60.0, 104, 60.0), 104.0);
+		assert_eq!(shown_tick(Some(100.2), 1.0, 100, 60.0), 101.0);
+		// A clock held still, as the bench's frozen frames are, shows its tick.
+		assert_eq!(shown_tick(Some(55.5), 1.0 / 60.0, 12, 0.0), 12.0);
+	}
+
+	#[test]
+	fn a_new_action_cuts_the_one_before_short_where_it_had_got_to() {
+		let mut firing = ViewmodelProps::at_rest(Archetype::Gun, WeaponKind::Scythe, 100);
+		firing.action = ViewAction::Fire;
+		firing.action_tick = 94;
+		let mut later = firing;
+		later.now = 101;
+		assert_eq!(next_cut(&firing, &later, None), None, "the same shot");
+		let mut reload = later;
+		reload.action = ViewAction::Reload;
+		reload.action_tick = 103;
+		reload.now = 103;
+		let cut = next_cut(&later, &reload, None).unwrap();
+		assert_eq!(cut.from, ViewAction::Fire);
+		assert!((cut.played - 9.0 / 60.0).abs() < 1e-6, "{}", cut.played);
+		// Shown again from earlier, as a bench scrubs back: no blend.
+		assert_eq!(next_cut(&reload, &firing, Some(cut)), None);
+		// The reload going on keeps blending out of the shot.
+		let mut on = reload;
+		on.now = 104;
+		assert_eq!(next_cut(&reload, &on, Some(cut)), Some(cut));
 	}
 
 	#[test]
