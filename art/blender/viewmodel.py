@@ -40,13 +40,17 @@ from lib import core, ink, review  # noqa: E402
 # The most triangles the first-person view may show at once.
 TRIANGLE_BUDGET = 6000
 
-# What each action shows at its busiest, by mesh.
+# What each action shows at its busiest, by mesh. The pistol's chambers and
+# the knife's notches are parts of their own so print can show their light;
+# they are hidden while the left hand is up (the game's `visibility`), when
+# the spare drum or the orb takes the sixth draw.
 MOMENTS = {
-    "fire": ["arm_r_forearm", "arm_r", "pistol", "pistol_drum", "vm_flash_1"],
+    "fire": ["arm_r_forearm", "arm_r", "pistol", "pistol_drum", "pistol_drum_chambers", "vm_flash_1"],
     "reload": ["arm_r_forearm", "arm_r", "pistol", "pistol_drum", "arm_l", "soul_cylinder"],
     "throw": ["arm_r_forearm", "arm_r", "pistol", "pistol_drum", "arm_l", "orb_held"],
+    "throw with the knife": ["arm_r_forearm", "arm_r", "knife", "knife_notches", "arm_l", "orb_held"],
     "throw with the scythe": ["arm_r_forearm", "arm_r", "scythe", "arm_l", "orb_held"],
-    "stab": ["arm_r_forearm", "arm_r", "knife"],
+    "stab": ["arm_r_forearm", "arm_r", "knife", "knife_notches"],
     "swing": ["arm_r_forearm", "arm_r", "scythe", "vm_trail"],
 }
 

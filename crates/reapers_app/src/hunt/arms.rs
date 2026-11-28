@@ -27,6 +27,7 @@ use crate::render::arms::STAB_SECONDS;
 use crate::render::arms::THROW_RELEASE;
 use crate::render::arms::TICKS_PER_SECOND;
 use crate::render::camera::Point;
+use crate::render::viewmodel::Counts;
 use crate::seams::HitView;
 use crate::seams::Jolt;
 use crate::seams::Juice;
@@ -304,6 +305,10 @@ impl Arms {
 			now: sim.tick(),
 			rate: TICKS_PER_SECOND,
 			turn_rate,
+			counts: Counts {
+				rounds: sim.rounds(),
+				dives: sim.dive_charges(),
+			},
 			juice: self.juice,
 			orb: sim.orb(),
 			world,
@@ -512,5 +517,74 @@ mod tests {
 		let hit = marks.hit(0, Vec3::new(0.0, 0.0, 2.0), 1.0, false, false, 1);
 		assert!(hit.at[0] > 1.0);
 		assert!(hit.at[2] > 1.0);
+	}
+
+	#[test]
+	fn the_viewmodel_follows_the_rules_rounds_and_dives() {
+		use reapers_rules::Difficulty;
+		use reapers_rules::GunRules;
+		use reapers_rules::HuntLoadout;
+		use reapers_rules::HuntPlan;
+		use reapers_rules::HuntStats;
+		use reapers_rules::market_listings;
+		use reapers_world::ArPose;
+
+		use crate::hunt::controller::Fight;
+		use crate::hunt::controller::FrameEye;
+		use crate::hunt::controller::HuntController;
+
+		let nft = market_listings()[2];
+		let stats = HuntStats::derive(&HuntLoadout::BORROWED, 1.0).unwrap();
+		let sim = HuntSim::new(
+			2,
+			nft.collection.vessel(),
+			nft.rarity(),
+			nft.rarity().ward(),
+			&stats,
+			HuntPlan::OPEN,
+			Difficulty::default(),
+		)
+		.unwrap();
+		let mut controller = HuntController::autoplay(Fight::Hunt(sim));
+		let mut arms = Arms::new(controller.sim(), WeaponKind::Scythe);
+		let marks = HuskMarks {
+			origin: [0.0; 3],
+			eye: Vec3::ZERO,
+			light: [1.0; 3],
+		};
+		let (mut rounds, mut dives) = (Vec::new(), Vec::new());
+		for _ in 0..(40.0 * TICKS_PER_SECOND) as usize {
+			if controller.sim().is_over() {
+				break;
+			}
+			let heard = controller.frame(
+				1.0 / f64::from(TICKS_PER_SECOND),
+				&ArPose::AHEAD,
+				FrameEye::Origin,
+			);
+			for (tick, event) in &heard {
+				arms.hear(controller.sim(), *tick, event, &marks);
+			}
+			arms.follow(controller.sim());
+			let props = arms.props(controller.sim(), None, [0.0; 2], crate::ink::CHAFF);
+			assert_eq!(props.counts.rounds, controller.sim().rounds());
+			assert_eq!(props.counts.dives, controller.sim().dive_charges());
+			rounds.push(props.counts.rounds);
+			dives.push(props.counts.dives);
+		}
+		assert!(
+			rounds.iter().any(|&left| left < GunRules::ROUNDS),
+			"a shot spends a chamber"
+		);
+		assert!(
+			rounds
+				.iter()
+				.all(|&left| (0..=GunRules::ROUNDS).contains(&left)),
+			"the drum never holds more than six"
+		);
+		assert!(
+			dives.iter().any(|&left| left < BladeRules::DIVE_CHARGES),
+			"a dive spends a charge"
+		);
 	}
 }

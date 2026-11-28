@@ -263,9 +263,9 @@ pub const PALETTE_MATERIAL: &str = "viewmodel";
 
 /// Each part drawn in the palette, whole, in the family most of it is made
 /// of on screen (`art/blender/viewmodel_parts`). The right forearm's bones
-/// print as its sleeve, and the pistol's bone grip, gilt band and chambers
-/// as its iron.
-const PALETTE: [(&str, Family); 11] = [
+/// print as its sleeve, the pistol's bone grip and gilt band as its iron,
+/// and the chambers and notches as the reaper's light.
+const PALETTE: [(&str, Family); 13] = [
 	// The bone hand.
 	("arm_r", Family::Bone),
 	// The sleeve, and the forearm's bones inside it.
@@ -275,6 +275,10 @@ const PALETTE: [(&str, Family); 11] = [
 	("arm_l", Family::Bone),
 	("pistol", Family::Metal),
 	("pistol_drum", Family::Metal),
+	// The six soul plugs, and the knife's three: a count is a light of its
+	// own, printed in the spot.
+	("pistol_drum_chambers", Family::Accent),
+	("knife_notches", Family::Accent),
 	// One long fang.
 	("knife", Family::Bone),
 	("scythe", Family::Bone),
@@ -663,8 +667,8 @@ mod tests {
 				}
 			})
 			.collect();
-		// The flashes and the trail, and each of the nine palette parts.
-		assert_eq!(prints.len(), 10);
+		// The flashes and the trail, and each of the eleven palette parts.
+		assert_eq!(prints.len(), 12);
 		let (_, glow) = prints
 			.iter()
 			.find(|(target, _)| *target == PrintTarget::Material("fx_glow".to_owned()))

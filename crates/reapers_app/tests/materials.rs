@@ -232,9 +232,11 @@ fn every_bundled_model_keeps_its_ink_weights_and_no_mask_colours() {
 					!bundled_attributes.contains_key("COLOR_0"),
 					"{name} mesh {mi} prim {pi} kept its mask colours"
 				);
-				let Some(weight) = source_attributes.get("COLOR_1") else {
-					continue;
-				};
+				// The art build writes a weight for every vertex of every
+				// primitive, so none may arrive without one.
+				let weight = source_attributes
+					.get("COLOR_1")
+					.unwrap_or_else(|| panic!("{name} mesh {mi} prim {pi} carries no ink weights"));
 				weights += 1;
 				let kept = bundled_attributes
 					.get("COLOR_1")

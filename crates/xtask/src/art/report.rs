@@ -131,13 +131,15 @@ pub const BUDGETS: [Budget; 16] = [
 	// each moment to 6,000. The ink weight every vertex now carries in
 	// `COLOR_1` (four bytes a vertex), the pistol's six chambers and the
 	// knife's three notches pushed the packed file past its old 56 KiB even
-	// as triangles fell from 10,170 to 7,200: it measures 60,348 bytes.
-	// The ceiling is that measurement plus the hundred bytes gltfpack moves
-	// between builds, not the next 8 KiB.
+	// as triangles fell from 10,170 to 7,200. The count parts are now meshes
+	// of their own, so the print renderer can show a spent chamber or notch
+	// as dark: each split mesh needs its own accessors, and the file
+	// measures 61,468 bytes. The ceiling is that measurement plus a couple
+	// of hundred bytes gltfpack moves between builds, not the next 8 KiB.
 	Budget {
 		model: "viewmodel.glb",
 		triangles: 10_170,
-		bytes: 60_448,
+		bytes: 61_600,
 	},
 	// Likewise the effects: eight primitives that now carry the ink weight
 	// and nothing else new. They measure 16,932 bytes; the ceiling is that
