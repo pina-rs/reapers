@@ -33,12 +33,13 @@ pub fn cloth_at(motion: ReaperMotion, seconds: f64) -> ClothStir {
 
 /// Whether the reaper models key the robe's sway (`sway_x`, `sway_y` and
 /// `billow`) in their own clips, from a spring the body drags the hem with
-/// (`art/blender/lib/motion.py`). While they do not, the stage stirs the
-/// robe by hand ([`cloth_sway_weights`]). Once they do, it must not: a weight
-/// set by hand holds the morph over what the clip plays, so the robe would
-/// swing to this clock instead of the body's. A test holds this to the
-/// committed models, so rebuilding them with keyed sway flips it here.
-pub const CLIPS_SWAY_THE_ROBE: bool = false;
+/// (`art/blender/lib/motion.py`). They do, so the stage must not set those
+/// weights itself: a weight set by hand holds the morph over what the clip
+/// plays, and the robe would swing to this clock instead of the body's.
+/// While a rebuild left them unkeyed, the stage stirs the robe by hand
+/// ([`cloth_sway_weights`]) instead. A test holds this to the committed
+/// models, so a rebuild without keyed sway flips it here.
+pub const CLIPS_SWAY_THE_ROBE: bool = true;
 
 /// The three animated sway morphs sampled from the clip clock.
 pub fn cloth_sway_weights(

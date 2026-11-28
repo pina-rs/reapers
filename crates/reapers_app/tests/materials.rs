@@ -182,6 +182,77 @@ fn assert_geometry_and_animations_preserved(name: &str, source: &Glb, bundled: &
 	assert_animations_preserved(name, source, bundled);
 }
 
+/// Every model the game ships, by the names under `assets/models`.
+fn shipped_models() -> Vec<String> {
+	let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
+	let mut names: Vec<String> = std::fs::read_dir(&directory)
+		.unwrap_or_else(|error| panic!("{}: {error}", directory.display()))
+		.filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+		.filter(|name| {
+			Path::new(name)
+				.extension()
+				.is_some_and(|extension| extension.eq_ignore_ascii_case("glb"))
+		})
+		.filter_map(|name| name.strip_suffix(".glb").map(ToOwned::to_owned))
+		.collect();
+	names.sort();
+	names
+}
+
+/// The art build writes every vertex's ink weight in the red of `COLOR_1`,
+/// and the mask colours it used to ride beside in white `COLOR_0`, which
+/// gltfpack strips. The bundle's copy must keep the weights byte for byte,
+/// on every primitive that carries them, and carry no mask colours at all.
+#[test]
+fn every_bundled_model_keeps_its_ink_weights_and_no_mask_colours() {
+	let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+	let models = shipped_models();
+	assert_eq!(models.len(), 16, "{models:?}");
+
+	for name in models {
+		let source = read(&root.join(format!("../../assets/models/{name}.glb")));
+		let bundled = read(&root.join(format!("assets/models/{name}.glb")));
+		assert_geometry_and_animations_preserved(&name, &source, &bundled);
+		let source_meshes = source.json["meshes"].as_array().unwrap();
+		let bundled_meshes = bundled.json["meshes"].as_array().unwrap();
+		let mut weights = 0;
+		for (mi, (source_mesh, bundled_mesh)) in
+			source_meshes.iter().zip(bundled_meshes).enumerate()
+		{
+			for (pi, (source_primitive, bundled_primitive)) in source_mesh["primitives"]
+				.as_array()
+				.unwrap()
+				.iter()
+				.zip(bundled_mesh["primitives"].as_array().unwrap())
+				.enumerate()
+			{
+				let source_attributes = source_primitive["attributes"].as_object().unwrap();
+				let bundled_attributes = bundled_primitive["attributes"].as_object().unwrap();
+				assert!(
+					!bundled_attributes.contains_key("COLOR_0"),
+					"{name} mesh {mi} prim {pi} kept its mask colours"
+				);
+				let Some(weight) = source_attributes.get("COLOR_1") else {
+					continue;
+				};
+				weights += 1;
+				let kept = bundled_attributes
+					.get("COLOR_1")
+					.unwrap_or_else(|| panic!("{name} mesh {mi} prim {pi} lost its ink weights"));
+				assert_accessor_matches(
+					&name,
+					"COLOR_1",
+					&source,
+					weight.as_u64().unwrap() as usize,
+					&bundled,
+					kept.as_u64().unwrap() as usize,
+				);
+			}
+		}
+		assert!(weights != 0, "{name} carries no ink weights");
+	}
+}
+
 #[test]
 fn bundled_reapers_replace_placeholder_colours_and_keep_authored_geometry() {
 	let root = Path::new(env!("CARGO_MANIFEST_DIR"));

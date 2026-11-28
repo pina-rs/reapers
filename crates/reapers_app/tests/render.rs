@@ -91,7 +91,10 @@ fn a_reaper_stands_on_the_stage_in_its_own_colours() {
 	let Some(gpu) = gpu() else {
 		return;
 	};
-	let size = (240, 360);
+	// The stage is a panel on a phone: the sanctum's is 52vh of the screen,
+	// the narrowest shape any screen gives it (390 × 439). A taller frame
+	// would clip a weapon the phone shows whole.
+	let size = (240, 270);
 	for calling in ReaperClass::ALL {
 		let genome = ReaperGenome {
 			reaper_class: calling,
@@ -167,15 +170,19 @@ fn the_face_close_up_is_filled_by_the_head() {
 	assert_eq!(middle, 400, "the face fills the middle of the close-up");
 }
 
-/// The share of covered pixels lit brighter than anything but a husk's own
-/// glow: its eyes and seals.
-fn glowing(pixels: &[u8]) -> usize {
+/// The share of covered pixels printed in paper. A husk's eyes are the one
+/// part of it that prints paper: its own colours wash as a ghost, and its
+/// seals print key.
+fn paper_lit(pixels: &[u8]) -> usize {
+	// `ink::PAPER`, 0xECE3CF.
+	const PAPER: [i16; 3] = [0x00EC, 0x00E3, 0x00CF];
 	pixels
 		.as_chunks::<4>()
 		.0
 		.iter()
 		.filter(|pixel| {
-			pixel[3] > 200 && u32::from(pixel[0]) + u32::from(pixel[1]) + u32::from(pixel[2]) > 520
+			pixel[3] > 200
+				&& (0..3).all(|channel| (i16::from(pixel[channel]) - PAPER[channel]).abs() <= 8)
 		})
 		.count()
 }
@@ -223,9 +230,13 @@ fn a_husk_coming_at_the_player_faces_them() {
 	save("husk_facing", &facing, size);
 	save("husk_away", &away, size);
 	assert!(
-		glowing(&facing) > glowing(&away),
-		"the eyes show from the front ({} lit) and not from behind ({} lit)",
-		glowing(&facing),
-		glowing(&away)
+		paper_lit(&facing) > 0,
+		"the eyes show from the front ({} printed paper)",
+		paper_lit(&facing)
+	);
+	assert_eq!(
+		paper_lit(&away),
+		0,
+		"nothing but the eyes prints paper, and none shows from behind"
 	);
 }

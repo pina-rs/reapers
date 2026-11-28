@@ -44,7 +44,7 @@ The Rust game (`crates/reapers_app`) plays the same 64 clips from the same GLBs 
 
 - **Which clip.** `render::appearance::ReaperAppearance::clip_name` picks the spirit or `humanoid_` performance. `render::playback::ReaperPlayback` keeps the Flutter clock (select, toggle, replay, speed, and the loop and one-shot rules) and tells the host what to play: gaits loop and everything else plays once and holds its last frame, which every clip authors as rest. Each state crossfades in: a gait over 0.35 s, a step such as a jump or a dodge over 0.15 s, a strike or a finisher over 0.1 s, a reaction or a meme over 0.25 s.
 - **The weapon.** The weapons model follows `socket_weapon` with every weapon but the held one hidden, and weapon-free performances hide it while they play.
-- **The cloth.** The robe's genome morphs (gauntness and tatter), its fit for the form and the cut, and its sway are set on the worn robe alone, from the same clock, every displayed frame; only weights that moved are sent.
+- **The cloth.** The robe's genome morphs (gauntness and tatter) and its fit for the form and the cut are set on the worn robe alone, every displayed frame; only weights that moved are sent. Its sway is not: every clip keys `sway_x`, `sway_y` and `billow` from a spring the waist drags the hem with, so the stage leaves those three to the clip.
 - **Faces.** The clips carry their faces. To inspect an expression the studio holds the reaction's morph target (joy, sorrow, anger, fear, smirk or awe) with a weight, which overrides what the clip sets, and moves the camera to the face.
 - **What it cannot do.** The host plays a clip on its own clock and cannot seek one, so the studio cannot scrub the timeline or hold the exact contact frame; it says so where the Flutter studio had those controls. The face camera aims where the face stands at rest, not where the animated face is: the host does not report a part's place.
 
@@ -122,7 +122,7 @@ A player who asks their device for less motion sees no automatic character motio
 
 ### Budget and limits
 
-The view draws at most six meshes and 6,000 triangles at its busiest moment, a reload or a throw (5,650 with the pistol). The room's effects are 11 meshes in all. `render::viewmodel_budget`'s tests read the built models and hold every frame of every action to that, and check every part, pivot and morph target the code names. Nothing bakes an environment map.
+The view draws at most six meshes and 6,000 triangles at its busiest moment, a reload or a throw (4,918 with the pistol). The room's effects are 11 meshes in all. `render::viewmodel_budget`'s tests read the built models and hold every frame of every action to that, and check every part, pivot and morph target the code names. Nothing bakes an environment map.
 
 What leptoskit cannot do yet:
 
@@ -132,7 +132,7 @@ What leptoskit cannot do yet:
 
 ## Build and review
 
-`ReaperMotion` in `reapers_rules` owns clip IDs, durations, loop flags, contact fractions and weapon capabilities. `cargo xtask build-art` writes those timings to `art/build/motions.json`; `art/blender/lib/motion.py` authors the poses and bakes them at 60 keys a second into matching NLA tracks, with the robe's `sway_x`, `sway_y` and `billow` weights (and the Hollow's lantern) keyed from the body's own motion by a damped spring. The renderer plays the exported GLB clips and never reimplements joint animation or that cloth: it sets only the genome and fit morphs by hand, and must not set those three, since a weight set by hand overrides the clip's. `CLIPS_SWAY_THE_ROBE` in `crates/reapers_app/src/render/cloth.rs` says whether the committed models key them: until they do, the stage stirs the robe by its own clock, and a test fails as soon as the models carry the keys and the flag says otherwise. gltfpack keeps a reaper's clips at 60 keys a second (`REAPER_GLTFPACK_FLAGS` in `crates/xtask/src/art.rs`).
+`ReaperMotion` in `reapers_rules` owns clip IDs, durations, loop flags, contact fractions and weapon capabilities. `cargo xtask build-art` writes those timings to `art/build/motions.json`; `art/blender/lib/motion.py` authors the poses and bakes them at 60 keys a second into matching NLA tracks, with the robe's `sway_x`, `sway_y` and `billow` weights (and the Hollow's lantern) keyed from the body's own motion by a damped spring. The renderer plays the exported GLB clips and never reimplements joint animation or that cloth: it sets only the genome and fit morphs by hand, and must not set those three, since a weight set by hand overrides the clip's. `CLIPS_SWAY_THE_ROBE` in `crates/reapers_app/src/render/cloth.rs` says whether the committed models key them. They do, so the stage sets no sway weight by hand and the clips alone sway the robe; while they did not, it stirred the robe by its own clock, and a test fails as soon as the models and the flag disagree. gltfpack keeps a reaper's clips at 60 keys a second (`REAPER_GLTFPACK_FLAGS` in `crates/xtask/src/art.rs`).
 
 ```sh
 cargo xtask build-art reapers
