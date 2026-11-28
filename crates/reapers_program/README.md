@@ -4,7 +4,7 @@ The Reapers on-chain program, built with [pina](https://github.com/pina-rs/pina)
 
 ## Commands
 
-Run them in this directory. `pina` is `cargo install pina_cli --version 0.24.0 --locked`; `cargo-build-sbf` comes with the Agave CLI.
+Run them in this directory. `pina` is `cargo install pina_cli --version 0.25.1 --locked`; `cargo-build-sbf` comes with the Agave CLI.
 
 | Command | What it does |
 | --- | --- |

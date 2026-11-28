@@ -12,7 +12,7 @@ Commands run from the repository root, in bash or zsh.
 | --- | --- | --- |
 | Agave Solana CLI (`solana`, `solana-keygen`) | 4.4.1 | Deploying, inspecting |
 | `cargo-build-sbf` | 4.5.0, platform tools v1.57 | Building the program |
-| `pina` | 0.24.0 (`cargo install pina_cli --version 0.24.0 --locked`) | Building the program and its IDL |
+| `pina` | 0.25.1 (`cargo install pina_cli --version 0.25.1 --locked`) | Building the program and its IDL |
 | `surfpool` | 1.7.0 | The rehearsal |
 | Rust | the nightly in `rust-toolchain.toml` | `reapers_ops` |
 

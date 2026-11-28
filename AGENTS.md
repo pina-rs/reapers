@@ -79,7 +79,7 @@ cargo test -p reapers_app                                    # the screens, keep
 cargo run -p reapers_server                                  # the server, on the PostgreSQL in passwords.toml
 ```
 
-`cargo xtask check` needs `pina` 0.24.0 and Agave's `cargo-build-sbf`, the `solana` CLI the first time (to fetch Metaplex Core for the program's tests), and PostgreSQL's `initdb`, `pg_ctl` and `createdb` on `PATH` or in `REAPERS_PG_BIN`. The app's web build runs when the leptoskit CLI is installed, and is reported as skipped when it is not.
+`cargo xtask check` needs `pina` 0.25.1 and Agave's `cargo-build-sbf`, the `solana` CLI the first time (to fetch Metaplex Core for the program's tests), and PostgreSQL's `initdb`, `pg_ctl` and `createdb` on `PATH` or in `REAPERS_PG_BIN`. The app's web build runs when the leptoskit CLI is installed, and is reported as skipped when it is not.
 
 The app's build flags are environment variables of `leptoskit dev` and `leptoskit build`; the README lists them.
 
