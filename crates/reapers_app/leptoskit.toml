@@ -117,3 +117,23 @@ name = "router"
 dir = "locales"
 output = "src/l10n.rs"
 template = "en"
+
+# The three Skribble faces (§7), by the custom property each is chosen with:
+# `theme::Face` sets `font-[var(--display)]`, `font-[var(--text)]` and
+# `font-[var(--figures)]` on every platform. `build.rs` mirrors the files
+# from the repository's assets/fonts; every build checks them, writes
+# leptoskit-fonts.css for the web and fonts.json for the native hosts, which
+# register each face before their first layout. The weights are each file's
+# own (Black 900, Noto Sketch 480, Mono Gentle Bold 700), so native matching
+# chooses the same file the browser does without ever faking a bold.
+[theme.fonts.display]
+family = "Skribble Black"
+faces = [{ file = "fonts/Skribble-Black-Latin.ttf", weight = 900 }]
+
+[theme.fonts.text]
+family = "Skribble Noto Sketch"
+faces = [{ file = "fonts/SkribbleNotoSketch-Latin.ttf", weight = 480 }]
+
+[theme.fonts.figures]
+family = "Skribble Mono Gentle"
+faces = [{ file = "fonts/SkribbleMonoGentle-Bold-Latin.ttf", weight = 700 }]

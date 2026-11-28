@@ -197,9 +197,10 @@ pub mod class {
 /// tablet (§9).
 pub const CONTENT_WIDTH: &str = "max-w-[520px]";
 
-/// The three Skribble faces (§7.1), each named on the web by a CSS custom
-/// property the shell defines (`assets/app.css`), so a class reads
-/// `font-[var(--display)]` on every platform.
+/// The three Skribble faces (§7.1), each named by a CSS custom property the
+/// build declares from `leptoskit.toml`'s `[theme.fonts]` tables, so a class
+/// reads `font-[var(--display)]` on every platform. `assets/app.css` keeps
+/// each property's fallback chain for the web.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face {
 	/// Skribble Black: names, stamps and chops, the one primary action per

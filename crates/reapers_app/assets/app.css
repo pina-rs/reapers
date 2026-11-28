@@ -1,40 +1,19 @@
-/* The web shell of Second Ink: the vigil page, and the three Skribble faces
-   the interface is set in (the art bible, §7). Each face is named by a
-   custom property, so a class reads `font-[var(--display)]`; leptoskit's
-   native font loading takes the same names and files. All three are under
-   the SIL Open Font License 1.1; see fonts/ and assets/fonts/CREDITS.md in
-   the repository. Every colour here is a token in src/theme.rs. */
-
-/* One weight per face, declared over the whole range, so a heading or a
-   `font-bold` anywhere still sets the face as it is drawn and nothing is
-   ever made bold by the browser. */
-@font-face {
-  font-family: "Skribble Black";
-  src: url("fonts/Skribble-Black-Latin.ttf") format("truetype");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Skribble Noto Sketch";
-  src: url("fonts/SkribbleNotoSketch-Latin.ttf") format("truetype");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Skribble Mono Gentle";
-  src: url("fonts/SkribbleMonoGentle-Bold-Latin.ttf") format("truetype");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
+/* The web shell of Second Ink: the vigil page, and the fallback chains of
+   the three Skribble faces the interface is set in (the art bible, §7).
+   The faces themselves are declared once in leptoskit.toml's
+   [theme.fonts] tables; every build checks those files and writes
+   leptoskit-fonts.css beside this sheet with an @font-face rule for each
+   face and a :root rule naming it. This sheet keeps only what that rule
+   cannot say: the chain a script the Latin cut lacks falls through. All
+   three faces are under the SIL Open Font License 1.1; see fonts/ and
+   assets/fonts/CREDITS.md in the repository. Every colour here is a token
+   in src/theme.rs. */
 
 /* The fallback chain (§7.3): a script a face lacks falls to Noto Sketch,
-   then to the platform's Noto Sans at the same size. */
-:root {
+   then to the platform's Noto Sans at the same size. `html:root` outranks
+   the build's `:root`, which is linked after this sheet, without repeating
+   any @font-face rule here. */
+html:root {
   --display: "Skribble Black", "Skribble Noto Sketch", "Noto Sans", ui-sans-serif, system-ui,
     sans-serif;
   --text: "Skribble Noto Sketch", "Noto Sans", ui-sans-serif, system-ui, sans-serif;

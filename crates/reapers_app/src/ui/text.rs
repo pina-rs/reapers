@@ -9,9 +9,10 @@
 //! - **Figures** ([`figure`], [`label`], [`margin`]): every number, with
 //!   tabular figures, and every uppercase label, tracked.
 //!
-//! Each face is named by a CSS custom property the web shell defines
-//! (`assets/app.css`), with its fallback chain, and set with one weight
-//! only: nothing is ever made bold.
+//! Each face is named by a CSS custom property the build declares from
+//! `leptoskit.toml`'s `[theme.fonts]` tables; the web shell keeps each
+//! property's fallback chain (`assets/app.css`). Every face is set with one
+//! weight only: nothing is ever made bold.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

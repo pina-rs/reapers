@@ -159,13 +159,13 @@ The spot is the **bound reaper's own light** and nothing else's: one colour per 
 
 ## Type (§7)
 
-Three faces, each with one weight; nothing is made bold. They are set with `font-[var(--display)]`, `font-[var(--text)]` and `font-[var(--figures)]` (`theme::Face`); the web shell defines the properties with their fallback chains in `assets/app.css` and preloads the files. The faces are OFL 1.1 ([`assets/fonts/CREDITS.md`](../../assets/fonts/CREDITS.md)). Native builds at the pinned leptoskit draw the system face until its native font loading lands; the app's README says how to switch it on.
+Three faces, each with one weight; nothing is made bold. They are set with `font-[var(--display)]`, `font-[var(--text)]` and `font-[var(--figures)]` (`theme::Face`); the faces are declared once in `leptoskit.toml`'s `[theme.fonts]` tables, and every build writes the web's `@font-face` rules and the native hosts' `fonts.json` from them. The web shell keeps their fallback chains in `assets/app.css` and preloads the files. The faces are OFL 1.1 ([`assets/fonts/CREDITS.md`](../../assets/fonts/CREDITS.md)).
 
 | Face | Family | For |
 | --- | --- | --- |
 | Display | Skribble Black | Names, stamps and chops, the one primary action per screen, the dial's words, stamped figures. Nothing else. |
 | Text | Skribble Noto Sketch | Sentences, secondary and quiet buttons, notices, errors. |
-| Figures | Skribble Mono Gentle Bold | Every number (tabular), and every uppercase label (tracked 0.1 em). |
+| Figures | Skribble Mono Gentle | Every number, and every uppercase label (tracked 0.1 em on the web; the face is monospaced everywhere). |
 
 | Step | Size / leading | Face | For |
 | --- | --- | --- | --- |
@@ -381,7 +381,7 @@ Nothing idles on the interface: the lamp, the marks and the page are still; only
 | Departure | Why |
 | --- | --- |
 | The kit draws with `leptoskit_skribble::rough` and its own cache, not leptoskit_skribble's `Wired*` components. | Those regenerate their strokes on every build; the bible wants a mark drawn once and kept. |
-| Labels are tracked at 0.1 em. | Tailwind's widest tracking, which leptoskit compiles natively; close to the boards. |
+| Labels are tracked at 0.1 em on the web only. | Tailwind's widest tracking is web-only at the pinned leptoskit; Figures is monospaced, so a native label still holds its shape without it. |
 | Display, Figures and labels are in points and do not grow with the text size. | Sentences carry the reading; Display is fitted to its box, and the HUD's 130% cap needs per-step scaling leptoskit does not offer yet. |
 | A pressed primary's label moves 3 pt with its flood, not 1.5. | The label rides on the flood's layer; splitting it would draw the plate twice. |
 | The busy lip is held dark, not stepped. | leptoskit has no `steps()` timing or keyframes. |

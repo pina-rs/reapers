@@ -16,6 +16,7 @@ use crate::theme::ASH;
 use crate::theme::PAPER;
 use crate::theme::Step;
 use crate::theme::class;
+use crate::theme::space;
 use crate::ui::aside;
 use crate::ui::body;
 use crate::ui::display;
@@ -79,7 +80,11 @@ pub fn page() -> Element {
 	crate::platform::log(&format!("kit: {ink_line}"));
 
 	let column = View()
-		.class("w-full max-w-[520px] self-center px-5 pt-safe-offset-2 pb-16")
+		.class(format!(
+			"w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-2 pb-16",
+			space::COLUMN,
+			space::MARGIN
+		))
 		.child(ledger_back(None))
 		.child(margin(words.kit_overline()).class("mt-4"))
 		.child(display(words.kit_title(), Step::S7.size(), PAPER).class("mt-2"))
@@ -232,7 +237,7 @@ fn secondaries() -> Vec<Element> {
 
 fn quiets() -> Vec<Element> {
 	let words = use_l10n();
-	[State::Rest, State::Pressed, State::Focused, State::Disabled]
+	State::ALL
 		.into_iter()
 		.map(|state| {
 			let quiet = Quiet::new(words.sanctum_colophon());
@@ -249,7 +254,7 @@ fn quiets() -> Vec<Element> {
 fn rows() -> Vec<Element> {
 	let words = use_l10n();
 	let title = Nft::new(NftCollection::PeskyPenguins, 1).title();
-	[State::Rest, State::Pressed, State::Focused, State::Disabled]
+	State::ALL
 		.into_iter()
 		.map(|state| {
 			let row = Row::new(title.clone())

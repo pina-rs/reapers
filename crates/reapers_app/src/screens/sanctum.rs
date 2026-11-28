@@ -92,8 +92,9 @@ pub fn page(player: &PlayerState) -> Element {
 
 	let column = View()
 		.class(format!(
-			"w-full max-w-[{}px] self-center px-5 pt-1 pb-4",
-			space::COLUMN
+			"w-full max-w-[{}px] self-center px-[{}px] pt-1 pb-4",
+			space::COLUMN,
+			space::MARGIN
 		))
 		.child(identity(player, light))
 		.child(View().class("w-full pt-2 pb-2").child(divider(7301)))
@@ -135,8 +136,9 @@ pub fn page(player: &PlayerState) -> Element {
 		.child(
 			View()
 				.class(format!(
-					"w-full max-w-[{}px] self-center shrink-0 px-5 pt-2 pb-3",
-					space::COLUMN
+					"w-full max-w-[{}px] self-center shrink-0 px-[{}px] pt-2 pb-3",
+					space::COLUMN,
+					space::MARGIN
 				))
 				.child(go_hunting(player, now, light)),
 		)
@@ -150,7 +152,10 @@ pub fn page(player: &PlayerState) -> Element {
 	{
 		screen = screen.child(
 			View()
-				.class("absolute left-0 right-0 top-0 items-center px-5 pt-safe-offset-14")
+				.class(format!(
+					"absolute left-0 right-0 top-0 items-center px-[{}px] pt-safe-offset-14",
+					space::MARGIN
+				))
 				.child(sighted_slip(&sighted)),
 		);
 	}
@@ -228,7 +233,10 @@ fn balance(player: &PlayerState) -> Element {
 		words.common_sol(&balance)
 	};
 	View()
-		.class("absolute right-0 top-0 pr-5 pt-safe-offset-4")
+		.class(format!(
+			"absolute right-0 top-0 pr-[{}px] pt-safe-offset-4",
+			space::MARGIN
+		))
 		.child(figure(balance, Step::S3.size(), PAPER))
 }
 
@@ -254,7 +262,10 @@ fn identity(player: &PlayerState, light: Rgb) -> Element {
 		.class("w-full gap-2")
 		.child(
 			View()
-				.class("w-full flex-row items-center gap-3")
+				.class(format!(
+					"w-full flex-row items-center gap-[{}px]",
+					space::S3
+				))
 				.child(
 					View()
 						.class("flex-1 gap-1")
@@ -279,7 +290,7 @@ fn identity(player: &PlayerState, light: Rgb) -> Element {
 					seed_for("sanctum-stamp"),
 				)),
 		)
-		.child(label(&lamp_line, Step::S2.size(), ASH))
+		.child(figure(lamp_line, Step::S2.size(), ASH))
 }
 
 /// What the reaper has taken: the tally in gates of five, as many as the
