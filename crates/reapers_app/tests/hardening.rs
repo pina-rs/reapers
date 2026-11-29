@@ -130,8 +130,10 @@ fn system_back_prioritizes_arrival_overlay_studio_book_hunt_and_history() {
 	});
 	tester.pump();
 
-	// At the root with no overlay, Back returns false (let the OS exit).
-	assert!(!handle_system_back(game));
+	// At the root with no overlay, Back is consumed so the system does not
+	// quit Reapers; the Home gesture is how the player leaves.
+	assert!(handle_system_back(game));
+	assert_eq!(navigation.current(), Route::Index);
 
 	// With an overlay open, Back dismisses the overlay instead of exiting.
 	game.overlay.set(Some(Overlay::Unreachable));

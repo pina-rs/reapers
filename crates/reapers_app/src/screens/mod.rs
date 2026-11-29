@@ -78,6 +78,13 @@ pub fn home() {
 /// Handles a platform Back action (Android Back gesture or hardware button).
 /// Returns `true` when the app consumed it, `false` when the platform should
 /// leave the app.
+///
+/// A sheet laid over the screen is put away first. A hunt, rift or studio
+/// then leaves the way its own way back does, so its fight, session and
+/// specimen stop with it. Every other screen pops one route. A screen with
+/// no route beneath it (a deep link, or one reached by replacing the root)
+/// goes home instead of quitting, and Back at the true root is consumed:
+/// the Home gesture is how the player leaves Reapers.
 pub fn handle_system_back(game: crate::state::Game) -> bool {
 	use reactive_graph::traits::GetUntracked as _;
 	use reactive_graph::traits::Set as _;
@@ -107,13 +114,18 @@ pub fn handle_system_back(game: crate::state::Game) -> bool {
 				.is_some_and(|specimen| specimen.book)
 			{
 				crate::studio::act(|specimen| specimen.book = false);
-				true
 			} else {
 				crate::studio::leave();
-				true
 			}
+			true
 		}
 		Route::Oath if oath::is_turning() => true,
-		_ => navigation.back(),
+		// Home is the root of the game: Back does not pop whatever was
+		// visited before a screen returned here with `replace`.
+		Route::Index => true,
+		_ => {
+			back_or_home();
+			true
+		}
 	}
 }

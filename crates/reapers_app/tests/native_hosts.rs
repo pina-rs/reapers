@@ -29,3 +29,34 @@ fn the_native_websocket_factory_starts_with_the_shipped_options() {
 	leptoskit_plugin_websocket::from_config(&json)
 		.expect("the native host's WebSocket plugin must start before the first screen");
 }
+
+/// Android 13 and later deliver Back only to an `OnBackInvokedCallback`, and
+/// Android 16 requires the manifest to opt in. The activity is hand-written
+/// (the CLI only scaffolds it), so hold it to the pinned bridge's contract:
+/// register the callback, offer Back to the guest asynchronously, and leave
+/// only when the guest declines.
+#[test]
+fn the_android_activity_offers_system_back_to_the_guest() {
+	let activity = include_str!("../android/app/src/main/java/MainActivity.kt");
+	assert!(activity.contains(
+		"onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT)"
+	));
+	assert!(activity.contains("view.offerSystemBack { wentBack -> if (!wentBack) leave() }"));
+	assert!(activity.contains("override fun onBackPressed() = offerSystemBack()"));
+	assert!(
+		!activity.contains("getMethod(\"offerSystemBack\")"),
+		"the zero-argument reflective lookup the bridge never had must not come back"
+	);
+
+	let manifest = include_str!("../android/app/src/main/AndroidManifest.xml");
+	assert!(
+		manifest.contains(r#"android:enableOnBackInvokedCallback="true""#),
+		"Android 13 and later only deliver Back when the app opts in"
+	);
+
+	let guest = include_str!("../src/guest.rs");
+	assert!(
+		guest.contains("pub extern \"C\" fn leptoskit_system_back() -> i32"),
+		"the export the host offers Back to must stay"
+	);
+}
