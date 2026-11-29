@@ -1,13 +1,38 @@
 //! The wall plant in a real hunt: the rules' measured face, through the
-//! game's own sim and rig, held against the foot the renderer draws, and a
-//! proof sheet of what it looks like.
+//! game's own sim and rig, held against the transforms the rig actually
+//! sends the host, and a proof sheet of what it looks like.
 //!
-//! The measurement needs no GPU and runs with the rest of the suite: a
-//! seeded hunt in a drawn room whose husk bolts at the far wall, replayed
-//! through [`HuskRig`] a frame at a time, with the front of the planted
-//! sole held against [`HuskPose::wall`]. The sheet draws the same frames
-//! through `leptoskit_3d`, from the hunt's eye, the side and the wall, and
-//! puts an ordinary floor leap beside them:
+//! The proof needs no GPU and runs with the rest of the suite. A seeded
+//! hunt in a drawn room bolts at the far wall; its poses are replayed
+//! through [`HuskRig`] a frame at a time, and every frame keeps what the
+//! rig asked the host to draw: the root's place, the lift's lean and
+//! squash, and each fore limb's named part offset. The front of the planted
+//! sole is composed from those, in the host's own order, with the model's
+//! authored sole point for the limb. It is not read back from the gait, so
+//! a dropped, misnamed or misrouted limb offset moves the composed sole
+//! away from the rules' contact.
+//!
+//! What is measured is the target the rig asks the host to ease to, not
+//! the host's pose between two targets: a limb offset carries a duration,
+//! and the host may be partway through the previous one on a display frame.
+//! The root and the lift are sent at once. The test proves that the
+//! requested target puts the model's sole on the measured face, at the
+//! contact's height, on the body's own patch of the wall; the host's
+//! interpolation between ticks is its own.
+//!
+//! The sole's point is the model's authored front-of-sole
+//! ([`Brace`]), the point the brace is built around, composed through the
+//! frame's own transforms. The test does not assert that a triangle of the
+//! sole mesh touches the wall, nor how the host eases a limb between two
+//! guest ticks.
+//!
+//! A nonzero scene origin is exercised as well: the platform may draw the
+//! room from the phone's own place, so the same hunt replayed at an origin
+//! must compose the same sole in the hunt's frame. A frozen husk given a
+//! pose with no wall must not ask for a new reach.
+//!
+//! The sheet draws the same frames through `leptoskit_3d`, from the hunt's
+//! eye, the side and the wall, and puts an ordinary floor leap beside them:
 //!
 //! ```sh
 //! REAPERS_WALL_PROOF=/tmp/reapers-wall cargo test -p reapers_app \
@@ -19,17 +44,24 @@
 #![cfg(not(target_arch = "wasm32"))]
 #![recursion_limit = "256"]
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use leptoskit_3d::Asset;
 use leptoskit_3d::AssetId;
 use leptoskit_3d::NodeId;
+use leptoskit_3d::Op;
 use leptoskit_3d::Renderer;
 use leptoskit_3d::SceneId;
 use leptoskit_3d::Transform;
 use leptoskit_3d::client::Scene;
 use reapers_app::hunt::arena::HUNT_FOV;
 use reapers_app::render::camera::look_at;
+use reapers_app::render::camera::rotate;
+use reapers_app::render::gait::Brace;
+use reapers_app::render::gait::Limb;
+use reapers_app::render::gait::LimbKind;
+use reapers_app::render::gait::build;
 use reapers_app::render::husk::HuskMood;
 use reapers_app::render::husk::HuskRig;
 use reapers_app::render::reaction::HuskPlight;
@@ -51,6 +83,7 @@ use reapers_rules::RoomGrid;
 use reapers_rules::Temper;
 use reapers_rules::Vec3;
 use reapers_rules::Vessel;
+use reapers_rules::WallContact;
 use reapers_rules::Weapon;
 use reapers_rules::market_listings;
 
@@ -63,6 +96,16 @@ const SEED: i64 = 0;
 
 /// The hunt's floor, below the eye.
 const FLOOR: f64 = -1.45;
+
+/// A place in the scene's space that is not its origin, as a platform's
+/// own view of the room gives it: the origin never changes where the sole
+/// is in the hunt's frame.
+const OFF_ORIGIN: [f32; 3] = [3.25, 0.4, -1.75];
+
+/// How far off the body's middle a measured contact may sit before its side
+/// chooses the planted foot. Nearer than this the contact is square, and
+/// either fore foot may take it.
+const CONTACT_SIDE: f64 = 0.01;
 
 /// An 8 m square of drawn floor, walled on every side. The player stands
 /// two metres in from the near edge, and the far wall is four metres ahead:
@@ -146,21 +189,113 @@ fn play(vessel: Vessel) -> Vec<HuskPose> {
 	frames
 }
 
-/// What one drawn frame of a hunt came to, for the proof.
-#[derive(Clone, Copy)]
-struct Drawn {
-	pose: HuskPose,
-	/// The front of the planted sole, in the hunt's own frame.
-	toe: Option<Vec3>,
+/// The front of one fore limb's sole, in the hunt's own frame, as one
+/// frame asked the host to draw it.
+#[derive(Clone, Debug)]
+struct Sole {
+	/// The limb's slot in its [`Build`](reapers_app::render::gait::Build).
+	slot: usize,
+	/// The limb's pivot in the model.
+	part: &'static str,
+	/// 1 for the creature's left fore limb, −1 for its right.
+	side: f64,
+	at: Vec3,
+	/// Whether the rig has named this limb in an offset by this frame.
+	targeted: bool,
 }
 
-/// Replays `frames` through a husk's rig, a sixtieth of a second a frame,
-/// and keeps where the near foot was drawn on each braced frame.
-fn draw_rig(vessel: Vessel, frames: &[HuskPose]) -> Vec<Drawn> {
+impl Sole {
+	/// How far this sole is from a point of the hunt's frame.
+	fn distance(&self, point: Vec3) -> f64 {
+		(self.at - point).length()
+	}
+}
+
+/// One replayed frame: the rules' pose, and the model's fore soles where
+/// the frame's own transforms put them.
+#[derive(Clone, Debug)]
+struct Drawn {
+	pose: HuskPose,
+	soles: Vec<Sole>,
+	/// How long the frame asked the host to ease a fore limb to its target
+	/// over, when it sent one. The proof composes the target, not the
+	/// host's in-between pose.
+	eased: Option<f32>,
+	/// The limb parts this frame sent an offset for, by name.
+	sent: Vec<&'static str>,
+}
+
+/// Where a model's own point is drawn under `transform`: scaled, turned,
+/// then moved, as the host applies it.
+fn mapped(transform: &Transform, point: [f32; 3]) -> [f32; 3] {
+	let scaled = [0, 1, 2].map(|axis| point[axis] * transform.scale[axis]);
+	let turned = rotate(transform.rotation, scaled);
+	[0, 1, 2].map(|axis| turned[axis] + transform.translation[axis])
+}
+
+/// Where the front of `limb`'s sole is drawn on one frame: its model point
+/// turned about the limb's pivot by the named part offset the rig last
+/// sent, then through the lift and the root, and back into the hunt's
+/// frame through the scene's origin.
+fn sole(
+	limb: &Limb,
+	brace: &Brace,
+	root: &Transform,
+	lift: &Transform,
+	parts: &BTreeMap<String, Transform>,
+	origin: [f32; 3],
+) -> Vec3 {
+	let side = limb.side;
+	let hip = [
+		(brace.hip[0] * side) as f32,
+		brace.hip[1] as f32,
+		brace.hip[2] as f32,
+	];
+	let toe = [
+		(brace.toe[0] * side) as f32,
+		brace.toe[1] as f32,
+		brace.toe[2] as f32,
+	];
+	let offset = parts.get(limb.part).copied().unwrap_or(Transform::IDENTITY);
+	let turned = mapped(&offset, [toe[0] - hip[0], toe[1] - hip[1], toe[2] - hip[2]]);
+	let point = [hip[0] + turned[0], hip[1] + turned[1], hip[2] + turned[2]];
+	let scene = mapped(root, mapped(lift, point));
+	// The scene's z is the hunt's −z, and the root is placed from the scene's
+	// origin: take the origin back out before turning the point round.
+	Vec3::new(
+		f64::from(scene[0] - origin[0]),
+		f64::from(scene[1] - origin[1]),
+		-f64::from(scene[2] - origin[2]),
+	)
+}
+
+/// Replays `poses` through a husk's rig, a sixtieth of a second a frame,
+/// and keeps the model's fore soles as the transforms it sent put them.
+fn draw(vessel: Vessel, poses: &[HuskPose], origin: [f32; 3]) -> Vec<Drawn> {
 	let scene = Scene::new(SceneId(0x4A11));
 	let mut rig = HuskRig::spawn(&scene, vessel, &edition(vessel));
-	let mut drawn = Vec::with_capacity(frames.len());
-	for pose in frames {
+	rig.set_origin(origin);
+	let lift = scene
+		.take_ops()
+		.iter()
+		.find_map(|op| {
+			match op {
+				Op::Spawn {
+					node,
+					parent: Some(parent),
+					..
+				} if *node == rig.body => Some(*parent),
+				_ => None,
+			}
+		})
+		.expect("the body hangs from the lift");
+	let build = build(vessel).expect("a walker has a build");
+	let brace = build.brace;
+	let mut root = Transform::IDENTITY;
+	let mut lifted = Transform::IDENTITY;
+	let mut parts: BTreeMap<String, Transform> = BTreeMap::new();
+	let mut drawn = Vec::with_capacity(poses.len());
+	for pose in poses {
 		rig.place(pose);
 		rig.animate(
 			&scene,
@@ -168,38 +303,109 @@ fn draw_rig(vessel: Vessel, frames: &[HuskPose]) -> Vec<Drawn> {
 			HuskMood::default(),
 			HuskPlight::default(),
 		);
+		let ops = scene.take_ops();
+		let mut eased = None;
+		let mut sent = Vec::new();
+		for op in &ops {
+			match op {
+				Op::SetTransform { node, transform } if *node == rig.root => root = *transform,
+				Op::SetTransform { node, transform } if *node == lift => lifted = *transform,
+				Op::SetPartOffset {
+					part,
+					offset,
+					seconds,
+					..
+				} => {
+					parts.insert(part.clone(), *offset);
+					if let Some(limb) = build.limbs.iter().find(|limb| limb.part == part) {
+						sent.push(limb.part);
+						if limb.kind == LimbKind::Fore {
+							eased = Some(*seconds);
+						}
+					}
+				}
+				_ => {}
+			}
+		}
+		let soles = build
+			.limbs
+			.iter()
+			.enumerate()
+			.filter(|(_, limb)| limb.kind == LimbKind::Fore)
+			.map(|(slot, limb)| {
+				Sole {
+					slot,
+					part: limb.part,
+					side: limb.side,
+					targeted: parts.contains_key(limb.part),
+					at: sole(
+						limb,
+						brace
+							.as_ref()
+							.expect("a walker with a fore foot has a brace"),
+						&root,
+						&lifted,
+						&parts,
+						origin,
+					),
+				}
+			})
+			.collect();
 		drawn.push(Drawn {
 			pose: *pose,
-			toe: rig.planted_toe(),
+			soles,
+			eased,
+			sent,
 		});
-		let _ = scene.take_ops();
 	}
 	drawn
 }
 
-/// The frames of a brace, with the foot the renderer drew on each.
-fn brace_frames(drawn: &[Drawn]) -> impl Iterator<Item = (f64, HuskPose, Vec3)> + '_ {
-	drawn.iter().filter_map(|frame| {
-		let locomotion = frame.pose.locomotion?;
-		let toe = frame.toe?;
-		(locomotion.state == HuskMotionState::Crouch).then_some((
-			locomotion.state_fraction,
-			frame.pose,
-			toe,
-		))
-	})
+/// The sole the rules' contact is on: the one on the contact's side, or,
+/// for a contact square at the body's middle, the one nearest it. Answers
+/// it with the other fore sole too.
+fn planted_sole<'a>(soles: &'a [Sole], pose: &HuskPose, wall: WallContact) -> (&'a Sole, &'a Sole) {
+	let lateral = (wall.point - pose.position).dot(pose.left()) / pose.scale.max(1e-6);
+	let side = lateral.abs() > CONTACT_SIDE;
+	let nearest = || {
+		soles
+			.iter()
+			.min_by(|one, other| {
+				one.distance(wall.point)
+					.total_cmp(&other.distance(wall.point))
+			})
+			.expect("a walker has a fore foot")
+	};
+	let planted = if side {
+		soles
+			.iter()
+			.find(|sole| (sole.side - lateral.signum()).abs() < 0.5)
+			.unwrap_or_else(nearest)
+	} else {
+		nearest()
+	};
+	let other = soles
+		.iter()
+		.find(|sole| sole.slot != planted.slot)
+		.expect("a walker has two fore feet");
+	(planted, other)
 }
 
-/// The last frame of the brace: the tick before the push-off.
-fn last_brace(drawn: &[Drawn]) -> Option<(HuskPose, Vec3)> {
-	drawn
+/// The fore foot the final wall Crouch plants, from the pose the rules gave:
+/// the contact's side, or the nearer foot when the contact is square.
+fn planted_part(drawn: &[Drawn]) -> &'static str {
+	let frame = drawn
 		.iter()
-		.filter_map(|frame| {
-			let locomotion = frame.pose.locomotion?;
-			let toe = frame.toe?;
-			(locomotion.state == HuskMotionState::Crouch).then_some((frame.pose, toe))
+		.rfind(|frame| {
+			frame.pose.wall.is_some()
+				&& frame
+					.pose
+					.locomotion
+					.is_some_and(|locomotion| locomotion.state == HuskMotionState::Crouch)
 		})
-		.next_back()
+		.expect("the hunt braced on the wall");
+	let wall = frame.pose.wall.expect("the last brace has a wall");
+	planted_sole(&frame.soles, &frame.pose, wall).0.part
 }
 
 /// A hunt in the open, with no room to plant on.
@@ -270,50 +476,126 @@ fn leap(vessel: Vessel, metres: f64, heading: f64) -> Vec<HuskPose> {
 #[test]
 #[allow(
 	clippy::too_many_lines,
-	reason = "one encounter, held against the face for every walker"
+	reason = "one encounter, held against every transform the rig sends"
 )]
-fn a_real_hunt_plants_a_foot_on_the_measured_wall() {
+fn a_real_hunt_puts_the_planted_sole_on_the_measured_wall() {
 	for vessel in WALKERS {
-		let frames = play(vessel);
-		let drawn = draw_rig(vessel, &frames);
-		let walled: Vec<&Drawn> = drawn
-			.iter()
-			.filter(|frame| frame.pose.wall.is_some())
-			.collect();
-		assert!(!walled.is_empty(), "{vessel:?} never found the wall");
+		let poses = play(vessel);
+		let drawn = draw(vessel, &poses, [0.0; 3]);
+		assert!(
+			drawn.iter().any(|frame| frame.pose.wall.is_some()),
+			"{vessel:?} never found the wall"
+		);
 
 		// A plant exists only while the body runs at the face or braces on
-		// it, and every brace frame has a foot reaching it.
+		// it.
 		for frame in &drawn {
-			let state = frame.pose.locomotion.map(|locomotion| locomotion.state);
 			if frame.pose.wall.is_some() {
+				let state = frame.pose.locomotion.map(|locomotion| locomotion.state);
 				assert!(
 					matches!(state, Some(HuskMotionState::Run | HuskMotionState::Crouch)),
 					"{vessel:?}: a plant in {state:?}"
 				);
-			} else {
-				assert!(
-					frame.toe.is_none(),
-					"{vessel:?}: a foot on a wall that is gone at {:?}",
-					frame.pose.position
-				);
 			}
+			// One part carries one limb's swing: two offsets to the same
+			// part would silently overwrite the first, a misroute however
+			// the numbers are arranged.
+			let mut sent = frame.sent.clone();
+			sent.sort_unstable();
+			let count = sent.len();
+			sent.dedup();
+			assert_eq!(
+				sent.len(),
+				count,
+				"{vessel:?}: one part was sent two limb offsets"
+			);
 		}
 
-		let (planted, toe) =
-			last_brace(&drawn).unwrap_or_else(|| panic!("{vessel:?} never braced on the wall"));
-		let wall = planted.wall.expect("the last brace has a wall");
-		let gap = (toe - wall.point).dot(wall.normal);
-		let height = toe.y - wall.point.y;
-		let lateral = (toe - wall.point - wall.normal * gap).length();
-		let half_width = planted.half_width();
+		// Every wall Crouch draws the near sole, and the last one is chosen
+		// from the pose the rules gave, not from a frame that happened to
+		// report a toe.
+		let crouches: Vec<usize> = drawn
+			.iter()
+			.enumerate()
+			.filter(|(_, frame)| {
+				frame.pose.wall.is_some()
+					&& frame
+						.pose
+						.locomotion
+						.is_some_and(|locomotion| locomotion.state == HuskMotionState::Crouch)
+			})
+			.map(|(at, _)| at)
+			.collect();
+		let first = *crouches
+			.first()
+			.unwrap_or_else(|| panic!("{vessel:?} never braced on the wall"));
+		let last = *crouches.last().expect("at least one crouch");
+		assert!(
+			!drawn[last + 1..].iter().any(|frame| {
+				frame.pose.wall.is_some()
+					&& frame
+						.pose
+						.locomotion
+						.is_some_and(|locomotion| locomotion.state == HuskMotionState::Crouch)
+			}),
+			"{vessel:?}: a wall Crouch after the last one"
+		);
+		let wall = drawn[last].pose.wall.expect("the last brace has a wall");
+		let (planted, other) = planted_sole(&drawn[last].soles, &drawn[last].pose, wall);
+		let first_sole = drawn[first]
+			.soles
+			.iter()
+			.find(|sole| sole.part == planted.part)
+			.expect("the planted foot is on the model");
+		let first_distance = first_sole.distance(wall.point);
+		for &at in &crouches {
+			let frame = &drawn[at];
+			let sole = frame
+				.soles
+				.iter()
+				.find(|sole| sole.part == planted.part)
+				.unwrap_or_else(|| panic!("{vessel:?}: the planted foot leaves the model"));
+			assert!(
+				sole.targeted,
+				"{vessel:?}: a wall Crouch has no target for the planted limb"
+			);
+			assert!(
+				sole.distance(wall.point) <= first_distance + 0.1,
+				"{vessel:?}: the sole wanders away from the contact at {:?}",
+				sole.at
+			);
+			assert!(
+				sole.distance(wall.point) + 1e-3 >= planted.distance(wall.point),
+				"{vessel:?}: the brace was closer to the contact before its last frame"
+			);
+		}
+		// The brace names the planted limb, and keeps naming it as the body
+		// rises: a transform routed to another part never lands on this
+		// sole, however its numbers are arranged.
+		assert!(
+			drawn[last].sent.contains(&planted.part)
+				|| crouches
+					.iter()
+					.skip(crouches.len() / 2)
+					.any(|at| drawn[*at].sent.contains(&planted.part)),
+			"{vessel:?}: the late brace never sent the planted limb"
+		);
+		assert!(
+			planted.distance(wall.point) + 0.05 < first_distance,
+			"{vessel:?}: the sole does not travel to the face: {first_distance} then {}",
+			planted.distance(wall.point)
+		);
+
+		// The final brace: the model's own sole is on the face, at the
+		// contact's height, on the body's patch of the wall.
+		let gap = (planted.at - wall.point).dot(wall.normal);
+		let height = planted.at.y - wall.point.y;
+		let lateral = (planted.at - wall.point - wall.normal * gap).length();
+		let half_width = drawn[last].pose.half_width();
 		eprintln!(
 			"{vessel:?}: the drawn sole is {gap:.3} m off the face, {height:+.3} m from the \
 			 contact's height, {lateral:.3} m to the side (the body's half width is {half_width:.3} m)"
 		);
-
-		// The drawn sole is out from the measured face, not inside it, and
-		// on the body's own patch of the wall at the plant's height.
 		assert!(
 			(-0.002..=0.04).contains(&gap),
 			"{vessel:?}: the sole stands {gap} m off the face"
@@ -326,48 +608,80 @@ fn a_real_hunt_plants_a_foot_on_the_measured_wall() {
 			lateral <= half_width,
 			"{vessel:?}: the sole is {lateral} m to the side of the contact"
 		);
-
-		// The foot comes to the face over the brace rather than already
-		// being there: the first reaching frame is farther away than the
-		// last.
-		let mut reaches = brace_frames(&drawn).filter(|(fraction, ..)| *fraction <= 0.5);
-		let (_, first, first_toe) = reaches
-			.next()
-			.unwrap_or_else(|| panic!("{vessel:?} never reached for the wall"));
-		let first_wall = first.wall.unwrap();
-		let first_gap = (first_toe - first_wall.point).length();
-		let last_gap = (toe - wall.point).length();
 		assert!(
-			last_gap + 0.05 < first_gap,
-			"{vessel:?}: the foot does not travel to the face: {first_gap} then {last_gap}"
+			other.distance(wall.point) > planted.distance(wall.point) + 0.005,
+			"{vessel:?}: the other fore sole is as close to the contact as the planted one"
 		);
 
-		// The push-off lets the wall go, and the leap and the recovery draw
-		// no foot on a face.
-		let after = drawn
-			.iter()
-			.position(|frame| {
-				frame
-					.pose
-					.locomotion
-					.is_some_and(|locomotion| locomotion.state == HuskMotionState::Air)
-			})
-			.unwrap_or_else(|| panic!("{vessel:?} never pushed off"));
-		for frame in &drawn[after..] {
+		// The rig eased the limb toward that target rather than putting it
+		// there: the proof composes the target, and the host owns the way.
+		let eased: Vec<f32> = crouches.iter().filter_map(|&at| drawn[at].eased).collect();
+		assert!(
+			!eased.is_empty(),
+			"{vessel:?}: the brace sent no fore limb offset"
+		);
+		assert!(
+			eased
+				.iter()
+				.all(|seconds| *seconds > 0.0 && *seconds <= 0.1),
+			"{vessel:?}: a brace eased over {eased:?} s"
+		);
+
+		// The push-off lets the wall go, and the leap and the recovery come
+		// in their stages, in order, with no face.
+		let after = |state| {
+			drawn
+				.iter()
+				.enumerate()
+				.skip(last + 1)
+				.find(|(_, frame)| {
+					frame
+						.pose
+						.locomotion
+						.is_some_and(|locomotion| locomotion.state == state)
+				})
+				.map(|(at, _)| at)
+		};
+		let air =
+			after(HuskMotionState::Air).unwrap_or_else(|| panic!("{vessel:?} never pushed off"));
+		let land =
+			after(HuskMotionState::Land).unwrap_or_else(|| panic!("{vessel:?} never landed"));
+		let recover =
+			after(HuskMotionState::Recover).unwrap_or_else(|| panic!("{vessel:?} never recovered"));
+		assert!(
+			air < land && land < recover,
+			"{vessel:?}: air {air}, land {land}, recover {recover}"
+		);
+		for (name, at) in [("air", air), ("land", land), ("recover", recover)] {
 			assert!(
-				frame.toe.is_none(),
-				"{vessel:?}: a foot on the wall in the air"
+				drawn[at].pose.wall.is_none(),
+				"{vessel:?}: a wall held through the {name}"
 			);
+		}
+
+		// The same hunt at a nonzero scene origin composes the same sole in
+		// the hunt's frame: the root carries the origin, and the proof takes
+		// it back out.
+		let shifted = draw(vessel, &poses, OFF_ORIGIN);
+		for (zero, moved) in drawn.iter().zip(&shifted) {
+			assert_eq!(zero.soles.len(), moved.soles.len());
+			for (one, other) in zero.soles.iter().zip(&moved.soles) {
+				assert_eq!(one.part, other.part);
+				let drift = (one.at - other.at).length();
+				assert!(
+					drift < 1e-5,
+					"{vessel:?}: the scene origin moves the sole {drift} m at {:?}",
+					zero.pose.position
+				);
+			}
 		}
 	}
 
 	// A bird flies: a face drawn under it is not a foot, and changes
 	// nothing about how it carries itself.
 	{
-		let scene = Scene::new(SceneId(0x4A12));
-		let mut rig = HuskRig::spawn(&scene, Vessel::Bird, &edition(Vessel::Bird));
 		let pose = HuskPose {
-			wall: Some(reapers_rules::WallContact {
+			wall: Some(WallContact {
 				point: Vec3::new(0.0, FLOOR + 0.2, 2.0),
 				normal: Vec3::new(0.0, 0.0, -1.0),
 				height: 0.2,
@@ -380,33 +694,93 @@ fn a_real_hunt_plants_a_foot_on_the_measured_wall() {
 			}),
 			..HuskPose::new(Vessel::Bird, Vec3::new(0.0, -0.2, 1.9), 0.0)
 		};
-		for _ in 0..8 {
-			rig.place(&pose);
-			rig.animate(
-				&scene,
-				1.0 / 60.0,
-				HuskMood::default(),
-				HuskPlight::default(),
-			);
-			assert!(rig.planted_toe().is_none());
-			let _ = scene.take_ops();
-		}
+		let drawn = draw(Vessel::Bird, &[pose; 8], [0.0; 3]);
+		assert!(
+			drawn.iter().all(|frame| frame.soles.is_empty()),
+			"a bird grew a fore foot"
+		);
+	}
+
+	// A frozen husk given a pose with no wall holds the pose the ice
+	// caught, but asks for no new reach: the helper that used to answer
+	// from the gait's last wall is gone, and nothing at the rig may claim
+	// the frozen body is still braced.
+	{
+		let scene = Scene::new(SceneId(0x4A13));
+		let mut rig = HuskRig::spawn(&scene, Vessel::Ape, &edition(Vessel::Ape));
+		let posed = play(Vessel::Ape);
+		let braced = posed
+			.iter()
+			.rev()
+			.find(|pose| {
+				pose.wall.is_some()
+					&& pose
+						.locomotion
+						.is_some_and(|locomotion| locomotion.state == HuskMotionState::Crouch)
+			})
+			.expect("an ape braces on the wall");
+		rig.place(braced);
+		rig.animate(
+			&scene,
+			1.0 / 60.0,
+			HuskMood::default(),
+			HuskPlight::default(),
+		);
+		let _ = scene.take_ops();
+		let open = HuskPose {
+			wall: None,
+			..*braced
+		};
+		let frozen = (
+			HuskMood {
+				frozen: true,
+				..HuskMood::default()
+			},
+			HuskPlight {
+				frozen: true,
+				..HuskPlight::default()
+			},
+		);
+		rig.place(&open);
+		rig.animate(&scene, 1.0 / 60.0, frozen.0, frozen.1);
+		let pinned = scene.take_ops();
+		assert!(open.wall.is_none());
+		assert!(
+			pinned
+				.iter()
+				.all(|op| !matches!(op, Op::SetPartOffset { seconds, .. } if *seconds > 0.0)),
+			"a frozen no-wall pose eased toward a reach"
+		);
+		rig.place(&open);
+		rig.animate(&scene, 1.0 / 60.0, frozen.0, frozen.1);
+		assert!(
+			!scene
+				.take_ops()
+				.iter()
+				.any(|op| matches!(op, Op::SetPartOffset { .. })),
+			"a held frozen pose sent another part offset"
+		);
 	}
 
 	// Without a room there is no face to plant on, and the husk moves as it
 	// always has.
 	for vessel in WALKERS {
 		let frames = open_frames(vessel);
-		let drawn = draw_rig(vessel, &frames);
-		assert!(drawn.iter().all(|frame| frame.toe.is_none()));
-		assert!(drawn.iter().all(|frame| frame.pose.wall.is_none()));
+		let drawn = draw(vessel, &frames, [0.0; 3]);
+		assert!(
+			drawn.iter().all(|frame| frame.pose.wall.is_none()),
+			"{vessel:?}: a wall without a room"
+		);
 	}
 
 	// An ordinary leap across the floor never reaches a wall either.
 	for vessel in WALKERS {
 		let frames = leap(vessel, 3.8, 0.0);
-		let drawn = draw_rig(vessel, &frames);
-		assert!(drawn.iter().all(|frame| frame.toe.is_none()));
+		let drawn = draw(vessel, &frames, [0.0; 3]);
+		assert!(
+			drawn.iter().all(|frame| frame.pose.wall.is_none()),
+			"{vessel:?}: a wall through a floor leap"
+		);
 	}
 }
 
@@ -689,58 +1063,88 @@ fn save(dir: &std::path::Path, name: &str, pixels: &[u8], (width, height): (u32,
 	eprintln!("wrote {}", path.display());
 }
 
-/// Where each stage of an encounter is in `frames`, as an index.
-fn stages(frames: &[HuskPose]) -> Vec<(&'static str, usize)> {
-	let walled = |pose: &HuskPose, state| {
-		pose.wall.is_some() && pose.locomotion.is_some_and(|l| l.state == state)
+/// The six stages of a wall encounter a proof sheet must show, in order.
+const STAGES: [&str; 6] = ["run", "brace_early", "brace_late", "air", "land", "recover"];
+
+/// Where each stage of an encounter is in `drawn`, as an index, or `None`
+/// when the hunt never reached it.
+fn stages(drawn: &[Drawn]) -> [(&'static str, Option<usize>); 6] {
+	let is = |frame: &Drawn, state| {
+		frame
+			.pose
+			.locomotion
+			.is_some_and(|locomotion| locomotion.state == state)
 	};
-	let run = frames
+	let walled =
+		|frame: &Drawn, state: HuskMotionState| frame.pose.wall.is_some() && is(frame, state);
+	let run = drawn
 		.iter()
-		.position(|pose| walled(pose, HuskMotionState::Run));
-	let early = frames.iter().position(|pose| {
-		walled(pose, HuskMotionState::Crouch) && pose.locomotion.unwrap().state_fraction > 0.4
+		.position(|frame| walled(frame, HuskMotionState::Run));
+	let early = drawn.iter().position(|frame| {
+		walled(frame, HuskMotionState::Crouch)
+			&& frame.pose.locomotion.unwrap().state_fraction > 0.4
 	});
-	let last = frames
+	let late = drawn
 		.iter()
-		.rposition(|pose| walled(pose, HuskMotionState::Crouch));
-	let air = last.and_then(|at| {
-		frames[at..]
+		.rposition(|frame| walled(frame, HuskMotionState::Crouch));
+	let air = late.and_then(|at| {
+		drawn[at..]
 			.iter()
-			.position(|pose| {
-				pose.locomotion
-					.is_some_and(|l| l.state == HuskMotionState::Air)
-			})
+			.position(|frame| is(frame, HuskMotionState::Air))
 			.map(|offset| at + offset)
 	});
 	let land = air.and_then(|at| {
-		frames[at..]
+		drawn[at..]
 			.iter()
-			.position(|pose| {
-				pose.locomotion
-					.is_some_and(|l| l.state == HuskMotionState::Land)
-			})
+			.position(|frame| is(frame, HuskMotionState::Land))
 			.map(|offset| at + offset)
 	});
 	let recover = land.and_then(|at| {
-		frames[at..]
+		drawn[at..]
 			.iter()
-			.position(|pose| {
-				pose.locomotion
-					.is_some_and(|l| l.state == HuskMotionState::Recover)
-			})
+			.position(|frame| is(frame, HuskMotionState::Recover))
 			.map(|offset| at + offset)
 	});
 	[
-		("run", run),
-		("brace_early", early),
-		("brace_late", last),
-		("air", air),
-		("land", land),
-		("recover", recover),
+		(STAGES[0], run),
+		(STAGES[1], early),
+		(STAGES[2], late),
+		(STAGES[3], air),
+		(STAGES[4], land),
+		(STAGES[5], recover),
 	]
-	.into_iter()
-	.filter_map(|(name, at)| at.map(|at| (name, at)))
-	.collect()
+}
+
+/// The six stages of `vessel`'s encounter, in order, or a panic naming the
+/// walker and every stage the hunt never reached. Called before a sheet is
+/// drawn or a file is written for the walker.
+fn require_stages(vessel: Vessel, drawn: &[Drawn]) -> [(&'static str, usize); 6] {
+	let found = stages(drawn);
+	let missing: Vec<&str> = found
+		.iter()
+		.filter(|(_, at)| at.is_none())
+		.map(|(name, _)| *name)
+		.collect();
+	assert!(
+		missing.is_empty(),
+		"{vessel:?}: the wall sheet is missing stage {missing:?}"
+	);
+	let stages: Vec<(&'static str, usize)> = found
+		.iter()
+		.map(|(name, at)| (*name, at.expect("every stage is present")))
+		.collect();
+	let ordered = stages.windows(2).all(|pair| pair[0].1 < pair[1].1);
+	assert!(
+		ordered,
+		"{vessel:?}: the wall stages are out of order: {stages:?}"
+	);
+	for (name, at) in &stages[3..] {
+		assert!(
+			drawn[*at].pose.wall.is_none(),
+			"{vessel:?}: the {name} stage holds a wall"
+		);
+	}
+	stages.try_into().expect("six stages")
 }
 
 fn leap_stages() -> [(&'static str, usize); 3] {
@@ -777,20 +1181,25 @@ fn wall_plant_proof_sheet() {
 	let size = (420, 640);
 	for (index, vessel) in WALKERS.into_iter().enumerate() {
 		let frames = play(vessel);
-		let stages = stages(&frames);
+		let drawn = draw(vessel, &frames, [0.0; 3]);
+		// Every stage is named before anything is drawn or written: a
+		// missing one names the walker and the stage, not a shorter sheet.
+		let stages = require_stages(vessel, &drawn);
+		let planted = planted_part(&drawn);
 		let mut painter = Painter::new(&gpu, 0x4A20 + index as u32, size);
 		let nft = edition(vessel);
 		let mut rig = HuskRig::spawn(&painter.scene, vessel, &nft);
-		if let Some(face) = frames
+		if let Some(face) = drawn
 			.iter()
-			.find_map(|pose| pose.wall.map(|wall| wall.point))
+			.find_map(|frame| frame.pose.wall.map(|wall| wall.point))
 		{
 			painter.civilise(face);
 		}
 		let mut next = 0;
 		let mut reached = 0;
-		for (at, pose) in frames.iter().enumerate() {
-			rig.place(pose);
+		for (at, frame) in drawn.iter().enumerate() {
+			let pose = frame.pose;
+			rig.place(&pose);
 			rig.animate(
 				&painter.scene,
 				1.0 / 60.0,
@@ -809,9 +1218,14 @@ fn wall_plant_proof_sheet() {
 				if let Some(wall) = pose.wall {
 					let plant = pose.position;
 					// The foot is on one side of the body, so the side
-					// camera goes that way.
-					let toe = rig.planted_toe().unwrap_or(plant);
-					let towards = if (toe - plant).dot(pose.left()) >= 0.0 {
+					// camera goes that way. The sole is the one the frame's
+					// own transforms put on the wall, not the gait's answer.
+					let toe = frame
+						.soles
+						.iter()
+						.find(|sole| sole.part == planted)
+						.expect("the planted foot is on the model");
+					let towards = if (toe.at - plant).dot(pose.left()) >= 0.0 {
 						pose.left()
 					} else {
 						-pose.left()
