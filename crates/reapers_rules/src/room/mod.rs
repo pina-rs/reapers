@@ -7,7 +7,10 @@
 //! surfaces, the leaps between them, and the places worth standing are
 //! derived, once, in [`RoomNav`]. A husk's body is then moved a tick at a
 //! time by [`HuskMotion`]: walking surfaces at a gait, and ballistic leaps
-//! under real gravity, solved exactly.
+//! under real gravity, solved exactly. A wall the scan measured is a
+//! surface to plant on, too: [`RoomNav::wall_kick`] solves the run at its
+//! face and the push-off from it, and [`HuskMotion::go_to_wall_kick`] runs
+//! it and plants.
 //!
 //! Everything here is deterministic: integer grid work wherever possible,
 //! floating point only through addition, subtraction, multiplication,
@@ -26,6 +29,7 @@ pub mod locomotion_profile;
 pub mod room_grid;
 pub mod room_nav;
 pub mod room_path;
+pub mod wall_kick;
 
 pub use husk_motion::HuskMotion;
 pub use husk_motion::HuskMotionState;
@@ -43,3 +47,6 @@ pub use room_nav::RoomRegion;
 pub use room_nav::RoomSpot;
 pub use room_nav::RoomSpotKind;
 pub use room_nav::RoomStep;
+pub use wall_kick::WallContact;
+pub use wall_kick::WallKick;
+pub use wall_kick::WallKickRules;

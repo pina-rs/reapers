@@ -12,6 +12,8 @@ use crate::room::room_nav::RoomNav;
 use crate::room::room_nav::RoomSpot;
 use crate::room::room_nav::RoomSpotKind;
 use crate::room::room_nav::RoomStep;
+use crate::room::wall_kick::WallContact;
+use crate::room::wall_kick::WallKick;
 use crate::seeded_random::SeededRandom;
 use crate::vec3::Vec3;
 use crate::vec3::radians;
@@ -79,6 +81,10 @@ pub enum HuskMotionState {
 /// shared one (an `Arc<RoomNav>`) for a hunt that owns the husk's body
 /// for as long as it runs.
 #[derive(Clone, Debug)]
+#[allow(
+	clippy::struct_excessive_bools,
+	reason = "the body's flags are independent states, kept as they replay"
+)]
 pub struct HuskMotion<'a, N = &'a RoomNav> {
 	/// The room this husk moves through.
 	pub nav: N,
@@ -132,6 +138,13 @@ pub struct HuskMotion<'a, N = &'a RoomNav> {
 	flight_index: usize,
 	perch_target: Option<RoomSpot>,
 	perched: bool,
+
+	/// The wall-assisted escape the body is making, from the run at the
+	/// face to the moment it is down again.
+	wall_kick: Option<WallKick>,
+	wall_planted: bool,
+	brace_tick: i64,
+	brace_ticks: i64,
 
 	room: PhantomData<&'a RoomNav>,
 }
@@ -213,6 +226,10 @@ impl<N: Deref<Target = RoomNav>> HuskMotion<'_, N> {
 			flight_index: 0,
 			perch_target: None,
 			perched: false,
+			wall_kick: None,
+			wall_planted: false,
+			brace_tick: 0,
+			brace_ticks: 0,
 			room: PhantomData,
 		})
 	}
@@ -278,6 +295,12 @@ impl<N: Deref<Target = RoomNav>> HuskMotion<'_, N> {
 	/// Nothing once the husk has arrived, so a view drawing a waiting
 	/// husk has no stale foothold to reach for.
 	pub fn next_foothold(&self) -> Option<Vec3> {
+		// A run at a wall is making for the landing behind it.
+		if let Some(kick) = self.wall_kick
+			&& !self.wall_planted
+		{
+			return Some(kick.landing());
+		}
 		match self.state {
 			HuskMotionState::Edge => {
 				self.current_step()
@@ -307,7 +330,10 @@ impl<N: Deref<Target = RoomNav>> HuskMotion<'_, N> {
 
 	/// Whether the husk is standing still with nothing to do.
 	pub fn is_idle(&self) -> bool {
-		self.state == HuskMotionState::Idle && !self.needs_path && !self.has_route()
+		self.state == HuskMotionState::Idle
+			&& !self.needs_path
+			&& !self.has_route()
+			&& self.wall_kick.is_none()
 	}
 
 	/// Sends the husk to `point`, walking there unless `pace` says
@@ -316,6 +342,7 @@ impl<N: Deref<Target = RoomNav>> HuskMotion<'_, N> {
 	/// A command given in the air, or while gathering, is remembered and
 	/// taken up once the body is on the ground again.
 	pub fn go_to(&mut self, point: Vec3, pace: MotionPace) {
+		self.cancel_wall_kick();
 		self.pending_target = Some(point);
 		self.pending_spot = None;
 		self.pace = pace;
@@ -327,6 +354,7 @@ impl<N: Deref<Target = RoomNav>> HuskMotion<'_, N> {
 	/// Sends the husk to `spot`. A perch is landed on; any other is
 	/// walked or flown to.
 	pub fn go_to_spot(&mut self, spot: RoomSpot, pace: MotionPace) {
+		self.cancel_wall_kick();
 		self.pending_target = Some(spot.point);
 		self.pending_spot = Some(spot);
 		self.pace = pace;
@@ -338,8 +366,9 @@ impl<N: Deref<Target = RoomNav>> HuskMotion<'_, N> {
 	/// Stops the husk where it is, in its tracks: a body stopped by a blow
 	/// or by drawing breath does not slide on, over an edge or towards the
 	/// player. A leap already begun cannot be stopped: the husk lands
-	/// first.
+	/// first, and neither can a plant against a wall.
 	pub fn halt(&mut self) {
+		self.cancel_wall_kick();
 		self.pending_target = None;
 		self.pending_spot = None;
 		self.needs_path = false;
@@ -375,6 +404,8 @@ impl<N: Deref<Target = RoomNav>> HuskMotion<'_, N> {
 	pub fn set_down(&mut self, place: Vec3, heading: f64) {
 		self.halt();
 		self.leap = None;
+		self.wall_kick = None;
+		self.wall_planted = false;
 		self.landing_cell = -1;
 		self.landing_region = -1;
 		self.speed = 0.0;
@@ -401,6 +432,76 @@ impl<N: Deref<Target = RoomNav>> HuskMotion<'_, N> {
 		self.halt_requested = false;
 	}
 
+	/// Sets it running at the wall `kick` was solved from, and off it into
+	/// the open: straight at the face, a plant, and the push-off to the
+	/// landing.
+	///
+	/// A body that walks only, as every kick the room offers is for. A
+	/// command given while it is planted, in the air or on the way down is
+	/// refused: a plant is a leap, and a leap already begun comes down.
+	pub fn go_to_wall_kick(&mut self, kick: WallKick, pace: MotionPace) {
+		if self.profile().flies() || self.profile().leaps_across <= 0.0 {
+			return;
+		}
+
+		if self.wall_planted
+			|| matches!(
+				self.state,
+				HuskMotionState::Air | HuskMotionState::Land | HuskMotionState::Recover
+			) {
+			return;
+		}
+
+		self.pending_target = None;
+		self.pending_spot = None;
+		self.needs_path = false;
+		self.halt_requested = false;
+		self.steps = None;
+		self.step_index = 0;
+		self.face_target = None;
+		self.arrival_facing = None;
+		self.flight_waypoints = Vec::new();
+		self.flight_index = 0;
+		self.perch_target = None;
+		self.wall_kick = Some(kick);
+		self.wall_planted = false;
+		self.target_speed = if pace == MotionPace::Run {
+			math::max(self.profile().run_speed, self.profile().walk_speed)
+		} else {
+			self.profile().walk_speed
+		};
+		self.state = if pace == MotionPace::Run {
+			HuskMotionState::Run
+		} else {
+			HuskMotionState::Walk
+		};
+		self.state_fraction = 0.0;
+		self.look_at = Some(kick.landing());
+	}
+
+	/// The wall the body is planted against, or running at, for a view to
+	/// brace a foot on and lean the body into: the point of contact, the
+	/// way out of the face, and how high up it the plant sits.
+	///
+	/// Nothing on the ground again, and nothing after the push-off.
+	pub fn wall_contact(&self) -> Option<WallContact> {
+		let kick = self.wall_kick?;
+
+		if self.wall_planted && self.state != HuskMotionState::Crouch {
+			return None;
+		}
+
+		Some(kick.contact())
+	}
+
+	/// Lets a run at a wall go, unless the body is already planted: a
+	/// plant is a leap, and a leap already begun comes down.
+	fn cancel_wall_kick(&mut self) {
+		if !self.wall_planted {
+			self.wall_kick = None;
+		}
+	}
+
 	/// Advances the body by one tick of 1/60 s.
 	pub fn tick(&mut self) {
 		if self.profile().flies() {
@@ -415,6 +516,7 @@ impl<N: Deref<Target = RoomNav>> HuskMotion<'_, N> {
 
 		match self.state {
 			HuskMotionState::Air => self.advance_air(),
+			HuskMotionState::Crouch if self.wall_planted => self.advance_brace(),
 			HuskMotionState::Crouch => self.advance_crouch(),
 			HuskMotionState::Land => self.advance_land(),
 			HuskMotionState::Recover => self.advance_recover(),
@@ -435,6 +537,12 @@ impl<N: Deref<Target = RoomNav>> HuskMotion<'_, N> {
 
 	/// Follows the route, or stands and turns where it is.
 	fn advance_ground(&mut self) {
+		if self.wall_kick.is_some() {
+			self.advance_wall_run();
+
+			return;
+		}
+
 		if self.needs_path {
 			self.start_route();
 		}
@@ -623,6 +731,121 @@ impl<N: Deref<Target = RoomNav>> HuskMotion<'_, N> {
 		};
 		self.state = HuskMotionState::Walk;
 		self.state_fraction = 0.0;
+	}
+
+	/// Runs at the wall it has chosen, straight at the face and without
+	/// slowing: the plant is the stop, not the approach to one.
+	fn advance_wall_run(&mut self) {
+		let Some(kick) = self.wall_kick else {
+			self.stand_and_face();
+
+			return;
+		};
+
+		let launch = kick.launch();
+		let distance = flat_distance(self.position, launch);
+		let desired = math::atan2(launch.x - self.position.x, launch.z - self.position.z);
+		let error = wrap_angle(desired - self.heading);
+		let turn_step = Self::TURN_RATE / HuntRules::TICK_RATE as f64;
+
+		self.heading = wrap_angle(self.heading + math::clamp(error, -turn_step, turn_step));
+		self.speed = move_towards(
+			self.speed,
+			self.target_speed,
+			Self::ACCELERATION / HuntRules::TICK_RATE as f64,
+		);
+
+		if distance > 0.005 {
+			let travel = math::min(self.speed / HuntRules::TICK_RATE as f64, distance);
+			let next = Vec3::new(
+				self.position.x + (launch.x - self.position.x) / distance * travel,
+				self.position.y,
+				self.position.z + (launch.z - self.position.z) / distance * travel,
+			);
+
+			self.settle_on(next, kick.level_index as i8);
+			self.distance_travelled += travel;
+		} else {
+			// At the face, its feet still on the floor: the plant lifts it.
+			self.position = Vec3::new(
+				launch.x,
+				kick.support + self.profile().half_height(),
+				launch.z,
+			);
+			self.support_height = kick.support;
+			self.cell = self.cell_at(self.position);
+			self.speed = 0.0;
+		}
+
+		self.look_at = Some(kick.landing());
+		self.state_fraction = 0.0;
+
+		if flat_distance(self.position, launch) <= 0.005 && error.abs() <= radians(8.0) {
+			self.begin_brace(kick);
+		} else {
+			self.state = HuskMotionState::Run;
+		}
+	}
+
+	/// Gathers against the face, the foot planted and the body lifted onto
+	/// it, for a time that scales with how high it planted.
+	fn begin_brace(&mut self, kick: WallKick) {
+		self.state = HuskMotionState::Crouch;
+		self.leap = Some(kick.leap);
+		self.wall_planted = true;
+		self.brace_tick = 0;
+		self.position = Vec3::new(
+			kick.launch().x,
+			kick.support + self.profile().half_height(),
+			kick.launch().z,
+		);
+		self.support_height = kick.support;
+		self.cell = self.cell_at(self.position);
+		self.look_at = Some(kick.landing());
+		self.state_fraction = 0.0;
+
+		let climb = if self.profile().jumps_up <= 0.0 {
+			0.0
+		} else {
+			math::clamp(kick.plant_height / self.profile().jumps_up, 0.0, 1.0)
+		};
+
+		self.brace_ticks = (10 + math::round(8.0 * climb) + self.random.next_int(3)).clamp(10, 18);
+	}
+
+	/// Steps up onto the plant, sinks against it, holds, and pushes off.
+	fn advance_brace(&mut self) {
+		let Some(kick) = self.wall_kick else {
+			self.state = HuskMotionState::Idle;
+
+			return;
+		};
+
+		self.brace_tick += 1;
+		let progress = math::clamp(self.brace_tick as f64 / self.brace_ticks as f64, 0.0, 1.0);
+		let rise = progress * progress * (3.0 - 2.0 * progress);
+		let dip = 0.15 * self.profile().half_height() * 4.0 * progress * (1.0 - progress);
+		let feet = kick.support + self.profile().half_height();
+
+		self.position = Vec3::new(
+			kick.launch().x,
+			feet + (kick.launch().y - feet) * rise - dip,
+			kick.launch().z,
+		);
+		self.state_fraction = progress;
+		self.look_at = Some(kick.landing());
+
+		if self.brace_tick >= self.brace_ticks {
+			self.position = kick.launch();
+			self.state = HuskMotionState::Air;
+			self.air_tick = 0;
+			self.state_fraction = 0.0;
+			self.landing_cell = kick.to_cell as i64;
+			self.landing_region = self
+				.nav
+				.region_of(kick.to_cell)
+				.map_or(-1, |region| region.id as i64);
+		}
 	}
 
 	/// Begins easing to a stop at the take-off point, facing the landing.
@@ -926,6 +1149,8 @@ impl<N: Deref<Target = RoomNav>> HuskMotion<'_, N> {
 		self.state = HuskMotionState::Idle;
 		self.state_fraction = 0.0;
 		self.look_at = None;
+		self.wall_kick = None;
+		self.wall_planted = false;
 
 		if let Some(facing) = self.arrival_facing.take() {
 			self.face_target = Some(wrap_angle(math::atan2(facing.x, facing.z)));

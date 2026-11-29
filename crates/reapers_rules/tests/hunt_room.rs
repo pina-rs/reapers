@@ -428,7 +428,7 @@ fn a_room_hunt_replays_from_its_log_to_the_last_bit() {
 	let bytes = log.encode();
 
 	assert!(outcome.is_some(), "the bot finishes the hunt");
-	assert_eq!(bytes[0], 11, "a log with a room uses current combat rules");
+	assert_eq!(bytes[0], 14, "a log with a room uses current combat rules");
 
 	let decoded = HuntLog::decode(&bytes).unwrap();
 
