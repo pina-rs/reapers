@@ -395,16 +395,11 @@ impl Default for Carriage {
 	}
 }
 
-/// The measured wall a husk's foot is on, as the view draws it: the point
-/// on the model's own sole and the side it is on, for the proof sheet to
-/// hold against the rules' [`WallContact`](reapers_rules::WallContact).
+/// The measured wall a husk's foot is on, as the view draws it: the side
+/// the near foot is on, how far through the brace it is, and the lean and
+/// head lift that go with it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WallPlant {
-	/// The front of the planted sole in the model's own frame, after the
-	/// limb's swing: +x the creature's left, +y up, +z the way it faces,
-	/// in metres before the root's place and size. The body's lean and the
-	/// root turn this into where it is drawn.
-	pub toe: Vec3,
 	/// 1 for the foot on the creature's left, −1 for the one on its right.
 	pub side: f64,
 	/// How much of the brace is on: 0 while the body braces with its foot
@@ -740,7 +735,6 @@ impl Footwork {
 		}
 		self.braced(build, pose, &mut carriage);
 		self.blend(state, pose.leaping, delta, &mut carriage);
-		self.measured(&carriage);
 		let target = Self::gaze(pose);
 		carriage.look = (
 			self.look[0].step(target.0, delta),
@@ -775,7 +769,6 @@ impl Footwork {
 			.iter()
 			.position(|limb| limb.kind == LimbKind::Fore && limb.side * side > 0.0)?;
 		Some(WallPlant {
-			toe: Vec3::ZERO,
 			side,
 			weight,
 			lean,
@@ -851,19 +844,6 @@ impl Footwork {
 		}
 	}
 
-	/// Records where the sole actually ends up after the frame's easing,
-	/// so the renderer can say where the foot is drawn.
-	fn measured(&mut self, carriage: &Carriage) {
-		let (Some(mut plant), Some(brace)) = (self.wall, self.build.and_then(|build| build.brace))
-		else {
-			return;
-		};
-		let brace = brace.on_side(plant.side);
-		let (swing, spread) = carriage.limbs[plant.limb];
-		plant.toe = turned(brace.hip, brace.toe, swing, spread);
-		self.wall = Some(plant);
-	}
-
 	/// A point in the body's own frame, in model units: +x its left, +y up,
 	/// +z the way it faces.
 	fn in_body(pose: &HuskPose, point: Vec3) -> Vec3 {
@@ -876,8 +856,9 @@ impl Footwork {
 		)
 	}
 
-	/// The wall the last frame braced on, while the near foot is actually
-	/// reaching it.
+	/// The wall the last frame braced on, while the near foot is reaching
+	/// it: the side the brace is on, its weight, and the lean and head lift
+	/// it asked of the body.
 	pub fn wall_plant(&self) -> Option<WallPlant> {
 		self.wall.filter(|plant| plant.weight > 0.0)
 	}
@@ -1272,7 +1253,9 @@ fn tuck(build: &Build, folded: f64, reaching: f64, carriage: &mut Carriage) {
 
 /// Where a sole at `toe` on the limb turning at `hip` ends up after the
 /// limb's `swing` about the model's x and `spread` about its z: the same
-/// order [`HuskRig`](super::husk::HuskRig) sends them in.
+/// order [`HuskRig`](super::husk::HuskRig) sends them in. Kept for the unit
+/// tests that hold the brace's foot against the face.
+#[cfg(test)]
 fn turned(hip: [f64; 3], toe: [f64; 3], swing: f64, spread: f64) -> Vec3 {
 	let (dx, dy, dz) = (toe[0] - hip[0], toe[1] - hip[1], toe[2] - hip[2]);
 	// The spread turns the limb about the model's z first, so it moves the
@@ -2097,6 +2080,17 @@ mod tests {
 		}
 	}
 
+	/// The front of the planted sole after `carriage` has swung its limb.
+	fn sole_after(plant: WallPlant, carriage: &Carriage) -> Vec3 {
+		let brace = build(Vessel::Penguin)
+			.unwrap()
+			.brace
+			.unwrap()
+			.on_side(plant.side);
+		let (swing, spread) = carriage.limbs[plant.limb];
+		turned(brace.hip, brace.toe, swing, spread)
+	}
+
 	#[test]
 	fn a_husk_reaches_a_measured_wall_only_while_it_braces_on_one() {
 		let mut footwork = Footwork::new(Vessel::Penguin);
@@ -2126,21 +2120,18 @@ mod tests {
 			assert!(
 				(plant.weight - smooth((fraction - PLANT_LATE) / (1.0 - PLANT_LATE))).abs() < 1e-9
 			);
+			let toe = sole_after(plant, &carriage);
 			if let Some(before) = last_z {
 				assert!(
-					(plant.toe.z - before).abs() < 0.25,
+					(toe.z - before).abs() < 0.25,
 					"the foot jumps from {before} to {} at {fraction}",
-					plant.toe.z
+					toe.z
 				);
 			}
-			last_z = Some(plant.toe.z);
+			last_z = Some(toe.z);
 			let contact = Footwork::in_body(&pose, pose.wall.unwrap().point);
-			let (toe_y, toe_z) = swayed(
-				plant.toe.y,
-				plant.toe.z,
-				carriage.pitch,
-				Vessel::Penguin.half_height(),
-			);
+			let (toe_y, toe_z) =
+				swayed(toe.y, toe.z, carriage.pitch, Vessel::Penguin.half_height());
 			let gap = (toe_y - contact.y).hypot(toe_z - contact.z);
 			first_gap = first_gap.or(Some(gap));
 			end_gap = Some(gap);
@@ -2164,8 +2155,10 @@ mod tests {
 		let mut steady_toe = None;
 		for step in 0..=24 {
 			let fraction = f64::from(step) / 24.0;
-			steady.step(&braced_pose(fraction), FRAME);
-			steady_toe = steady.wall_plant().map(|plant| plant.toe);
+			let carriage = steady.step(&braced_pose(fraction), FRAME);
+			steady_toe = steady
+				.wall_plant()
+				.map(|plant| sole_after(plant, &carriage));
 		}
 		assert!((steady_toe.expect("a steady plant").z - last_z.expect("a plant")).abs() < 1e-9);
 	}

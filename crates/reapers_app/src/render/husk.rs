@@ -539,38 +539,6 @@ impl HuskRig {
 		self.origin
 	}
 
-	/// Where the front of the planted sole is drawn on the wall, in the
-	/// hunt's own frame, while the rules hold the husk against a measured
-	/// face: the body's lean and the root's place and size, through the
-	/// same transforms the scene gets. `None` while it is not braced on a
-	/// wall.
-	pub fn planted_toe(&self) -> Option<Vec3> {
-		let pose = self.pose?;
-		let plant = self.gait.wall_plant()?;
-		let lift = self.sent?.1;
-		let toe = mapped(
-			&lift,
-			[plant.toe.x as f32, plant.toe.y as f32, plant.toe.z as f32],
-		);
-		let place = self.drawn_place();
-		let size = pose.scale * (1.0 + self.punch * 0.06);
-		let root = Transform::from_translation(
-			place.0[0] + self.origin[0],
-			place.0[1] + self.origin[1],
-			place.0[2] + self.origin[2],
-		)
-		.with_yaw(place.1)
-		.with_scale(size as f32);
-		let at = mapped(&root, toe);
-		// The hunt's space has z ahead of the player; the scene's, as
-		// glTF's, has the viewer looking down −Z.
-		Some(Vec3::new(
-			f64::from(at[0]),
-			f64::from(at[1]),
-			-f64::from(at[2]),
-		))
-	}
-
 	/// A blow lands: on seal `seal` when it struck one, or the body as a
 	/// whole. `strength` runs from 0 to 1, and a `heavy` blow stops time
 	/// for an instant.
@@ -1284,7 +1252,9 @@ fn sway(lift: f64, feet: f64, lean_x: f64, lean_z: f64, twist: f64, squash: f64)
 }
 
 /// Where a model's own point ends up under `transform`: scaled, turned,
-/// then moved, as the host applies it.
+/// then moved, as the host applies it. Kept for the tests that probe the
+/// pose the host is drawing.
+#[cfg(test)]
 fn mapped(transform: &Transform, point: [f32; 3]) -> [f32; 3] {
 	let scaled = [0, 1, 2].map(|axis| point[axis] * transform.scale[axis]);
 	let turned = super::camera::rotate(transform.rotation, scaled);
