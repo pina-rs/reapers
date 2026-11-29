@@ -376,7 +376,8 @@ How far each part moves, so that parts can be shaped not to pass through each ot
 | Legs and arms | about 47° either way at a full run, 5° at rest |
 | Head | 20° to either side and 14° up or down. It is kept small because a seal on a head stays where the rules put it and the head must not leave it behind. |
 | Jaw | drops 43° |
-| Wings | from 20° below rest to 37° above |
+| Wings | Beat about Blender Y from 20° below rest to 37° above. Leave room behind each root for a backward fold of up to 26° about Blender Z. |
+| Llama ears | Tip about Blender X after the head. Allow about 5° of additional travel at the base of each ear when fitting headwear. |
 | Tail | 27° either way |
 | Neck | 9° forward and back |
 | Eyes | from 0.08 to 2.4 times their height, and 0.4 to 2.2 times their width |

@@ -539,38 +539,6 @@ impl HuskRig {
 		self.origin
 	}
 
-	/// Where the front of the planted sole is drawn on the wall, in the
-	/// hunt's own frame, while the rules hold the husk against a measured
-	/// face: the body's lean and the root's place and size, through the
-	/// same transforms the scene gets. `None` while it is not braced on a
-	/// wall.
-	pub fn planted_toe(&self) -> Option<Vec3> {
-		let pose = self.pose?;
-		let plant = self.gait.wall_plant()?;
-		let lift = self.carry(&self.carriage);
-		let toe = mapped(
-			&lift,
-			[plant.toe.x as f32, plant.toe.y as f32, plant.toe.z as f32],
-		);
-		let place = self.drawn_place();
-		let size = pose.scale * (1.0 + self.punch * 0.06);
-		let root = Transform::from_translation(
-			place.0[0] + self.origin[0],
-			place.0[1] + self.origin[1],
-			place.0[2] + self.origin[2],
-		)
-		.with_yaw(place.1)
-		.with_scale(size as f32);
-		let at = mapped(&root, toe);
-		// The hunt's space has z ahead of the player; the scene's, as
-		// glTF's, has the viewer looking down −Z.
-		Some(Vec3::new(
-			f64::from(at[0]),
-			f64::from(at[1]),
-			-f64::from(at[2]),
-		))
-	}
-
 	/// A blow lands: on seal `seal` when it struck one, or the body as a
 	/// whole. `strength` runs from 0 to 1, and a `heavy` blow stops time
 	/// for an instant.
@@ -652,7 +620,7 @@ impl HuskRig {
 	/// How the body is carried about its feet this frame: its step's rise
 	/// and fall, the lean and twist of blows and of its own gait, and its
 	/// squash and stretch.
-	fn carry(&self, carriage: &Carriage) -> Transform {
+	fn carry(&self, carriage: &Carriage, plight: HuskPlight) -> Transform {
 		let walks = self
 			.gait
 			.build()
@@ -661,7 +629,11 @@ impl HuskRig {
 		let still = 1.0 - self.frost;
 		let half_height = self.vessel.half_height();
 		let wings = self.gait.build().is_some_and(|build| build.motion.wings);
-		let stroke = (std::f64::consts::TAU * self.beat).sin();
+		let stroke = if self.lively && !(plight.fighting && plight.ward_holds()) {
+			(std::f64::consts::TAU * self.beat).sin()
+		} else {
+			0.0
+		};
 		let step = if self.tuck > 0.5 {
 			0.0
 		} else if wings {
@@ -754,7 +726,7 @@ impl HuskRig {
 		if !frozen {
 			self.express(&carriage, f64::from(placed.1), mood, played);
 		}
-		let lift_transform = self.carry(&carriage);
+		let lift_transform = self.carry(&carriage, plight);
 		// The rules' size for the body: a husk on a room's grid is the
 		// smaller creature of the v2 table.
 		let size = self.pose.map_or(1.0, |pose| pose.scale) * (1.0 + self.punch * 0.06);
@@ -1280,7 +1252,9 @@ fn sway(lift: f64, feet: f64, lean_x: f64, lean_z: f64, twist: f64, squash: f64)
 }
 
 /// Where a model's own point ends up under `transform`: scaled, turned,
-/// then moved, as the host applies it.
+/// then moved, as the host applies it. Kept for the tests that probe the
+/// pose the host is drawing.
+#[cfg(test)]
 fn mapped(transform: &Transform, point: [f32; 3]) -> [f32; 3] {
 	let scaled = [0, 1, 2].map(|axis| point[axis] * transform.scale[axis]);
 	let turned = super::camera::rotate(transform.rotation, scaled);
@@ -2652,6 +2626,19 @@ mod tests {
 				}
 			}
 		}
+	}
+
+	#[test]
+	fn reduced_motion_keeps_the_bird_level_through_its_wingbeat() {
+		let scene = Scene::new(leptoskit::scene3d::SceneId(61));
+		let mut rig = rig_of(&scene, Vessel::Bird);
+		rig.lively = false;
+		rig.beat = 0.25;
+		let downstroke = rig.carry(&rig.carriage, HuskPlight::default());
+		rig.beat = 0.75;
+		let upstroke = rig.carry(&rig.carriage, HuskPlight::default());
+		assert_eq!(downstroke.translation, upstroke.translation);
+		assert_eq!(downstroke.rotation, upstroke.rotation);
 	}
 
 	#[test]
