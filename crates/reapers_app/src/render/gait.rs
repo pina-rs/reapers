@@ -19,6 +19,7 @@ use reapers_rules::HuskPose;
 use reapers_rules::Vec3;
 use reapers_rules::Vessel;
 
+use super::husk::LIMB_MOST;
 use super::spring::Spring;
 use super::spring::inertia;
 
@@ -115,6 +116,41 @@ pub struct Build {
 	/// Whether it stands on two legs, which come up in front of it in a
 	/// leap, rather than four, which fold under it.
 	pub upright: bool,
+	/// How it braces a near foot on a measured wall, or `None` for a body
+	/// that has no foot to put on one.
+	pub brace: Option<Brace>,
+}
+
+/// What putting a near foot on a wall asks of a creature's own shape.
+///
+/// The numbers are the model's, not the rules': the joint the limb turns
+/// on and the front of its sole, both in the model's own frame with +x the
+/// creature's left and +z the way it faces. The gameplay rule is the
+/// rules': a foot's radius out from the face, a hip's height up it, while
+/// the body runs at it and braces. The view only decides how the body in
+/// the print answers that.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Brace {
+	/// How far the body pitches into the face at a full brace, in radians.
+	pub lean: f64,
+	/// How far the head lifts against that lean, in radians.
+	pub head: f64,
+	/// The planted fore limb's pivot, on the creature's left.
+	pub hip: [f64; 3],
+	/// The front of that limb's sole at rest, on the creature's left.
+	pub toe: [f64; 3],
+}
+
+impl Brace {
+	/// This brace seen from the creature's `side`, which mirrors the
+	/// model's x.
+	fn on_side(self, side: f64) -> Self {
+		Self {
+			hip: [self.hip[0] * side, self.hip[1], self.hip[2]],
+			toe: [self.toe[0] * side, self.toe[1], self.toe[2]],
+			..self
+		}
+	}
 }
 
 /// The most limbs any creature has.
@@ -158,6 +194,16 @@ const APE: Build = Build {
 		wings: false,
 	},
 	upright: false,
+	// The knuckles reach a long way forward of the shoulder, and the
+	// chest is already close to the face at the standoff the rules keep, so
+	// the ape leans in the least of the four and hangs its weight down
+	// through the planted forearm.
+	brace: Some(Brace {
+		lean: 0.03,
+		head: 0.04,
+		hip: [0.3, 0.16, 0.05],
+		toe: [0.375, -0.545, 0.39],
+	}),
 };
 
 /// A llama is mostly neck. Its legs trot softly while the neck and the ears
@@ -186,6 +232,15 @@ const LLAMA: Build = Build {
 		wings: false,
 	},
 	upright: false,
+	// A llama's chest is the closest thing it has to the wall, so it leans
+	// only a little; the neck and ears trail the body as they always do,
+	// and the head stays up to watch its landing.
+	brace: Some(Brace {
+		lean: 0.05,
+		head: 0.07,
+		hip: [0.115, -0.2, 0.18],
+		toe: [0.115, -0.716, 0.278],
+	}),
 };
 
 /// A penguin's legs are stubs: it waddles, rolling onto each foot and
@@ -214,6 +269,15 @@ const PENGUIN: Build = Build {
 		wings: false,
 	},
 	upright: true,
+	// A penguin's legs are stubby, so it hauls its whole barrel in at the
+	// face and stands tall on the one foot, its flippers out for balance
+	// and its bill up out of the wall.
+	brace: Some(Brace {
+		lean: 0.22,
+		head: 0.18,
+		hip: [0.115, -0.3, 0.0],
+		toe: [0.115, -0.45, 0.194],
+	}),
 };
 
 /// A robot is jointed: each step is a brace, a short drop and a settle, not
@@ -243,6 +307,14 @@ const ROBOT: Build = Build {
 		wings: false,
 	},
 	upright: true,
+	// A jointed body does not sprawl: it steps its near piston up the face,
+	// holds it locked while the body rises, and pushes off square.
+	brace: Some(Brace {
+		lean: 0.12,
+		head: 0.1,
+		hip: [0.105, -0.235, 0.0],
+		toe: [0.105, -0.56, 0.178],
+	}),
 };
 
 /// A bird flies: it has a head to look with, no legs to walk on, and a wing
@@ -257,6 +329,7 @@ const BIRD: Build = Build {
 		..STILL
 	},
 	upright: false,
+	brace: None,
 };
 
 /// How `vessel` is put together, or nothing for a stack of relics.
@@ -321,6 +394,45 @@ impl Default for Carriage {
 		Self::REST
 	}
 }
+
+/// The measured wall a husk's foot is on, as the view draws it: the point
+/// on the model's own sole and the side it is on, for the proof sheet to
+/// hold against the rules' [`WallContact`](reapers_rules::WallContact).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WallPlant {
+	/// The front of the planted sole in the model's own frame, after the
+	/// limb's swing: +x the creature's left, +y up, +z the way it faces,
+	/// in metres before the root's place and size. The body's lean and the
+	/// root turn this into where it is drawn.
+	pub toe: Vec3,
+	/// 1 for the foot on the creature's left, −1 for the one on its right.
+	pub side: f64,
+	/// How much of the brace is on: 0 while the body braces with its foot
+	/// still under it, 1 when the foot is planted and loaded.
+	pub weight: f64,
+	/// The body's pitch into the face, in radians.
+	pub lean: f64,
+	/// The head's lift against that lean, in radians.
+	pub head: f64,
+	/// The planted limb's slot in its [`Build`].
+	pub limb: usize,
+}
+
+/// How far through a brace the near foot starts reaching for the face,
+/// from 0 (the body braced, its foot still under it) to 1.
+const PLANT_LATE: f64 = 0.35;
+/// How far a biped tucks its free leg under it while the other is planted,
+/// in radians.
+const FREE_LEG_TUCK: f64 = 0.18;
+/// How deep the body tucks at the moment it braces, before the foot takes
+/// the wall.
+const PLANT_TUCK: f64 = 0.05;
+/// How far the sole is kept out from the measured face, in metres: enough
+/// that the body's lean and easing never carry it into the wall.
+const PLANT_CLEARANCE: f64 = 0.01;
+/// How far the near foot is tucked under the body before it reaches the
+/// face, in radians.
+const FREE_REACH: f64 = 0.32;
 
 /// How many strides a body takes for every leg length of ground, at its
 /// slowest: a stride is this many leg lengths long.
@@ -520,6 +632,12 @@ pub struct Footwork {
 	/// Whether a leap off the grid may spring the body about its feet: off
 	/// while its seals must stay where the rules put them.
 	bouncy: bool,
+	/// The side the near foot is planted on while the rules hold a wall
+	/// for it, kept from the moment it starts reaching until the push-off
+	/// so the foot never swaps mid-brace.
+	planted: Option<f64>,
+	/// The wall being braced on this frame, as the view draws it.
+	wall: Option<WallPlant>,
 }
 
 impl Footwork {
@@ -546,6 +664,8 @@ impl Footwork {
 			bounce: Spring::new(BOUNCE_FREQUENCY, 0.0),
 			lively: true,
 			bouncy: true,
+			planted: None,
+			wall: None,
 		}
 	}
 
@@ -602,6 +722,7 @@ impl Footwork {
 			SETTLE_RATE,
 			delta,
 		);
+		self.wall = self.face(build, pose);
 		let mut carriage = self.walk(build, pose, stride_length, delta);
 		if let Some(locomotion) = pose.locomotion {
 			self.act(
@@ -617,13 +738,149 @@ impl Footwork {
 			}
 			self.spring_off(pose, delta, &mut carriage);
 		}
+		self.braced(build, pose, &mut carriage);
 		self.blend(state, pose.leaping, delta, &mut carriage);
+		self.measured(&carriage);
 		let target = Self::gaze(pose);
 		carriage.look = (
 			self.look[0].step(target.0, delta),
 			self.look[1].step(target.1, delta),
 		);
 		carriage
+	}
+
+	/// The wall the rules hold the body against this frame, if any: which
+	/// side the near foot goes on, how far through the brace it is, and
+	/// how far the body leans in.
+	fn face(&mut self, build: &Build, pose: &HuskPose) -> Option<WallPlant> {
+		let Some(wall) = pose.wall else {
+			self.planted = None;
+			return None;
+		};
+		let brace = build.brace?;
+		let locomotion = pose.locomotion?;
+		if locomotion.state != HuskMotionState::Crouch {
+			return None;
+		}
+		let fraction = locomotion.state_fraction.clamp(0.0, 1.0);
+		// The foot is not on the face the moment the body stops at it: the
+		// body braces, and over the last of the brace the near foot
+		// reaches out and takes the wall as the body rises onto it.
+		let weight = smooth((fraction - PLANT_LATE) / (1.0 - PLANT_LATE));
+		let side = self.side(build, pose, wall.point);
+		let lean = brace.lean * (0.6 + 0.4 * weight);
+		let head = brace.head * (0.6 + 0.4 * weight);
+		let limb = build
+			.limbs
+			.iter()
+			.position(|limb| limb.kind == LimbKind::Fore && limb.side * side > 0.0)?;
+		Some(WallPlant {
+			toe: Vec3::ZERO,
+			side,
+			weight,
+			lean,
+			head,
+			limb,
+		})
+	}
+
+	/// The side the near foot is on: the foot of the measured face's side
+	/// where the face is off the body's middle, and otherwise the foot
+	/// that is next to set down. Kept for as long as the wall is.
+	fn side(&mut self, build: &Build, pose: &HuskPose, point: Vec3) -> f64 {
+		if let Some(side) = self.planted {
+			return side;
+		}
+		let lateral = (point - pose.position).dot(pose.left()) / pose.scale.max(1e-6);
+		let side = if lateral.abs() > 0.01 {
+			lateral.signum()
+		} else {
+			// Square at the face, both feet are a hip's width from the
+			// contact: the one already swinging forward takes it.
+			let mut best = (1.0, f64::NEG_INFINITY);
+			for limb in build
+				.limbs
+				.iter()
+				.filter(|limb| limb.kind == LimbKind::Fore)
+			{
+				let phase = (self.phase + limb.phase).rem_euclid(1.0);
+				let score = if phase >= 0.5 { phase } else { phase + 0.5 };
+				if score > best.1 {
+					best = (limb.side, score);
+				}
+			}
+			best.0
+		};
+		self.planted = Some(side);
+		side
+	}
+
+	/// Puts the measured face on the near limb and the body: the torso
+	/// leans and tucks in, the planted foot reaches out to the face as the
+	/// body rises onto it, and the head lifts to keep the bill out of it.
+	fn braced(&mut self, build: &Build, pose: &HuskPose, carriage: &mut Carriage) {
+		let (Some(plant), Some(wall)) = (self.wall, pose.wall) else {
+			return;
+		};
+		let Some(brace) = build.brace.map(|brace| brace.on_side(plant.side)) else {
+			return;
+		};
+		carriage.pitch += plant.lean;
+		carriage.head_nod -= plant.head;
+		carriage.squash *= 1.0 - PLANT_TUCK * (1.0 - plant.weight);
+		let feet = pose.vessel.half_height();
+		let face = wall.point + wall.normal * PLANT_CLEARANCE;
+		let contact = Self::in_body(pose, face);
+		let swing = aim(brace.hip, brace.toe, contact, carriage.pitch, feet);
+		let shown = FREE_REACH + (swing - FREE_REACH) * plant.weight;
+		carriage.limbs[plant.limb] = (shown, carriage.limbs[plant.limb].1 * (1.0 - plant.weight));
+		if build.upright {
+			// A biped stands on the one foot and puts its free leg under it;
+			// a penguin's flippers and a robot's arms come out to balance.
+			let balance = if build.motion.flippers { 0.25 } else { 0.1 };
+			for (slot, limb) in build.limbs.iter().enumerate() {
+				match limb.kind {
+					LimbKind::Fore if slot != plant.limb => {
+						carriage.limbs[slot].0 += FREE_LEG_TUCK * plant.weight;
+					}
+					LimbKind::Arm => {
+						carriage.limbs[slot].1 += limb.side * balance * plant.weight;
+					}
+					LimbKind::Fore | LimbKind::Hind => {}
+				}
+			}
+		}
+	}
+
+	/// Records where the sole actually ends up after the frame's easing,
+	/// so the renderer can say where the foot is drawn.
+	fn measured(&mut self, carriage: &Carriage) {
+		let (Some(mut plant), Some(brace)) = (self.wall, self.build.and_then(|build| build.brace))
+		else {
+			return;
+		};
+		let brace = brace.on_side(plant.side);
+		let (swing, spread) = carriage.limbs[plant.limb];
+		plant.toe = turned(brace.hip, brace.toe, swing, spread);
+		self.wall = Some(plant);
+	}
+
+	/// A point in the body's own frame, in model units: +x its left, +y up,
+	/// +z the way it faces.
+	fn in_body(pose: &HuskPose, point: Vec3) -> Vec3 {
+		let offset = point - pose.position;
+		let scale = pose.scale.max(1e-6);
+		Vec3::new(
+			offset.dot(pose.left()) / scale,
+			offset.y / scale,
+			offset.dot(pose.forward()) / scale,
+		)
+	}
+
+	/// The wall the last frame braced on, while the near foot is actually
+	/// reaching it.
+	pub fn wall_plant(&self) -> Option<WallPlant> {
+		self.wall.filter(|plant| plant.weight > 0.0)
 	}
 
 	/// Off the room's grid the rules leap a husk with no crouch before it:
@@ -856,6 +1113,11 @@ impl Footwork {
 				// It slows to the brink and leans to look over.
 				carriage.pitch += 0.12 * smooth(fraction);
 			}
+			HuskMotionState::Crouch if self.wall.is_some() => {
+				// A brace on a measured wall: the wall's own lean and tuck,
+				// set by the plant, rather than the gather for a leap off
+				// flat ground.
+			}
 			HuskMotionState::Crouch => {
 				// It gathers, and holds the gather for the last of the state:
 				// the extreme the print reads before the push.
@@ -1007,6 +1269,65 @@ fn tuck(build: &Build, folded: f64, reaching: f64, carriage: &mut Carriage) {
 		};
 		carriage.limbs[slot] = (swing, spread);
 	}
+}
+
+/// Where a sole at `toe` on the limb turning at `hip` ends up after the
+/// limb's `swing` about the model's x and `spread` about its z: the same
+/// order [`HuskRig`](super::husk::HuskRig) sends them in.
+fn turned(hip: [f64; 3], toe: [f64; 3], swing: f64, spread: f64) -> Vec3 {
+	let (dx, dy, dz) = (toe[0] - hip[0], toe[1] - hip[1], toe[2] - hip[2]);
+	// The spread turns the limb about the model's z first, so it moves the
+	// toe out to the side; the swing then takes it about x.
+	let (spread_sin, spread_cos) = spread.sin_cos();
+	let x = dx * spread_cos - dy * spread_sin;
+	let y = dx * spread_sin + dy * spread_cos;
+	let (swing_sin, swing_cos) = swing.sin_cos();
+	Vec3::new(
+		hip[0] + x,
+		hip[1] + y * swing_cos - dz * swing_sin,
+		hip[2] + y * swing_sin + dz * swing_cos,
+	)
+}
+
+/// Where a model's own point is drawn under the body's lean about its
+/// feet, in the model's root frame: the y and z the host draws.
+fn swayed(y: f64, z: f64, pitch: f64, feet: f64) -> (f64, f64) {
+	let (sin, cos) = pitch.sin_cos();
+	let rel_y = y + feet;
+	(-feet + rel_y * cos - z * sin, rel_y * sin + z * cos)
+}
+
+/// The model's own point that is drawn at the root frame's `y` and `z`
+/// under the body's lean about its feet.
+fn unswayed(y: f64, z: f64, pitch: f64, feet: f64) -> (f64, f64) {
+	let (sin, cos) = pitch.sin_cos();
+	let rel_y = y + feet;
+	(rel_y * cos + z * sin - feet, -rel_y * sin + z * cos)
+}
+
+/// The swing that puts the near sole's front on the face: on the face at
+/// the nearest height a hanging limb can reach it, and otherwise pointing
+/// straight at the contact, as far out as the limb goes.
+fn aim(hip: [f64; 3], toe: [f64; 3], contact: Vec3, pitch: f64, feet: f64) -> f64 {
+	let dy = toe[1] - hip[1];
+	let dz = toe[2] - hip[2];
+	let radius = dy.hypot(dz);
+	let (hip_y, hip_z) = swayed(hip[1], hip[2], pitch, feet);
+	let across = contact.z - hip_z;
+	let (want_y, want_z) = if radius > 0.0 && across.abs() <= radius {
+		// The face crosses the sole's own circle: take the lower crossing,
+		// because a foot hangs below the joint that swings it.
+		(
+			hip_y - (radius * radius - across * across).sqrt(),
+			contact.z,
+		)
+	} else {
+		// Out of reach: point the sole at the contact and take what the
+		// limb has.
+		(contact.y, contact.z)
+	};
+	let (model_y, model_z) = unswayed(want_y, want_z, pitch, feet);
+	((model_z - hip[2]).atan2(model_y - hip[1]) - dz.atan2(dy)).clamp(-LIMB_MOST, LIMB_MOST)
 }
 
 #[cfg(test)]
@@ -1717,5 +2038,131 @@ mod tests {
 			"the recovery does not settle: {}",
 			recovered.squash
 		);
+	}
+
+	/// The rules' brace of a penguin on a wall 3.95 m ahead, `fraction`
+	/// through it: its foot planted a hip's height up the face, its body
+	/// rising onto it.
+	fn braced_pose(fraction: f64) -> HuskPose {
+		let support = -1.45;
+		let profile = Vessel::Penguin.locomotion();
+		let body = profile.body_height;
+		let half = profile.half_height();
+		let plant = reapers_rules::WallKickRules::PLANT_SHARE * body;
+		let start = support + half;
+		let end = support + plant + half;
+		let face = 3.95;
+		let standoff = profile.foot_radius + reapers_rules::WallKickRules::STANDOFF_GAP;
+		HuskPose {
+			wall: Some(reapers_rules::WallContact {
+				point: Vec3::new(0.5, support + plant, 3.95),
+				normal: Vec3::new(0.0, 0.0, -1.0),
+				height: plant,
+			}),
+			scale: body / (2.0 * Vessel::Penguin.half_height()),
+			ground: Some(support),
+			locomotion: Some(HuskLocomotion {
+				state: HuskMotionState::Crouch,
+				state_fraction: fraction,
+				support_height: support,
+				next_foothold: None,
+			}),
+			..HuskPose::new(
+				Vessel::Penguin,
+				Vec3::new(0.5, start + (end - start) * fraction, face - standoff),
+				0.0,
+			)
+		}
+	}
+
+	#[test]
+	fn a_husk_reaches_a_measured_wall_only_while_it_braces_on_one() {
+		let mut footwork = Footwork::new(Vessel::Penguin);
+		// No wall, no plant, however hard it crouches.
+		let pose = penguin(Vec3::new(0.0, -1.2, 2.0), HuskMotionState::Crouch, 0.5);
+		for _ in 0..4 {
+			footwork.step(&pose, FRAME);
+			assert!(footwork.wall_plant().is_none());
+		}
+		// Braced on the measured face, the foot reaches over the last of
+		// the brace, moves there without a jump, and is on the face at its
+		// end.
+		let mut footwork = Footwork::new(Vessel::Penguin);
+		let mut last_z: Option<f64> = None;
+		let mut first_gap: Option<f64> = None;
+		let mut end_gap: Option<f64> = None;
+		for step in 0..=24 {
+			let fraction = f64::from(step) / 24.0;
+			let pose = braced_pose(fraction);
+			let carriage = footwork.step(&pose, FRAME);
+			let Some(plant) = footwork.wall_plant() else {
+				assert!(fraction < PLANT_LATE, "no plant at {fraction}");
+				continue;
+			};
+			assert!((plant.side - 1.0).abs() < 1e-9);
+			assert_eq!(plant.limb, 0);
+			assert!(
+				(plant.weight - smooth((fraction - PLANT_LATE) / (1.0 - PLANT_LATE))).abs() < 1e-9
+			);
+			if let Some(before) = last_z {
+				assert!(
+					(plant.toe.z - before).abs() < 0.25,
+					"the foot jumps from {before} to {} at {fraction}",
+					plant.toe.z
+				);
+			}
+			last_z = Some(plant.toe.z);
+			let contact = Footwork::in_body(&pose, pose.wall.unwrap().point);
+			let (toe_y, toe_z) = swayed(
+				plant.toe.y,
+				plant.toe.z,
+				carriage.pitch,
+				Vessel::Penguin.half_height(),
+			);
+			let gap = (toe_y - contact.y).hypot(toe_z - contact.z);
+			first_gap = first_gap.or(Some(gap));
+			end_gap = Some(gap);
+		}
+		let first = first_gap.expect("the foot reaches");
+		let end = end_gap.expect("the foot reaches");
+		assert!(
+			end < first,
+			"the foot does not reach the face: {first} then {end}"
+		);
+		assert!(
+			end < 0.10,
+			"the foot ends {end} model units from the contact"
+		);
+
+		// A player who asked for less motion still sees the plant: it is the
+		// action, not the liveliness around it, and it holds the same pose.
+		let mut steady = Footwork::new(Vessel::Penguin);
+		steady.set_lively(false);
+		steady.set_bouncy(false);
+		let mut steady_toe = None;
+		for step in 0..=24 {
+			let fraction = f64::from(step) / 24.0;
+			steady.step(&braced_pose(fraction), FRAME);
+			steady_toe = steady.wall_plant().map(|plant| plant.toe);
+		}
+		assert!((steady_toe.expect("a steady plant").z - last_z.expect("a plant")).abs() < 1e-9);
+	}
+
+	#[test]
+	fn a_bird_has_no_foot_to_put_on_a_wall() {
+		assert!(build(Vessel::Bird).unwrap().brace.is_none());
+		let mut footwork = Footwork::new(Vessel::Bird);
+		let pose = HuskPose {
+			wall: Some(reapers_rules::WallContact {
+				point: Vec3::new(0.0, 0.0, 3.0),
+				normal: Vec3::new(0.0, 0.0, -1.0),
+				height: 0.2,
+			}),
+			..HuskPose::new(Vessel::Bird, Vec3::new(0.0, -0.2, 2.0), 0.0)
+		};
+		for _ in 0..4 {
+			footwork.step(&pose, FRAME);
+			assert!(footwork.wall_plant().is_none());
+		}
 	}
 }
