@@ -10,6 +10,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::rc::Weak;
 use std::sync::Arc;
 
 use leptoskit::prelude::*;
@@ -28,6 +29,8 @@ use reapers_rules::RiftSite;
 use reapers_world::RiftPlacer;
 
 use crate::hunt::arena::Arena;
+use crate::hunt::camera;
+use crate::hunt::camera::Gate;
 use crate::hunt::controller::Fight;
 use crate::hunt::controller::HuntController;
 use crate::hunt::controls::SCRIM;
@@ -102,6 +105,14 @@ pub struct RiftState {
 	frame: Option<RiftFrame>,
 	rested: bool,
 	following: bool,
+	/// The camera's permission, settled before the seat follows the phone.
+	camera: Gate,
+	/// The player pressed to stand ready, and the camera's answer is still
+	/// on its way: readiness goes up once it arrives.
+	pending_ready: bool,
+	/// The rift as the tasks it starts find it, so an answer that arrives
+	/// after it has gone is dropped.
+	me: Weak<RefCell<RiftState>>,
 	last_report_tick: i64,
 	last_report: Option<RiftReport>,
 	reported_end: bool,
@@ -190,6 +201,9 @@ impl RiftState {
 			frame: None,
 			rested: false,
 			following: false,
+			camera: Gate::new(camera::asks()),
+			pending_ready: false,
+			me: Weak::new(),
 			last_report_tick: -REPORT_EVERY_TICKS,
 			last_report: None,
 			reported_end: false,
@@ -209,8 +223,102 @@ impl RiftState {
 	fn follow(&mut self) {
 		if !self.following {
 			self.following = true;
+			self.shared.camera_declined.set(self.camera.without());
 			follow(&self.shared);
 		}
+	}
+
+	/// The player presses to stand ready. The camera's permission is settled
+	/// first, because a session that opens without its picture stays that way
+	/// for the whole rift; readiness goes up once the phone is followed.
+	fn ready(&mut self) {
+		if self.pending_ready {
+			return;
+		}
+		self.pending_ready = true;
+		if self.following || self.autoplay || self.camera.is_open() {
+			self.open_ready();
+			return;
+		}
+		self.ask_camera(camera::Question::Request);
+	}
+
+	/// Follows the phone and reports this seat ready, once.
+	fn open_ready(&mut self) {
+		if !self.following {
+			self.follow();
+		}
+		if self.pending_ready {
+			self.pending_ready = false;
+			(self.report)(RiftReport::readiness(true));
+		}
+	}
+
+	/// Asks the platform `question` about the camera, if the gate wants one,
+	/// and takes its answer on the task that asked.
+	fn ask_camera(&mut self, question: camera::Question) {
+		let weak = self.me.clone();
+		let Some(asked) = self.camera.ask(question, self.seconds) else {
+			return;
+		};
+		camera::ask(question, move |answer| {
+			if let Some(view) = weak.upgrade() {
+				view.borrow_mut().camera_answered(asked, answer);
+			}
+		});
+		self.drawn.update(|drawn| *drawn += 1);
+	}
+
+	fn camera_answered(&mut self, asked: u64, answer: Option<camera::Access>) {
+		if self.shared.done.get() || !self.camera.answer(asked, answer) {
+			return;
+		}
+		if self.camera.granted()
+			&& self.following
+			&& self.shared.active.get()
+			&& !self.shared.live.borrow().camera
+			&& !self.camera.without()
+		{
+			self.shared.reopen_camera.set(true);
+		}
+		if self.camera.is_open() {
+			self.open_ready();
+		}
+		self.drawn.update(|drawn| *drawn += 1);
+	}
+
+	fn poll_camera(&mut self, delta: f64) {
+		if self.autoplay {
+			return;
+		}
+		let live_without_picture = {
+			let live = self.shared.live.borrow();
+			self.following && self.shared.active.get() && !live.camera
+		};
+		if let Some(question) = self.camera.due(delta, self.seconds, live_without_picture) {
+			self.ask_camera(question);
+		}
+	}
+
+	fn without_camera(&mut self) {
+		self.camera.without_camera();
+		self.open_ready();
+		self.drawn.update(|drawn| *drawn += 1);
+	}
+
+	fn open_camera_settings(&mut self) {
+		let weak = self.me.clone();
+		platform::spawn(async move {
+			if !camera::open_settings().await {
+				return;
+			}
+			if let Some(view) = weak.upgrade() {
+				let mut view = view.borrow_mut();
+				let seconds = view.seconds;
+				view.camera.settings_opened(seconds);
+				view.drawn.update(|drawn| *drawn += 1);
+			}
+		});
 	}
 
 	/// Takes in the rift's latest frame.
@@ -282,6 +390,7 @@ impl RiftState {
 		self.arena.aspect = self.size.0 / self.size.1;
 		self.arena.height = self.size.1;
 		self.seconds += delta;
+		self.poll_camera(delta);
 		let live_pose = {
 			let mut live = self.shared.live.borrow_mut();
 			live.advance(delta);
@@ -396,6 +505,11 @@ impl RiftState {
 			}
 			(quantum(husk.x), quantum(husk.y), quantum(husk.z)).hash(&mut hasher);
 		}
+		// The camera's picture and its question change what is drawn while
+		// the phone stands still: the picture replaces the veil, and each
+		// step of the question is its own panel.
+		self.shared.live.borrow().camera.hash(&mut hasher);
+		std::mem::discriminant(&self.camera.stage()).hash(&mut hasher);
 		self.banner
 			.as_ref()
 			.map(|(banner, _)| banner.text.as_str())
@@ -482,6 +596,7 @@ fn rift_for(props: &RiftViewProps) -> Rc<RefCell<RiftState>> {
 		.and_then(|game| game.player())
 		.map_or(HuntLoadout::BORROWED, |player| player.loadout());
 	let rift = Rc::new(RefCell::new(RiftState::new(props, loadout)));
+	rift.borrow_mut().me = Rc::downgrade(&rift);
 	CURRENT.with_borrow_mut(|current| *current = Some(rift.clone()));
 	rift
 }
@@ -603,9 +718,45 @@ pub fn rift_view(props: &RiftViewProps) -> Element {
 					.child(controls),
 			);
 		}
-		_ => root = root.child(lobby(props, &state)),
+		_ => {
+			root = root.child(lobby(props, &state));
+			// Before the fight, the camera's question stands over the lobby:
+			// the seat is not ready until it is answered.
+			if state.camera.blocks() && state.arena.controller.is_none() {
+				let leave = props.on_leave.clone();
+				root = root.child(camera::panel(
+					&*words,
+					state.camera.stage(),
+					"rift",
+					&camera::Actions::new(
+						camera_allow,
+						camera_settings,
+						camera_check,
+						camera_without,
+						move || leave(),
+					),
+				));
+			}
+		}
 	}
 	root
+}
+
+/// The panel's buttons, each reaching the rift on screen.
+fn camera_allow() {
+	with_rift(|rift| rift.ask_camera(camera::Question::Request));
+}
+
+fn camera_check() {
+	with_rift(|rift| rift.ask_camera(camera::Question::Status));
+}
+
+fn camera_settings() {
+	with_rift(RiftState::open_camera_settings);
+}
+
+fn camera_without() {
+	with_rift(RiftState::without_camera);
 }
 
 /// The room's marks and the fight's over it, seen through `lens`, for the
@@ -758,16 +909,13 @@ fn lobby(props: &RiftViewProps, state: &RiftState) -> Element {
 				column = column.child(ledger_row(&member.name, seat_state, member.ready));
 			}
 			if frame.phase == RiftPhase::Gathering && !frame.you().is_some_and(|you| you.ready) {
-				let report = props.report.clone();
 				column = column.child(gap(18)).child(
 					LedgerButton::new(words.rift_stand_ready())
 						.test_id("rift-ready")
-						.on_press(move || {
-							// Standing ready is the press the browser needs to
-							// follow the phone's turning.
-							with_rift(RiftState::follow);
-							report(RiftReport::readiness(true));
-						}),
+						// Standing ready is the press the browser needs to
+						// follow the phone's turning; the camera is settled
+						// first, and readiness follows it.
+						.on_press(|| with_rift(RiftState::ready)),
 				);
 			}
 			if frame.phase.is_over() {
@@ -808,9 +956,42 @@ fn lobby(props: &RiftViewProps, state: &RiftState) -> Element {
 
 #[cfg(test)]
 mod tests {
+	use std::sync::atomic::AtomicUsize;
+	use std::sync::atomic::Ordering;
+
 	use reapers_rules::ReaperClass;
 
 	use super::*;
+
+	#[test]
+	fn a_ready_seat_waits_for_the_camera_before_it_follows() {
+		let reports = Arc::new(AtomicUsize::new(0));
+		let counted = Arc::clone(&reports);
+		let props = RiftViewProps {
+			site: RiftSite::ALL[0],
+			frame: None,
+			report: Arc::new(move |_| {
+				counted.fetch_add(1, Ordering::SeqCst);
+			}),
+			on_leave: Arc::new(|| {}),
+			autoplay: false,
+		};
+		let rift = Rc::new(RefCell::new(RiftState::new(&props, HuntLoadout::BORROWED)));
+		let mut state = rift.borrow_mut();
+		state.camera = Gate::new(true);
+		state.me = Rc::downgrade(&rift);
+		state.ready();
+
+		assert_eq!(state.camera.stage(), camera::Stage::Asking);
+		assert!(!state.following, "no session starts behind the panel");
+		assert_eq!(reports.load(Ordering::SeqCst), 0);
+
+		let asked = state.camera.asked();
+		state.camera_answered(asked, Some(camera::Access::Granted));
+
+		assert!(state.following);
+		assert_eq!(reports.load(Ordering::SeqCst), 1, "ready goes up once");
+	}
 
 	#[test]
 	fn a_rift_prints_in_its_reapers_spot() {

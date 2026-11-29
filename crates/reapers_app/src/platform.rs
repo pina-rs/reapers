@@ -65,6 +65,13 @@ pub async fn sleep(duration: Duration) -> bool {
 	host::sleep(duration).await
 }
 
+/// Whether [`sleep`] can actually wait on this host. A host without a timer
+/// answers at once, so a loop that races a wait against another future must
+/// not use one here.
+pub fn has_timer() -> bool {
+	host::has_timer()
+}
+
 /// `N` bytes from the platform's secure random source.
 pub async fn random_bytes<const N: usize>() -> Result<[u8; N], PlatformError> {
 	host::random_bytes::<N>().await
@@ -292,6 +299,10 @@ mod web {
 
 	pub fn spawn(task: impl Future<Output = ()> + 'static) {
 		wasm_bindgen_futures::spawn_local(task);
+	}
+
+	pub fn has_timer() -> bool {
+		true
 	}
 
 	pub async fn sleep(duration: Duration) -> bool {
@@ -526,6 +537,10 @@ mod guest {
 
 	pub fn spawn(task: impl Future<Output = ()> + 'static) {
 		leptoskit::guest::spawn(task);
+	}
+
+	pub fn has_timer() -> bool {
+		leptoskit::guest::timer_available()
 	}
 
 	pub async fn sleep(duration: Duration) -> bool {
@@ -763,6 +778,10 @@ mod local {
 	/// Runs every spawned task that can make progress.
 	pub fn run_until_stalled() {
 		POOL.with_borrow_mut(LocalPool::run_until_stalled);
+	}
+
+	pub fn has_timer() -> bool {
+		false
 	}
 
 	#[allow(clippy::unused_async, reason = "every host shares one signature")]
