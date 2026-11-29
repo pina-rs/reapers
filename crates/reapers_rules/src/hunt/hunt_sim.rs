@@ -26,6 +26,7 @@ use crate::hunt::hunt_input::Aim;
 use crate::hunt::hunt_input::Eye;
 use crate::hunt::hunt_input::HuntInput;
 use crate::hunt::hunt_input::HuntLog;
+use crate::hunt::hunt_input::HuntLogRules;
 use crate::hunt::hunt_plan::HuntPlan;
 use crate::hunt::hunt_stats::HuntRules;
 use crate::hunt::hunt_stats::HuntStats;
@@ -104,6 +105,11 @@ pub struct HuntSim {
 	/// wall plays exactly as it did before walls could be used, and drawn
 	/// only where a wall is there to kick.
 	walls: SeededRandom,
+
+	/// Whether a bolting husk may plant on a measured wall. A hunt played
+	/// now always may; a log from before wall escapes replays without, as
+	/// its husk moved then.
+	wall_escapes: bool,
 
 	/// The eye recorded on the latest tick.
 	eye: Eye,
@@ -484,6 +490,7 @@ impl HuntSim {
 			charges: SeededRandom::new(mix_seed(&[seed, 0xC4A6])),
 			cover: SeededRandom::new(mix_seed(&[seed, 0xC07E])),
 			walls: SeededRandom::new(mix_seed(&[seed, 0x3A11])),
+			wall_escapes: true,
 			bearing: 0.0,
 			range: 0.0,
 			height: 0.0,
@@ -635,6 +642,10 @@ impl HuntSim {
 	/// Replays `log` from the start and returns how the hunt ended, or
 	/// `None` when the log stops before the hunt does, or was played in a
 	/// plan no phone could have made.
+	///
+	/// The log's [`rules`](HuntLog::rules) decide the rules of the replay
+	/// too: a room log written before wall escapes walks its husk exactly as
+	/// it did then, and never plants on a wall.
 	pub fn replay(
 		seed: i64,
 		vessel: Vessel,
@@ -663,6 +674,7 @@ impl HuntSim {
 			false,
 			None,
 		);
+		sim.wall_escapes = log.rules == HuntLogRules::Current;
 
 		let mut events = Vec::new();
 		for input in &log.inputs {

@@ -541,6 +541,7 @@ pub fn play_in(state: &PlayerState, sighting: &Sighting, plan: HuntPlan) -> Hunt
 		inputs: bot.recorded,
 		plan,
 		difficulty: Difficulty::Normal,
+		rules: reapers_rules::HuntLogRules::Current,
 	}
 }
 
@@ -557,6 +558,25 @@ pub fn desk_room() -> RoomGrid {
 	}
 
 	RoomGrid::new(145, 0, 0, 80, 60, 40, 20, vec![0, 75], cells)
+}
+
+/// An empty floor 8 m square, walled on every side: the arena the wall
+/// escape tests play in, with the wall 4 m ahead of the player.
+pub fn arena_room() -> RoomGrid {
+	let (width, depth) = (80_usize, 80_usize);
+	let mut cells = vec![RoomCell::walkable(0).byte(); width * depth];
+
+	for x in 0..width {
+		cells[x] = RoomCell::WALL.byte();
+		cells[(depth - 1) * width + x] = RoomCell::WALL.byte();
+	}
+
+	for z in 0..depth {
+		cells[z * width] = RoomCell::WALL.byte();
+		cells[z * width + width - 1] = RoomCell::WALL.byte();
+	}
+
+	RoomGrid::new(145, 0, 0, 80, 80, 40, 20, vec![0], cells)
 }
 
 /// `log`, packed for the `settle_hunt` operation.

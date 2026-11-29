@@ -5,6 +5,14 @@
 
 mod support;
 
+use reapers_rules::EscapeCause;
+use reapers_rules::Eye;
+use reapers_rules::HuntDeeds;
+use reapers_rules::HuntEnd;
+use reapers_rules::HuntLog;
+use reapers_rules::HuntLogError;
+use reapers_rules::HuntLogRules;
+use reapers_rules::HuntOutcome;
 use reapers_rules::HuntRules;
 use reapers_rules::HuskMotion;
 use reapers_rules::HuskMotionState;
@@ -548,6 +556,31 @@ fn arena_sim(seed: i64, room: RoomGrid) -> reapers_rules::HuntSim {
 	.unwrap()
 }
 
+/// Replays a log for the arena's ape, as the server would.
+fn arena_replay(seed: i64, log: &reapers_rules::HuntLog) -> Option<reapers_rules::HuntOutcome> {
+	let options = SimFor {
+		seed,
+		vessel: Vessel::Ape,
+		..SimFor::default()
+	};
+
+	reapers_rules::HuntSim::replay(
+		seed,
+		Vessel::Ape,
+		reapers_rules::Rarity::Common,
+		reapers_rules::Rarity::Common.ward(),
+		&options.stats(),
+		log,
+	)
+}
+
+/// The same digest the log pins in `hunt_eye` use.
+fn digest(bytes: &[u8]) -> u64 {
+	bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+		(hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+	})
+}
+
 /// What one tick of an ordinary hunt looked like.
 #[derive(Clone, Debug)]
 struct Tick {
@@ -815,6 +848,7 @@ fn a_room_log_with_a_wall_escape_replays_to_the_same_outcome() {
 		inputs,
 		plan: arena_plan(room::arena_room()),
 		difficulty: reapers_rules::Difficulty::Normal,
+		rules: reapers_rules::HuntLogRules::Current,
 	};
 	let bytes = log.encode();
 	let decoded = reapers_rules::HuntLog::decode(&bytes).expect("a room log reads back");
@@ -838,18 +872,26 @@ fn a_room_log_with_a_wall_escape_replays_to_the_same_outcome() {
 		Some(outcome),
 	);
 
-	// A room log from before husks used the room's walls would move its
-	// husk differently now, so it is refused rather than reinterpreted.
-	for old in [11, 12, 13] {
-		let mut older = bytes.clone();
+	// A room log from before wall escapes keeps its version and replays
+	// under the rules it was recorded with: no plant, no wall draw.
+	let legacy = reapers_rules::HuntLog {
+		rules: reapers_rules::HuntLogRules::BeforeWallEscapes,
+		..log.clone()
+	};
+	let older = legacy.encode();
 
-		older[0] = old;
-		assert_eq!(
-			reapers_rules::HuntLog::decode(&older),
-			Err(reapers_rules::HuntLogError::UnsupportedVersion),
-			"version {old} carries a room"
-		);
-	}
+	assert_eq!(
+		older[0], 11,
+		"a room log from before walls keeps version 11"
+	);
+	assert_eq!(&older[1..], &bytes[1..], "only the version byte differs");
+	assert_eq!(reapers_rules::HuntLog::decode(&older), Ok(legacy.clone()));
+	assert_eq!(legacy.encode_compact()[0], 13);
+	assert_eq!(
+		reapers_rules::HuntLog::decode(&legacy.encode_compact()),
+		Ok(legacy.clone())
+	);
+	assert_eq!(arena_replay(seed, &legacy), Some(outcome));
 
 	// A log with no room in it is written as it always was, and reads.
 	let without = reapers_rules::HuntLog {
@@ -866,6 +908,188 @@ fn a_room_log_with_a_wall_escape_replays_to_the_same_outcome() {
 		reapers_rules::HuntLog::decode(&plain).expect("a plain log reads back"),
 		without
 	);
+	assert_eq!(without.encode_compact()[0], 16);
+	assert_eq!(
+		HuntLog::decode(&without.encode_compact()),
+		Ok(without.clone())
+	);
+
+	// A log with no room has no wall to plant on, so its generation is the
+	// current one whatever version it came from.
+	assert_eq!(without.rules, HuntLogRules::Current);
+}
+
+#[test]
+#[allow(
+	clippy::too_many_lines,
+	reason = "one legacy recording and every shape it can still be written in"
+)]
+fn a_legacy_room_log_replays_without_wall_escapes() {
+	// Seed 21's ape plants on the arena's wall at tick 2202 under the
+	// current rules, and the escape changes how the hunt ends. The same
+	// hunt recorded before walls could be used is the trace pinned below:
+	// the base commit (d3e6e87) wrote these bytes and played this out.
+	let seed = 21;
+	let mut sim = arena_sim(seed, room::arena_room());
+	let mut inputs = Vec::new();
+
+	while !sim.is_over() && inputs.len() < 9000 {
+		let input = idle();
+
+		sim.step(&input);
+		inputs.push(input);
+	}
+
+	let outcome = sim.outcome().expect("the hunt ends");
+	let base = HuntOutcome {
+		end: HuntEnd::Escaped(EscapeCause::Resolve),
+		ambushed: false,
+		ticks: 4017,
+		deeds: HuntDeeds {
+			holds: 4,
+			parries: 0,
+			max_cadence: 0,
+		},
+	};
+	let current = HuntLog {
+		inputs,
+		plan: arena_plan(room::arena_room()),
+		difficulty: reapers_rules::Difficulty::Normal,
+		rules: HuntLogRules::Current,
+	};
+	let bytes = current.encode();
+
+	assert_eq!(bytes[0], 14);
+	assert_eq!(arena_replay(seed, &current), Some(outcome));
+
+	// The current rules take the wall: the first plant, and the escape it
+	// makes, are on the tape.
+	let mut again = arena_sim(seed, room::arena_room());
+	let frames = play(&mut again, 9000);
+	let at = frames
+		.iter()
+		.position(|tick| tick.wall.is_some())
+		.expect("the current husk plants on the wall");
+
+	assert_eq!(at, 2202, "the first plant on this room and seed");
+	assert_ne!(outcome, base, "the wall escape changes the hunt");
+
+	// The same ticks under the rules they were recorded with: version 11,
+	// the base commit's bytes, and the base commit's verdict. The base
+	// hunt was 4017 ticks of the same idle input, so that is what it wrote.
+	let legacy = HuntLog {
+		inputs: vec![idle(); 4017],
+		rules: HuntLogRules::BeforeWallEscapes,
+		..current.clone()
+	};
+	let old_bytes = legacy.encode();
+
+	assert_eq!(old_bytes[0], 11);
+	assert_eq!(old_bytes.len(), 32_631);
+	assert_eq!(digest(&old_bytes), 0x87af_a449_df0b_3959);
+
+	let read = HuntLog::decode(&old_bytes).expect("a legacy room log reads back");
+
+	assert_eq!(read, legacy);
+	assert_eq!(read.rules, HuntLogRules::BeforeWallEscapes);
+	assert_eq!(
+		arena_replay(seed, &read),
+		Some(base),
+		"the legacy log lands where the base commit did"
+	);
+	assert_ne!(
+		arena_replay(seed, &read),
+		Some(outcome),
+		"and not where the current rules land"
+	);
+
+	// Writing the read log again never turns a wall escape on behind it.
+	assert_eq!(read.encode()[0], 11);
+	assert_eq!(read.encode_compact()[0], 13);
+	assert_eq!(HuntLog::decode(&read.encode_compact()), Ok(read.clone()));
+
+	// A legacy recording with a moving eye keeps version 12 and 13, and
+	// still reads under its own rules.
+	let mut with_eye = read.clone();
+	let first = with_eye.inputs[0].clone();
+
+	with_eye.inputs[0] = first.with_eye(Eye::new(400, -100, 200));
+
+	let eye_bytes = with_eye.encode();
+	let eye_compact = with_eye.encode_compact();
+
+	assert_eq!(eye_bytes[0], 12);
+	assert_eq!(eye_compact[0], 13);
+	assert_eq!(HuntLog::decode(&eye_bytes), Ok(with_eye.clone()));
+	assert_eq!(HuntLog::decode(&eye_compact), Ok(with_eye.clone()));
+	assert_eq!(
+		HuntLog::decode(&eye_compact)
+			.expect("the compact log")
+			.rules,
+		HuntLogRules::BeforeWallEscapes
+	);
+
+	// The current encoders still write the current versions, eye or not.
+	let mut current_eye = current.clone();
+	let first = current_eye.inputs[0].clone();
+
+	current_eye.inputs[0] = first.with_eye(Eye::new(400, -100, 200));
+
+	assert_eq!(current.encode_compact()[0], 16);
+	assert_eq!(current_eye.encode()[0], 15);
+	assert_eq!(current_eye.encode_compact()[0], 16);
+	assert_eq!(HuntLog::decode(&current_eye.encode()), Ok(current_eye));
+
+	// An old no-room eye log shared version 15's layout, and an old
+	// no-room compact log shared version 16's. Both still read, and have
+	// nothing for wall escapes to change, so they write as current.
+	let mut plain_eye = current.clone();
+
+	plain_eye.plan.room = None;
+
+	let first = plain_eye.inputs[0].clone();
+
+	plain_eye.inputs[0] = first.with_eye(Eye::new(400, -100, 200));
+
+	let mut old_plain_eye = plain_eye.encode();
+	let mut old_plain_compact = plain_eye.encode_compact();
+
+	assert_eq!(old_plain_eye[0], 15);
+	assert_eq!(old_plain_compact[0], 16);
+	old_plain_eye[0] = 12;
+	old_plain_compact[0] = 13;
+
+	let read = HuntLog::decode(&old_plain_eye).expect("a legacy no-room eye log reads");
+	let compact = HuntLog::decode(&old_plain_compact).expect("a legacy no-room compact log reads");
+
+	assert_eq!(read.inputs, plain_eye.inputs);
+	assert_eq!(compact.inputs, plain_eye.inputs);
+	assert_eq!(read.rules, HuntLogRules::Current);
+	assert_eq!(compact.rules, HuntLogRules::Current);
+	assert_eq!(read.encode()[0], 15);
+	assert_eq!(compact.encode_compact()[0], 16);
+
+	// The legacy format is held to the same checks as the current one.
+	let mut bad = old_bytes.clone();
+
+	bad[9..13].copy_from_slice(&u32::MAX.to_le_bytes());
+	assert_eq!(HuntLog::decode(&bad), Err(HuntLogError::EndsMidPlan));
+
+	let mut bad = old_bytes.clone();
+
+	bad[9..13].copy_from_slice(&0_u32.to_le_bytes());
+	assert_eq!(HuntLog::decode(&bad), Err(HuntLogError::BrokenRoom));
+
+	let mut bad = old_bytes.clone();
+	let end = bad.len();
+
+	bad.truncate(end - 3);
+	assert_eq!(HuntLog::decode(&bad), Err(HuntLogError::EndsMidTick));
+
+	let mut bad = old_bytes;
+
+	bad[0] = 17;
+	assert_eq!(HuntLog::decode(&bad), Err(HuntLogError::UnsupportedVersion));
 }
 
 #[test]

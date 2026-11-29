@@ -91,6 +91,7 @@ fn record_hunt(plan: HuntPlan, vessel: Vessel, rarity: Rarity, seed: i64) -> Hun
 		inputs: bot.recorded,
 		plan,
 		difficulty: Difficulty::Normal,
+		rules: reapers_rules::HuntLogRules::Current,
 	}
 }
 
@@ -315,6 +316,7 @@ fn main() {
 			..HuntPlan::new(0, 6000)
 		},
 		difficulty: Difficulty::Normal,
+		rules: reapers_rules::HuntLogRules::Current,
 	};
 	let long_raw = long_log.encode();
 	let long_b64_len = long_raw.len().div_ceil(3) * 4;

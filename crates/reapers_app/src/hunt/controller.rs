@@ -300,6 +300,7 @@ impl HuntController {
 			inputs: self.recorded.clone(),
 			plan: self.sim().plan().clone(),
 			difficulty: self.sim().difficulty(),
+			rules: reapers_rules::HuntLogRules::Current,
 		}
 	}
 

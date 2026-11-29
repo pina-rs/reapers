@@ -408,6 +408,7 @@ fn played(seed: i64, vessel: Vessel) -> (HuntLog, Vec<HuskPose>, Option<HuntOutc
 		inputs,
 		plan,
 		difficulty: Difficulty::Normal,
+		rules: reapers_rules::HuntLogRules::Current,
 	};
 
 	(log, poses, sim.outcome())

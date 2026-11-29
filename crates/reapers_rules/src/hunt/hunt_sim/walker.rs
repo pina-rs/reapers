@@ -725,8 +725,14 @@ impl HuntSim {
 	///
 	/// The wall's own chance is drawn only where a face is there to kick
 	/// off, so a room with no measured wall costs no draw and plays exactly
-	/// as it always did. Returns whether it set off at one.
+	/// as it always did. A log from before wall escapes draws no chance at
+	/// all and plays as its husk did then. Returns whether it set off at
+	/// one.
 	fn bolt_off_wall(&mut self) -> bool {
+		if !self.wall_escapes {
+			return false;
+		}
+
 		let kick = {
 			let Some(walker) = &self.walker else {
 				return false;
