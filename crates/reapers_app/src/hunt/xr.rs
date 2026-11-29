@@ -262,21 +262,22 @@ mod platform {
 		None
 	}
 
-	/// Waits for the session's next frame, but no longer than [`FRAME_WAIT`]:
-	/// a session whose platform stopped drawing frames must not keep the
-	/// next hunt waiting behind the camera lock.
-	async fn frame_or_wait(session: &mut leptoskit_xr::Session) -> Option<Frame> {
+	/// Keep one frame request pending while checking for retreat on a stalled host.
+	async fn frame_or_wait(session: &mut leptoskit_xr::Session, shared: &Shared) -> Option<Frame> {
 		use futures::future::Either;
 		use futures::future::select;
 
 		if !crate::platform::has_timer() {
 			return session.next_frame().await.ok();
 		}
-		let next = std::pin::pin!(session.next_frame());
-		let wait = std::pin::pin!(crate::platform::sleep(FRAME_WAIT));
-		match select(next, wait).await {
-			Either::Left((frame, _)) => frame.ok(),
-			Either::Right(_) => None,
+		let mut next = std::pin::pin!(session.next_frame());
+		loop {
+			let wait = std::pin::pin!(crate::platform::sleep(FRAME_WAIT));
+			match select(next.as_mut(), wait).await {
+				Either::Left((frame, _)) => return frame.ok(),
+				Either::Right((true, _)) if !shared.done.get() => {}
+				Either::Right(_) => return None,
+			}
 		}
 	}
 
@@ -331,11 +332,8 @@ mod platform {
 		while !shared.done.get() {
 			#[cfg(feature = "native")]
 			reopen(&mut session, config, &shared).await;
-			let Some(frame) = frame_or_wait(&mut session).await else {
-				// A frame that did not come is not a session that ended. The
-				// hunt may have let go, or the platform may be paused; either
-				// way the next pass looks again.
-				continue;
+			let Some(frame) = frame_or_wait(&mut session, &shared).await else {
+				break;
 			};
 			if shared.done.get() {
 				break;
