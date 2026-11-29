@@ -1345,8 +1345,12 @@ pub trait Messages: Send + Sync {
 	fn practice_find_aim(&self) -> &'static str;
 	/// `Lower the phone until the stray is in view.`
 	fn practice_find_down(&self) -> &'static str;
-	/// `Turn the phone until the stray is in view.`
-	fn practice_find_turn(&self) -> &'static str;
+	/// `Turn left until the stray is in view.`
+	fn practice_find_left(&self) -> &'static str;
+	/// `Hold the phone level and the stray will show.`
+	fn practice_find_level(&self) -> &'static str;
+	/// `Turn right until the stray is in view.`
+	fn practice_find_right(&self) -> &'static str;
 	/// `Raise the phone until the stray is in view.`
 	fn practice_find_up(&self) -> &'static str;
 	/// `Bring the ring onto the light.`
@@ -4631,8 +4635,16 @@ impl Messages for En {
 		"Lower the phone until the stray is in view."
 	}
 
-	fn practice_find_turn(&self) -> &'static str {
-		"Turn the phone until the stray is in view."
+	fn practice_find_left(&self) -> &'static str {
+		"Turn left until the stray is in view."
+	}
+
+	fn practice_find_level(&self) -> &'static str {
+		"Hold the phone level and the stray will show."
+	}
+
+	fn practice_find_right(&self) -> &'static str {
+		"Turn right until the stray is in view."
 	}
 
 	fn practice_find_up(&self) -> &'static str {
