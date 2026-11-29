@@ -35,6 +35,8 @@ A hunt opens with "Something is nearby". The husk has not shown itself yet: you 
 
 A sigil is a handful of lights hung in the air around you, in the husk's own colour. Turn until the ring in the middle of the screen rests on the first light and hold the phone still: the ring fills, the light catches with a knock, and a thread runs from it to the ring. Find the next, and the next. When the last light catches, the husk gathers itself into view, with "It is here".
 
+**Practice draws one light, not a sigil.** A practice is the first hunt, and its stray is already close: it hangs a single forgiving light on the stray's bearing, tipped towards the middle of the view, so a phone held level can rest on it without aiming at the floor. The plan's arc is turned by the stray's seeded offset so its first place is straight ahead of the phone. Holding the phone on the light brings the creature out in a few seconds, even if the hand sways or the ring is not perfectly centred. A phone held too high or too low is told to raise or lower until the stray's own place is in view.
+
 - The sigil hangs only once the phone has said where it is pointing, and its first light is put where you face: the whole shape is still around you, but finding the first one is not a turn to somewhere you were never looking. While the phone is finding its bearing the screen says so; if it has none, the hunt says to drag instead.
 - The lights catch only in order. The next one breathes and is bright against the room, and the ones to come are drawn faintly, so the whole shape is there to be seen.
 - When the next light is out of view, an arrow at the edge of the screen points to it, and a line under the count says which way to turn. The arrow is read through the camera's own right and up, so it stays right when the phone is rolled, and a light behind you names a side rather than flickering across the back.
@@ -42,7 +44,7 @@ A sigil is a handful of lights hung in the air around you, in the husk's own col
 - The ring at the middle is drawn on ink and edged in shadow, as is every light, so the next one can be found over a bright room as well as a dark one. The count above it says how many have caught, in words as well as in marks.
 - The music draws nearer with every light that catches.
 
-The sigil is drawn from the hunt's seed, so the same husk always has the same one. It hangs around wherever you face when you raise the blade, turned so its first light is where you are looking.
+The sigil is drawn from the hunt's seed, so the same husk always has the same one. It hangs around wherever you face when you raise the blade, turned so its first light is where you are looking. Its first light is the one nearest the height the phone is held at, among the starts that keep the shape and its crossings, so a phone held level is not asked to find its first light under its own picture.
 
 **A rarer husk has a harder sigil.** The lights stand in a row of evenly spaced columns, one to a column, each at one of three heights and never at the height of the one beside it. A common sigil runs straight along the row. Harder ones double back and cross themselves, but a trace never passes over a light it does not stop at, so the order can always be read from the shape.
 
@@ -57,7 +59,7 @@ A light that goes out takes the thread back one light, and the thread reddens an
 
 The testing difficulty widens or narrows how near the ring must come (×1.75 at easy, ×0.85 at hard) and lengthens how long a light waits at easy (×2). It never changes the sigil's shape.
 
-After 60 seconds there is a "Hunt anyway" button, for anyone who cannot turn far enough or whose room will not let them.
+After 10 seconds there is a "Hunt anyway" button, for anyone who cannot turn far enough or whose room will not let them. The offer appears on a phone that has not moved, too: the screen is drawn again when the wait is over.
 
 #### Reading the room
 
@@ -185,7 +187,7 @@ What the screen shows:
 
 A press a moment early is not lost: FIRE pressed while the weapon in hand is busy waits up to 8 ticks for it and is played when it is ready. A press that would have to wait longer is dropped, and one that has waited is never played into a shriek. A press during a reload or a dive is played at once, since there its timing is the player's.
 
-These are readings of the rules, not extra bonuses or penalties. Practice results show unbroken holds, parries and the longest run of hits. They offer the same stray again, with the same seed and room, so its rhythm can be learned without tracing the sigil again or returning to the sanctum. Practice earns nothing.
+These are readings of the rules, not extra bonuses or penalties. Practice results show unbroken holds, parries and the longest run of hits. They offer the same stray again, with the same seed and room, so its rhythm can be learned without drawing it out again or returning to the sanctum. Practice earns nothing.
 
 ### Shriek
 

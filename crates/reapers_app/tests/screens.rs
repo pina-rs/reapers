@@ -719,13 +719,13 @@ fn a_finger_on_a_hunt_turns_it_holds_orb_and_lets_go() {
 		Gesture::Down { x: 0.1, y: 0.9 },
 		Gesture::Up,
 	];
-	// While the sigil is traced, and again in the fight.
+	// The one-light practice draws its stray out on its own, and a finger
+	// on the hunt does not abort the screen.
 	for gesture in gestures {
 		reapers_app::hunt::view::feel(gesture);
 	}
-	reapers_app::hunt::view::play_on(61.0);
+	reapers_app::hunt::view::play_on(1.0);
 	harness.settle();
-	harness.tap("hunt-skip");
 	assert!(harness.has("hunt-fire"), "{}", harness.tester.tree());
 	for gesture in gestures {
 		reapers_app::hunt::view::feel(gesture);
