@@ -82,6 +82,12 @@ Its ways into the game go to `http://127.0.0.1:3010/`, the game's `leptoskit dev
 
 ### On iOS and Android
 
+A phone that measures no depth, like the Saga, estimates the floor and walls with the depth model: the camera feed works without it, but that phone needs the model to read a room at all. Fetch it once from the repository root before the build:
+
+```sh
+cargo xtask fetch-depth-model          # 27 MB, Apache-2.0, not committed
+```
+
 ```sh
 cd crates/reapers_app
 leptoskit dev --platform ios          # in every booted iOS Simulator, starting one if none is (needs Xcode)
@@ -89,6 +95,15 @@ leptoskit dev --platform android      # on every attached Android phone or emula
 leptoskit build --release --platform ios       # the iOS app, for a device
 leptoskit build --release --platform android   # the Android app
 ```
+
+The model is bundled into the native app, not swapped in with the guest, so fetch it before `leptoskit dev` starts or `leptoskit build` runs. A build without it still runs: phones that measure depth read the room, and those that do not read none. To check an Android build has it, from the repository root:
+
+```sh
+unzip -l crates/reapers_app/android/app/build/outputs/apk/debug/app-debug.apk \
+  | grep assets/assets/depth/depth_anything_v2_metric_indoor_small.onnx
+```
+
+A release build writes the same entry to `crates/reapers_app/android/app/build/outputs/apk/release/app-release.apk`.
 
 `leptoskit dev` with no `--platform` runs every platform this machine can, and swaps each rebuilt guest into the running apps without reinstalling them. The app is the same screens as the browser's, run as a Wasm guest inside a native host. The camera hunt targets the two phones; the browser plays everything else.
 
