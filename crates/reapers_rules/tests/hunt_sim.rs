@@ -1061,6 +1061,117 @@ mod determinism_and_replay {
 	}
 
 	#[test]
+	fn every_combat_generation_keeps_the_rules_it_was_written_under() {
+		use reapers_rules::Eye;
+		use reapers_rules::HuntLogRules;
+		use reapers_rules::HuntPlan;
+
+		fn log_for(rules: HuntLogRules, plan: HuntPlan, inputs: Vec<HuntInput>) -> HuntLog {
+			HuntLog {
+				inputs,
+				plan,
+				difficulty: Difficulty::Normal,
+				rules,
+			}
+		}
+
+		let room = HuntPlan {
+			room: Some(support::room::empty_floor_room()),
+			..HuntPlan::OPEN
+		};
+		let input = idle();
+		let eye = input.clone().with_eye(Eye::new(1, 0, 0));
+
+		// The current generation writes 17..=19 raw and 20 compact.
+		for (plan, inputs, version) in [
+			(HuntPlan::OPEN, vec![input.clone()], 17),
+			(room.clone(), vec![input.clone()], 18),
+			(HuntPlan::OPEN, vec![eye.clone()], 19),
+		] {
+			let log = log_for(HuntLogRules::Current, plan, inputs);
+			let bytes = log.encode();
+
+			assert_eq!(bytes[0], version);
+			assert_eq!(HuntLog::decode(&bytes), Ok(log.clone()));
+			assert_eq!(log.encode_compact()[0], 20);
+		}
+
+		// Logs from before the soul and set fixes keep 10, 14, 15 and 16.
+		for (plan, inputs, version) in [
+			(HuntPlan::OPEN, vec![input.clone()], 10),
+			(room.clone(), vec![input.clone()], 14),
+			(HuntPlan::OPEN, vec![eye.clone()], 15),
+		] {
+			let log = log_for(HuntLogRules::BeforeSoulAndSetFixes, plan, inputs);
+			let bytes = log.encode();
+			let read = HuntLog::decode(&bytes).expect("a pre-fix log reads back");
+
+			assert_eq!(bytes[0], version);
+			assert_eq!(read, log);
+			assert_eq!(read.rules, HuntLogRules::BeforeSoulAndSetFixes);
+			assert_eq!(read.encode(), bytes);
+			assert_eq!(read.encode_compact()[0], 16);
+		}
+
+		// Room logs from before wall escapes keep 11, 12 and 13.
+		for (inputs, version, compact) in
+			[(vec![input.clone()], 11, 13), (vec![eye.clone()], 12, 13)]
+		{
+			let log = log_for(HuntLogRules::BeforeWallEscapes, room.clone(), inputs);
+			let bytes = log.encode();
+			let read = HuntLog::decode(&bytes).expect("a pre-wall log reads back");
+
+			assert_eq!(bytes[0], version);
+			assert_eq!(read, log);
+			assert_eq!(read.rules, HuntLogRules::BeforeWallEscapes);
+			assert_eq!(read.encode_compact()[0], compact);
+		}
+
+		let compact =
+			log_for(HuntLogRules::BeforeWallEscapes, room, vec![input.clone()]).encode_compact();
+
+		assert_eq!(compact[0], 13);
+		assert_eq!(
+			HuntLog::decode(&compact)
+				.expect("a pre-wall compact log reads back")
+				.rules,
+			HuntLogRules::BeforeWallEscapes
+		);
+
+		// A legacy log with no room has nothing for the wall rule to change,
+		// so it keeps the soul and set rules its generation had.
+		let plain = log_for(
+			HuntLogRules::BeforeWallEscapes,
+			HuntPlan::OPEN,
+			vec![input.clone()],
+		);
+
+		assert_eq!(plain.encode()[0], 10);
+		assert_eq!(plain.encode_compact()[0], 16);
+		assert_eq!(
+			HuntLog::decode(&plain.encode())
+				.expect("a legacy plain log reads")
+				.rules,
+			HuntLogRules::BeforeSoulAndSetFixes
+		);
+		assert_eq!(
+			HuntLog::decode(&plain.encode_compact())
+				.expect("a legacy plain compact log reads")
+				.rules,
+			HuntLogRules::BeforeSoulAndSetFixes
+		);
+
+		// The next version is not one these rules can read.
+		let mut future = HuntLog::new(vec![input]).encode();
+
+		future[0] = 21;
+		assert_eq!(
+			HuntLog::decode(&future),
+			Err(HuntLogError::UnsupportedVersion)
+		);
+	}
+
+	#[test]
 	fn a_whole_hunt_survives_the_trip_to_the_server() {
 		for reaper_class in ReaperClass::ALL {
 			let (sim, bot) = play_out(

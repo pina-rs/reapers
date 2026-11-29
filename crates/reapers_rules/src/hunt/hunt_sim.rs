@@ -26,7 +26,6 @@ use crate::hunt::hunt_input::Aim;
 use crate::hunt::hunt_input::Eye;
 use crate::hunt::hunt_input::HuntInput;
 use crate::hunt::hunt_input::HuntLog;
-use crate::hunt::hunt_input::HuntLogRules;
 use crate::hunt::hunt_plan::HuntPlan;
 use crate::hunt::hunt_stats::HuntRules;
 use crate::hunt::hunt_stats::HuntStats;
@@ -110,6 +109,11 @@ pub struct HuntSim {
 	/// now always may; a log from before wall escapes replays without, as
 	/// its husk moved then.
 	wall_escapes: bool,
+
+	/// Whether Safe Passage turns a charge aside without paying soul. A
+	/// hunt played now always does; a log from before the soul fix replays
+	/// the subtraction it recorded.
+	safe_passage_preserves_soul: bool,
 
 	/// The eye recorded on the latest tick.
 	eye: Eye,
@@ -491,6 +495,7 @@ impl HuntSim {
 			cover: SeededRandom::new(mix_seed(&[seed, 0xC07E])),
 			walls: SeededRandom::new(mix_seed(&[seed, 0x3A11])),
 			wall_escapes: true,
+			safe_passage_preserves_soul: true,
 			bearing: 0.0,
 			range: 0.0,
 			height: 0.0,
@@ -645,7 +650,9 @@ impl HuntSim {
 	///
 	/// The log's [`rules`](HuntLog::rules) decide the rules of the replay
 	/// too: a room log written before wall escapes walks its husk exactly as
-	/// it did then, and never plants on a wall.
+	/// it did then and never plants on a wall, and a log written before the
+	/// soul and set fixes pays their Safe Passage cost and counts their
+	/// completed sets.
 	pub fn replay(
 		seed: i64,
 		vessel: Vessel,
@@ -674,7 +681,8 @@ impl HuntSim {
 			false,
 			None,
 		);
-		sim.wall_escapes = log.rules == HuntLogRules::Current;
+		sim.wall_escapes = log.rules.wall_escapes();
+		sim.safe_passage_preserves_soul = log.rules.safe_passage_preserves_soul();
 
 		let mut events = Vec::new();
 		for input in &log.inputs {
@@ -1894,16 +1902,22 @@ impl HuntSim {
 		events.push(HuntEvent::ChargeBegan);
 	}
 
+	/// Knocks the husk out of its charge where it stands, stuns it for
+	/// `stun_ticks`, emits [`HuntEvent::Parried`], and exposes every seal.
+	fn turn_aside_charge(&mut self, stun_ticks: i64, events: &mut Vec<HuntEvent>) {
+		self.end_charge();
+		self.move_start = -1;
+		self.stun(stun_ticks);
+		events.push(HuntEvent::Parried);
+		self.expose_all_seals(events);
+	}
+
 	/// The reaper swung in time. The husk is knocked out of its run and
 	/// stands stunned where it got to, close, every seal in view open.
 	fn parry(&mut self, events: &mut Vec<HuntEvent>) {
-		self.end_charge();
-		self.move_start = -1;
-		self.stun(HuntRules::STAGGER_TICKS);
-		events.push(HuntEvent::Parried);
+		self.turn_aside_charge(HuntRules::STAGGER_TICKS, events);
 		self.parries += 1;
 		self.gain_soul(CaptureRules::PARRY_SOUL);
-		self.expose_all_seals(events);
 
 		if self.stats.gift == Some(ReaperGift::Reprisal) {
 			self.chosen_blow_ready = true;
@@ -1924,12 +1938,26 @@ impl HuntSim {
 	fn strike_reaper(&mut self, events: &mut Vec<HuntEvent>) {
 		if self.passage_ready {
 			self.passage_ready = false;
-			self.parry(events);
-			// This is the gift's protection, not an input the player
-			// performed, and it pays no soul.
-			self.parries -= 1;
-			self.soul = math::max(0.0, self.soul - CaptureRules::PARRY_SOUL);
-			self.stun(SoulRules::PASSAGE_STAGGER_TICKS_PER_STRENGTH * self.stats.gift_strength());
+			if self.safe_passage_preserves_soul {
+				// This is the gift's protection, not an input the player
+				// performed: it turns the charge aside and exposes every
+				// seal, but pays no soul and does not count as a player
+				// parry.
+				self.turn_aside_charge(
+					SoulRules::PASSAGE_STAGGER_TICKS_PER_STRENGTH * self.stats.gift_strength(),
+					events,
+				);
+			} else {
+				// A log from before the fix replayed through the old gift:
+				// the charge was parried, and the parry's soul was then
+				// subtracted even when it had just been clamped at 100.
+				self.parry(events);
+				self.parries -= 1;
+				self.soul = math::max(0.0, self.soul - CaptureRules::PARRY_SOUL);
+				self.stun(
+					SoulRules::PASSAGE_STAGGER_TICKS_PER_STRENGTH * self.stats.gift_strength(),
+				);
+			}
 			events.push(HuntEvent::GiftStirred(ReaperGift::Passage));
 			return;
 		}
@@ -2467,7 +2495,7 @@ impl HuntSim {
 						self.open_until[other] = self.open_until[other].max(
 							self.tick
 								+ HuntRules::EXPOSED_TICKS
-								+ SoulRules::GATHERING_TICKS_PER_STRENGTH
+								+ SoulRules::AFTERMATH_TICKS_PER_STRENGTH
 									* self.stats.gift_strength(),
 						);
 					} else {
@@ -3626,6 +3654,72 @@ impl HuntSim {
 				self.path
 					.next_range(self.vessel.low_metres(), self.vessel.high_metres())
 			}
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::armory::Temper;
+	use crate::armory::Weapon;
+	use crate::hunt::hunt_input::HuntLogRules;
+	use crate::hunt::hunt_stats::HuntLoadout;
+	use crate::reaper_class::ReaperClass;
+	use crate::reaper_soul::ReaperSoul;
+	use crate::reaper_soul::Temperament;
+
+	fn passage_stats() -> HuntStats {
+		HuntStats::derive(
+			&HuntLoadout {
+				soul: Some(ReaperSoul {
+					gift: ReaperGift::Passage,
+					temperament: Temperament::Stalwart,
+				}),
+				soul_rank: 0,
+				..HuntLoadout::new(
+					ReaperClass::Ferryman,
+					1,
+					Weapon::new(ReaperClass::Ferryman.weapon(), Temper::Shrouded),
+				)
+			},
+			1.0,
+		)
+		.unwrap()
+	}
+
+	#[test]
+	fn safe_passage_soul_follows_the_rules_the_log_was_written_under() {
+		for (rules, expected) in [
+			(HuntLogRules::Current, CaptureRules::SOUL_MAX),
+			(
+				HuntLogRules::BeforeSoulAndSetFixes,
+				CaptureRules::SOUL_MAX - CaptureRules::PARRY_SOUL,
+			),
+			(
+				HuntLogRules::BeforeWallEscapes,
+				CaptureRules::SOUL_MAX - CaptureRules::PARRY_SOUL,
+			),
+		] {
+			let stats = passage_stats();
+			let mut sim = HuntSim::open(
+				3,
+				Vessel::Penguin,
+				Rarity::Epic,
+				Rarity::Epic.ward(),
+				&stats,
+			);
+
+			sim.safe_passage_preserves_soul = rules.safe_passage_preserves_soul();
+			sim.passage_ready = true;
+			sim.soul = CaptureRules::SOUL_MAX;
+
+			let mut events = Vec::new();
+
+			sim.strike_reaper(&mut events);
+
+			assert_eq!(sim.soul(), expected, "{rules:?}");
+			assert!(events.contains(&HuntEvent::GiftStirred(ReaperGift::Passage)));
 		}
 	}
 }
