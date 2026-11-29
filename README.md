@@ -82,6 +82,8 @@ Its ways into the game go to `http://127.0.0.1:3010/`, the game's `leptoskit dev
 
 ### On iOS and Android
 
+The phone apps open in upright portrait and keep that orientation during play.
+
 The Saga uses its rear camera for the live view and a 27 MB depth model to estimate floors and walls. Fetch the model once from the repository root before building for a phone that needs it.
 
 ```sh

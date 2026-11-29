@@ -50,6 +50,7 @@ precompress = true
 # its guest must update together; an older host has only the boolean wire format.
 update_contract = "mobile-v2"
 package_id = "com.reapers.app"
+orientation = "portrait"
 viewport_width = 390.0
 viewport_height = 844.0
 # The save (store), the server session's refresh token (secure-store), the
