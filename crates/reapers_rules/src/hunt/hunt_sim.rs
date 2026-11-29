@@ -99,6 +99,12 @@ pub struct HuntSim {
 	/// one did before the room's furniture was known.
 	cover: SeededRandom,
 
+	/// Decides when a husk kicks off a measured wall, and nothing else.
+	/// Kept apart from `path` and `cover` so that a room with no measured
+	/// wall plays exactly as it did before walls could be used, and drawn
+	/// only where a wall is there to kick.
+	walls: SeededRandom,
+
 	/// The eye recorded on the latest tick.
 	eye: Eye,
 
@@ -477,6 +483,7 @@ impl HuntSim {
 			path: SeededRandom::new(mix_seed(&[seed, 0x9A7B])),
 			charges: SeededRandom::new(mix_seed(&[seed, 0xC4A6])),
 			cover: SeededRandom::new(mix_seed(&[seed, 0xC07E])),
+			walls: SeededRandom::new(mix_seed(&[seed, 0x3A11])),
 			bearing: 0.0,
 			range: 0.0,
 			height: 0.0,
@@ -928,6 +935,7 @@ impl HuntSim {
 			ground: self.ground(),
 			scale: 1.0,
 			locomotion: None,
+			wall: None,
 		}
 	}
 

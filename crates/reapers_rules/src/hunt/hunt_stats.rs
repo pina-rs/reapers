@@ -472,6 +472,15 @@ impl HuntRules {
 	pub const TOLL_TICKS: i64 = 80;
 	/// How fast a husk turns its body, in degrees a tick.
 	pub const TURN_DEGREES_PER_TICK: f64 = 5.0;
+	// Walls --------------------------------------------------------------
+
+	/// How much nearer the reaper a wall-assisted escape may come down
+	/// than it set off, in metres. A kick that would close in is not an
+	/// escape.
+	pub const WALL_CLOSER_METRES: f64 = 0.15;
+	/// The chance that a bolting husk with a measured wall at hand plants
+	/// on it and kicks off into the open instead of running along it.
+	pub const WALL_ESCAPE_CHANCE: f64 = 0.3;
 	// Shriek ------------------------------------------------------------
 
 	/// The warning before a shriek.

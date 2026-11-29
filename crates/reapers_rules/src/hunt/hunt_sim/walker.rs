@@ -26,6 +26,7 @@ use crate::room::RoomGrid;
 use crate::room::RoomNav;
 use crate::room::RoomSpot;
 use crate::room::RoomSpotKind;
+use crate::room::WallKick;
 use crate::seeded_random::SeededRandom;
 use crate::seeded_random::mix_seed;
 use crate::vec3::Vec3;
@@ -235,6 +236,11 @@ impl Walker {
 				support_height,
 				next_foothold,
 			}),
+			wall: if self.dash.is_some() {
+				None
+			} else {
+				self.motion.wall_contact()
+			},
 		}
 	}
 
@@ -376,6 +382,14 @@ impl Walker {
 		if let Some(dash) = self.dash.take() {
 			self.motion.set_down(dash.at, dash.heading);
 		}
+	}
+
+	/// Sets off at a wall the room measured, to plant on it and push off
+	/// into the open.
+	pub(super) fn begin_wall_kick(&mut self, kick: WallKick) {
+		self.motion.go_to_wall_kick(kick, MotionPace::Run);
+		self.walking = true;
+		self.descending = false;
 	}
 }
 
@@ -694,8 +708,63 @@ impl HuntSim {
 		// It runs for the far half of the floor it keeps to.
 		let outward = self.path.next_range(0.5, 1.0);
 
+		// A measured wall at hand is a way out of the corner: it runs at
+		// its face and kicks off into the open instead.
+		if self.bolt_off_wall() {
+			events.push(HuntEvent::Relocating);
+			return;
+		}
+
 		self.walk_out(to_bearing, outward, MotionPace::Run);
 		events.push(HuntEvent::Relocating);
+	}
+
+	/// Sets off at a measured wall at hand: the room lends the husk a
+	/// surface to plant on and a landing in the open, and it takes it
+	/// rather than running along the wall.
+	///
+	/// The wall's own chance is drawn only where a face is there to kick
+	/// off, so a room with no measured wall costs no draw and plays exactly
+	/// as it always did. Returns whether it set off at one.
+	fn bolt_off_wall(&mut self) -> bool {
+		let kick = {
+			let Some(walker) = &self.walker else {
+				return false;
+			};
+			let nav = &walker.motion.nav;
+			let at = walker.position();
+			let Some(kick) = nav.wall_kick(at) else {
+				return false;
+			};
+
+			// It keeps to its arc and to the room it keeps about the
+			// reaper, and it does not come away from the wall any nearer
+			// the reaper than it set off.
+			let landing = kick.landing();
+			let away = math::sqrt(landing.x * landing.x + landing.z * landing.z);
+			let here = math::sqrt(at.x * at.x + at.z * at.z);
+
+			if !self.plan.contains(math::atan2(landing.x, landing.z))
+				|| away > nav.range
+				|| away + HuntRules::WALL_CLOSER_METRES < here
+			{
+				return false;
+			}
+
+			kick
+		};
+
+		if !self.walls.next_chance(HuntRules::WALL_ESCAPE_CHANCE) {
+			return false;
+		}
+
+		if let Some(walker) = self.walker.as_mut() {
+			walker.begin_wall_kick(kick);
+		}
+
+		self.sync_walker();
+
+		true
 	}
 
 	/// Comes down off a ledge, or out from behind cover, onto open floor in

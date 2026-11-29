@@ -291,13 +291,18 @@ pub struct HuntLog {
 
 impl HuntLog {
 	/// Compact delta + run-length encoding of the same combat inputs as
-	/// versions 10..=12.
-	const COMPACT_VERSION: u8 = 13;
+	/// the current versions.
+	const COMPACT_VERSION: u8 = 16;
 	const EYE_TICK_BYTES: usize = 14;
-	const EYE_VERSION: u8 = 12;
+	const EYE_VERSION: u8 = 15;
 	const FIRE_FLAG: u8 = 1;
 	const HEADER_BYTES: usize = 9;
 	const LEDGE_BYTES: usize = HuntPlan::SLICES.div_ceil(8);
+	// A room log from before the wall escape: the same bytes, and a husk
+	// that never plants on a wall. Refused when it carries a room.
+	const LEGACY_COMPACT_VERSION: u8 = 13;
+	const LEGACY_EYE_VERSION: u8 = 12;
+	const LEGACY_ROOM_VERSION: u8 = 11;
 	/// The longest log the server accepts: the longest possible hunt, with
 	/// room for the stalk, the fight, every broken window and every orb.
 	pub const MAX_TICKS: usize = 360 * 60;
@@ -307,8 +312,9 @@ impl HuntLog {
 	const REPEAT_TAG: u8 = 0xFF;
 	/// The bytes that say how long the room's grid is.
 	const ROOM_LENGTH_BYTES: usize = 4;
-	/// The same combat as version 10, with the room's grid after the plan.
-	const ROOM_VERSION: u8 = 11;
+	/// The same combat as version 10, with the room's grid after the plan
+	/// and a husk that may kick off the room's measured walls.
+	const ROOM_VERSION: u8 = 14;
 	const TICK_BYTES: usize = 8;
 	// Version 10 lets melee weapons swing at empty space. A missed swing
 	// now spends its cooldown and breaks cadence, so versions 7, 8 and 9
@@ -339,13 +345,15 @@ impl HuntLog {
 		}
 
 		let version = bytes[0];
-		if version != Self::VERSION
-			&& version != Self::ROOM_VERSION
-			&& version != Self::EYE_VERSION
-			&& version != Self::COMPACT_VERSION
-		{
-			return Err(HuntLogError::UnsupportedVersion);
-		}
+		let (has_eye, compact, current_room) = match version {
+			Self::VERSION | Self::ROOM_VERSION => (false, false, true),
+			Self::EYE_VERSION => (true, false, true),
+			Self::COMPACT_VERSION => (true, true, true),
+			Self::LEGACY_ROOM_VERSION => (false, false, false),
+			Self::LEGACY_EYE_VERSION => (true, false, false),
+			Self::LEGACY_COMPACT_VERSION => (true, true, false),
+			_ => return Err(HuntLogError::UnsupportedVersion),
+		};
 
 		let reach_count = usize::from(bytes[6]);
 		let difficulty = usize::from(bytes[7]);
@@ -393,17 +401,10 @@ impl HuntLog {
 				.collect()
 		};
 
-		let (room, room_end) = if version == Self::ROOM_VERSION
-			|| version == Self::EYE_VERSION
-			|| version == Self::COMPACT_VERSION
-		{
-			Self::decode_room(
-				bytes,
-				plan_end,
-				version == Self::EYE_VERSION || version == Self::COMPACT_VERSION,
-			)?
-		} else {
+		let (room, room_end) = if version == Self::VERSION {
 			(None, plan_end)
+		} else {
+			Self::decode_room(bytes, plan_end, has_eye || compact)?
 		};
 
 		offset = room_end;
@@ -423,10 +424,17 @@ impl HuntLog {
 			return Err(HuntLogError::BrokenPlan);
 		}
 
-		let inputs = if version == Self::COMPACT_VERSION {
+		// A room read before walls could be used would play differently
+		// now, so it is refused rather than reinterpreted. A log with no
+		// room in it never moved by a wall, and replays as it always has.
+		if plan.room.is_some() && !current_room {
+			return Err(HuntLogError::UnsupportedVersion);
+		}
+
+		let inputs = if compact {
 			Self::decode_compact_inputs(bytes, offset, &plan)?
 		} else {
-			Self::decode_inputs(bytes, offset, &plan)?
+			Self::decode_inputs(bytes, offset, &plan, has_eye)?
 		};
 
 		Ok(Self {
@@ -440,8 +448,8 @@ impl HuntLog {
 		bytes: &[u8],
 		mut offset: usize,
 		plan: &HuntPlan,
+		has_eye: bool,
 	) -> Result<Vec<HuntInput>, HuntLogError> {
-		let has_eye = bytes[0] == Self::EYE_VERSION;
 		let tick_bytes = if has_eye {
 			Self::EYE_TICK_BYTES
 		} else {
@@ -829,11 +837,14 @@ impl HuntLog {
 	/// and one bit for whether its top is a ledge. Numbers too big for their
 	/// field keep their low bits, as they always have.
 	///
-	/// A plan with a room's grid is written as version 11, with the grid's
+	/// A plan with a room's grid is written as version 14, with the grid's
 	/// length and the grid itself after the rest of the plan. One without
-	/// is version 10. A non-origin eye selects version 12, which adds a
+	/// is version 10. A non-origin eye selects version 15, which adds a
 	/// room length (zero without a grid) and three i16 millimetre offsets
-	/// per tick. Earlier combat versions are refused.
+	/// per tick; the run-length encoding is version 16. A room log written
+	/// before version 14 is refused, since its husk would move
+	/// differently now; a log with no room replays as it always has.
+	/// Earlier combat versions are refused.
 	pub fn encode(&self) -> Vec<u8> {
 		let room = self.plan.room.as_ref().map(RoomGrid::encode);
 		let has_eye = self.inputs.iter().any(|input| !input.eye.is_origin());
@@ -888,7 +899,7 @@ impl HuntLog {
 		bytes
 	}
 
-	/// Packs the log into version 13 compact bytes using second-order aim/turn
+	/// Packs the log into version 16 compact bytes using second-order aim/turn
 	/// deltas, first-order eye deltas, single-byte smooth-motion packing, and
 	/// run-length encoding for repeated ticks. Decoded transparently by
 	/// [`decode`](Self::decode).

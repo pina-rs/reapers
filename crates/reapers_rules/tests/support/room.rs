@@ -246,6 +246,19 @@ pub fn walled_room() -> RoomGrid {
 	room.build()
 }
 
+/// An empty floor 8 m square, walled on every side: the wall ahead 4 m
+/// out, so a husk that keeps 2.5 to 3.5 m from the player has room to run
+/// at it. The player stands 2 m in from the near wall.
+pub fn arena_room() -> RoomGrid {
+	let mut room = DrawnRoom::sized(80, 80, &[heights::FLOOR]).with_player(40, 20);
+
+	room.wall(0, 0, 80, 1);
+	room.wall(0, 60, 80, 1);
+	room.wall(0, 0, 1, 80);
+	room.wall(79, 0, 1, 80);
+	room.build()
+}
+
 /// A room navigation for `vessel` in `grid`, at a typical 3 m, never
 /// nearer the player than the v2 staging's 1.5 m.
 pub fn nav_for(grid: RoomGrid, vessel: Vessel) -> RoomNav {
