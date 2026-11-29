@@ -14,6 +14,15 @@
 //! OS's state first and puts its prompt only when the grant is not already
 //! there; a recheck never prompts, and only the player's own press asks
 //! again.
+//!
+//! A look at the OS's state is not the OS's prompt, and the panel says so.
+//! Neither a look nor a prompt that the platform never answers is left
+//! standing: the gate gives each its own patience, then abandons the
+//! question for the panel that offers the ways on. An answer that arrives
+//! after that is stale and starts nothing.
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use leptoskit::native::Live;
 use leptoskit::native::Role;
@@ -41,6 +50,18 @@ const WATCH_SECONDS: f64 = 60.0;
 /// How far apart those looks are, in seconds.
 const WATCH_EVERY: f64 = 4.0;
 
+/// How long the gate waits for the OS to answer a look at its own state, in
+/// seconds. A status read comes from the phone's permission table, so it is
+/// quick even on a busy host; a look that outlives this is a platform that
+/// stopped answering, not a player deciding.
+const LOOK_SECONDS: f64 = 5.0;
+
+/// How long the OS's own prompt may stand before the gate offers another
+/// way on, in seconds. The player is answering the phone's dialog, so this
+/// is long enough to read it and decide, and short enough that a prompt
+/// which never appeared is not an endless wall.
+const PROMPT_SECONDS: f64 = 40.0;
+
 /// What the platform says about the camera.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
@@ -66,8 +87,13 @@ pub enum Stage {
 	Closed,
 	/// Nothing stands between the player and the hunt.
 	Open,
-	/// The OS is being asked.
+	/// The OS's state is being read. No prompt is up: only a look at what
+	/// the phone already decided.
+	Checking,
+	/// The OS's own prompt is up.
 	Asking,
+	/// The platform did not confirm the camera's permission.
+	Unavailable,
 	/// The camera is off, and it may be asked again.
 	Denied,
 	/// The camera is off for good: only the phone's settings can lift it.
@@ -87,9 +113,27 @@ pub enum Question {
 	/// Look at the OS's state without a prompt.
 	Status,
 	/// The blade's own press: look at the OS first, and ask only when the
-	/// grant is not already there. The screen says the camera is being
-	/// settled while it looks.
+	/// grant is not already there. The screen says it is checking the
+	/// camera while it looks.
 	Check,
+}
+
+impl Question {
+	/// How long the gate waits for this question to be answered before it
+	/// stops treating it as still in flight.
+	const fn patience(self) -> f64 {
+		match self {
+			Self::Request => PROMPT_SECONDS,
+			Self::Status | Self::Check => LOOK_SECONDS,
+		}
+	}
+}
+
+/// A question accepted by the gate and ready to send to the platform.
+#[derive(Clone, Copy)]
+pub struct Query {
+	pub generation: u64,
+	pub question: Question,
 }
 
 /// What a hunt or a rift knows about the camera's permission, and what it has
@@ -101,7 +145,8 @@ pub struct Gate {
 	/// Bumped for every question, so an answer to an abandoned one is
 	/// dropped rather than moving the gate.
 	asked: u64,
-	pending: bool,
+	/// The question in flight, if any.
+	pending: Option<Question>,
 	without: bool,
 	/// Seconds on the view's clock when the gate last looked.
 	checked: f64,
@@ -122,7 +167,7 @@ impl Gate {
 			stage: if asks { Stage::Closed } else { Stage::Open },
 			access: None,
 			asked: 0,
-			pending: false,
+			pending: None,
 			without: false,
 			checked: 0.0,
 			watching: 0.0,
@@ -164,34 +209,43 @@ impl Gate {
 
 	/// Asks `question`, answering whether a question was sent and its
 	/// generation. A prompt is never asked for while a session is already
-	/// open, and nothing is asked twice at once.
+	/// open, and never two at once. A look at the OS may replace another
+	/// look, or follow a press while one is still in flight: the newest
+	/// answer is the one that counts, and the older question's answer is
+	/// dropped as stale when it comes.
 	pub fn ask(&mut self, question: Question, seconds: f64) -> Option<u64> {
-		if self.pending || (self.stage == Stage::Open && question != Question::Status) {
+		if self.pending == Some(Question::Request) {
 			return None;
 		}
-		self.pending = true;
+		if self.stage == Stage::Open && question != Question::Status {
+			return None;
+		}
+		self.pending = Some(question);
 		self.checked = seconds;
-		if question != Question::Status {
-			self.stage = Stage::Asking;
+		match question {
+			Question::Request => self.stage = Stage::Asking,
+			// A look at the OS is not its prompt. Say it is being checked
+			// rather than telling the player to allow a prompt that is not
+			// on screen.
+			Question::Check => self.stage = Stage::Checking,
+			Question::Status if matches!(self.stage, Stage::Unavailable | Stage::Blocked) => {
+				self.stage = Stage::Checking;
+			}
+			Question::Status => {}
 		}
 		self.asked += 1;
 		Some(self.asked)
 	}
 
 	/// Takes the platform's answer to `asked`, answering whether it was the
-	/// newest question. `None` is the platform failing to answer at all:
-	/// the gate keeps its place and looks again.
+	/// newest question. `None` means a bridge failure.
 	pub fn answer(&mut self, asked: u64, access: Option<Access>) -> bool {
-		if asked != self.asked {
+		if asked != self.asked || self.pending.is_none() {
 			return false;
 		}
-		self.pending = false;
+		self.pending = None;
 		let Some(access) = access else {
-			if self.stage == Stage::Asking {
-				// A prompt that could not be put up is not a refusal: the
-				// panel offers the question again.
-				self.stage = Stage::Denied;
-			}
+			self.question_failed();
 			return true;
 		};
 		self.access = Some(access);
@@ -210,13 +264,49 @@ impl Gate {
 		true
 	}
 
+	/// Abandons a question the platform has not answered within its
+	/// patience, so a stalled platform never holds the screen in a question
+	/// of its own. Answers whether one was abandoned: its answer, if it ever
+	/// comes, is stale. A prompt or a look that was still standing falls back
+	/// to the panel that offers the ways on; a background look just lets the
+	/// gate hear questions again.
+	pub fn expire(&mut self, seconds: f64) -> bool {
+		let Some(question) = self.pending else {
+			return false;
+		};
+		if seconds - self.checked < question.patience() {
+			return false;
+		}
+		self.unask();
+		self.question_failed();
+		true
+	}
+
+	/// Offers a fresh status check when a foreground question fails.
+	fn question_failed(&mut self) {
+		if matches!(self.stage, Stage::Asking | Stage::Checking) {
+			self.stage = Stage::Unavailable;
+		}
+	}
+
+	/// Drops the question in flight for good: the hunt or rift is being left,
+	/// and no answer to it may start anything.
+	pub fn abandon(&mut self) {
+		self.unask();
+	}
+
+	/// Forgets the question in flight and makes its generation stale.
+	fn unask(&mut self) {
+		self.pending = None;
+		self.asked += 1;
+	}
+
 	/// The player chose to hunt without the camera's picture. Any question
 	/// still in flight is abandoned.
 	pub fn without_camera(&mut self) {
 		self.without = true;
 		self.stage = Stage::Open;
-		self.pending = false;
-		self.asked += 1;
+		self.unask();
 	}
 
 	/// The player went to the phone's settings: watch for the grant.
@@ -233,7 +323,7 @@ impl Gate {
 		seconds: f64,
 		live_without_picture: bool,
 	) -> Option<Question> {
-		if self.pending {
+		if self.pending.is_some() {
 			return None;
 		}
 		if self.stage == Stage::Waiting {
@@ -265,15 +355,13 @@ impl Gate {
 
 /// Whether the first look at the OS leaves the question to be asked: a grant
 /// needs no prompt, an unsupported host has none to put up, and a restriction
-/// cannot be lifted by one. Everything else — including Android's `Unknown`,
+/// cannot be lifted by one. A failed check leaves permission unconfirmed.
+/// A reply without a grant — including Android's `Unknown`,
 /// which its status APIs answer for a permission that was never requested as
 /// well as for one refused for good — must be put to the OS, because only its
 /// answer says which it is.
 pub const fn must_ask(access: Option<Access>) -> bool {
-	!matches!(
-		access,
-		Some(Access::Granted | Access::Unsupported | Access::Restricted)
-	)
+	matches!(access, Some(Access::CanAsk | Access::CannotAsk))
 }
 
 /// Whether this host has a camera permission to ask about. A browser's `WebXR`
@@ -282,10 +370,35 @@ pub const fn asks() -> bool {
 	cfg!(all(target_arch = "wasm32", feature = "native"))
 }
 
+/// Sends a gate's question once the screen has released its state borrow.
+/// The native guest polls on spawn and can complete a failed call inline.
+pub fn dispatch<S: 'static>(
+	view: &Rc<RefCell<S>>,
+	query: Option<Query>,
+	answered: fn(&mut S, u64, Option<Access>) -> Option<Query>,
+) {
+	let Some(query) = query else {
+		return;
+	};
+	let view = Rc::downgrade(view);
+	ask(query.question, move |answer| {
+		if let Some(view) = view.upgrade() {
+			let next = answered(&mut view.borrow_mut(), query.generation, answer);
+			dispatch(&view, next, answered);
+		}
+	});
+}
+
 /// Asks the platform `question` and hands its answer to `answered`, on the
 /// view's own task. The answer is `None` when the platform could not be
 /// asked at all.
-pub fn ask(question: Question, answered: impl FnOnce(Option<Access>) + 'static) {
+fn ask(question: Question, answered: impl FnOnce(Option<Access>) + 'static) {
+	#[cfg(test)]
+	if let Some((expected, access)) = INLINE_ANSWER.take() {
+		assert_eq!(question, expected);
+		answered(access);
+		return;
+	}
 	platform::spawn(async move {
 		let access = match question {
 			Question::Request => request().await,
@@ -293,6 +406,17 @@ pub fn ask(question: Question, answered: impl FnOnce(Option<Access>) + 'static) 
 		};
 		answered(access);
 	});
+}
+
+#[cfg(test)]
+thread_local! {
+	static INLINE_ANSWER: std::cell::Cell<Option<(Question, Option<Access>)>> =
+		const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub fn answer_next_inline(question: Question, access: Option<Access>) {
+	INLINE_ANSWER.set(Some((question, access)));
 }
 
 /// What the app asks of the device, as one seam: the plugins in a native
@@ -363,9 +487,7 @@ mod device {
 		if !phone().await {
 			return Some(Access::Unsupported);
 		}
-		let Ok(permissions) = Permissions::new() else {
-			return Some(Access::Unsupported);
-		};
+		let permissions = Permissions::new().ok()?;
 		match permissions.request(Permission::Camera).await {
 			Ok(authorization) => Some(access(authorization)),
 			// The host has no camera to ask about, or the question could not
@@ -376,9 +498,7 @@ mod device {
 	}
 
 	pub async fn status() -> Option<Access> {
-		let Ok(permissions) = Permissions::new() else {
-			return Some(Access::Unsupported);
-		};
+		let permissions = Permissions::new().ok()?;
 		match permissions.status(Permission::Camera).await {
 			Ok(authorization) => Some(access(authorization)),
 			Err(_) => None,
@@ -470,7 +590,14 @@ fn press(action: Action) -> impl Fn() + Send + Sync + 'static {
 /// sorted out. `prefix` names its test ids: `hunt` or `rift`.
 pub fn panel(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions) -> Element {
 	let (title, text) = match stage {
+		Stage::Checking => (words.camera_checking_title(), words.camera_checking_body()),
 		Stage::Asking => (words.camera_asking_title(), words.camera_asking_body()),
+		Stage::Unavailable => {
+			(
+				words.camera_unavailable_title(),
+				words.camera_unavailable_body(),
+			)
+		}
 		Stage::Denied => (words.camera_denied_title(), words.camera_denied_body()),
 		Stage::Blocked => (words.camera_blocked_title(), words.camera_blocked_body()),
 		Stage::Restricted => {
@@ -513,11 +640,23 @@ pub fn panel(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions
 /// The panel's buttons, one set for each answer the screen can be showing.
 fn buttons(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions) -> Element {
 	match stage {
-		Stage::Asking => {
-			LedgerButton::new(words.common_back())
-				.quiet()
-				.test_id(format!("{prefix}-camera-back"))
-				.on_press(press(actions.back.clone()))
+		// No prompt is up: a look at the OS's state either answers or the
+		// gate offers the ways on, and a device that forbids the camera
+		// cannot be asked. Both leave going on without the picture.
+		Stage::Checking | Stage::Restricted => without_and_back(words, prefix, actions, false),
+		// The OS's dialog is up, or was meant to be. A phone that never puts
+		// it up must not leave the player with nothing but leaving: the hunt
+		// without the picture is always theirs to choose.
+		Stage::Asking => without_and_back(words, prefix, actions, true),
+		Stage::Unavailable => {
+			View()
+				.child(
+					LedgerButton::new(words.camera_check())
+						.test_id(format!("{prefix}-camera-check"))
+						.on_press(press(actions.check.clone())),
+				)
+				.child(gap(10))
+				.child(without_and_back(words, prefix, actions, true))
 		}
 		Stage::Denied => {
 			View()
@@ -527,20 +666,7 @@ fn buttons(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions) 
 						.on_press(press(actions.allow.clone())),
 				)
 				.child(gap(10))
-				.child(
-					LedgerButton::new(words.camera_without())
-						.detail(words.camera_without_detail())
-						.quiet()
-						.test_id(format!("{prefix}-camera-without"))
-						.on_press(press(actions.without.clone())),
-				)
-				.child(gap(10))
-				.child(
-					LedgerButton::new(words.common_back())
-						.quiet()
-						.test_id(format!("{prefix}-camera-back"))
-						.on_press(press(actions.back.clone())),
-				)
+				.child(without_and_back(words, prefix, actions, true))
 		}
 		Stage::Blocked | Stage::Waiting => {
 			let (primary, secondary, primary_id, secondary_id) = if stage == Stage::Waiting {
@@ -572,40 +698,32 @@ fn buttons(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions) 
 						.on_press(press(press_secondary)),
 				)
 				.child(gap(10))
-				.child(
-					LedgerButton::new(words.camera_without())
-						.detail(words.camera_without_detail())
-						.quiet()
-						.test_id(format!("{prefix}-camera-without"))
-						.on_press(press(actions.without.clone())),
-				)
-				.child(gap(10))
-				.child(
-					LedgerButton::new(words.common_back())
-						.quiet()
-						.test_id(format!("{prefix}-camera-back"))
-						.on_press(press(actions.back.clone())),
-				)
-		}
-		Stage::Restricted => {
-			View()
-				.child(
-					LedgerButton::new(words.camera_without())
-						.detail(words.camera_without_detail())
-						.test_id(format!("{prefix}-camera-without"))
-						.on_press(press(actions.without.clone())),
-				)
-				.child(gap(10))
-				.child(
-					LedgerButton::new(words.common_back())
-						.quiet()
-						.test_id(format!("{prefix}-camera-back"))
-						.on_press(press(actions.back.clone())),
-				)
+				.child(without_and_back(words, prefix, actions, true))
 		}
 		// Neither is ever drawn: the panel only stands where a question does.
 		Stage::Closed | Stage::Open => View(),
 	}
+}
+
+/// Going on without the picture, and the way back: the pair every panel that
+/// is not the OS's own prompt offers. `quiet` keeps them out of the primary
+/// button's way.
+fn without_and_back(words: &dyn Messages, prefix: &str, actions: &Actions, quiet: bool) -> Element {
+	let without = LedgerButton::new(words.camera_without()).detail(words.camera_without_detail());
+	let without = if quiet { without.quiet() } else { without };
+	View()
+		.child(
+			without
+				.test_id(format!("{prefix}-camera-without"))
+				.on_press(press(actions.without.clone())),
+		)
+		.child(gap(10))
+		.child(
+			LedgerButton::new(words.common_back())
+				.quiet()
+				.test_id(format!("{prefix}-camera-back"))
+				.on_press(press(actions.back.clone())),
+		)
 }
 
 #[cfg(test)]
@@ -623,7 +741,11 @@ mod tests {
 		// question again.
 		let mut gate = asking();
 		let checked = gate.ask(Question::Check, 0.0).expect("checked");
-		assert_eq!(gate.stage(), Stage::Asking, "the screen waits on the look");
+		assert_eq!(
+			gate.stage(),
+			Stage::Checking,
+			"a look at the OS is not its prompt"
+		);
 		assert!(gate.answer(checked, Some(Access::Granted)));
 		assert_eq!(gate.stage(), Stage::Open);
 		assert!(gate.granted());
@@ -635,7 +757,7 @@ mod tests {
 
 	#[test]
 	fn a_check_that_cannot_tell_a_grant_from_a_refusal_leaves_the_question_to_the_os() {
-		for access in [Some(Access::CanAsk), Some(Access::CannotAsk), None] {
+		for access in [Some(Access::CanAsk), Some(Access::CannotAsk)] {
 			let mut gate = asking();
 			let checked = gate.ask(Question::Check, 0.0).expect("checked");
 			assert!(gate.answer(checked, access));
@@ -644,10 +766,97 @@ mod tests {
 				"{access:?} must go on to the OS's own question"
 			);
 			assert!(!gate.is_open());
+			assert_ne!(
+				gate.stage(),
+				Stage::Checking,
+				"the look has been answered, so nothing is still checked"
+			);
 		}
 		assert!(!must_ask(Some(Access::Granted)));
 		assert!(!must_ask(Some(Access::Unsupported)));
 		assert!(!must_ask(Some(Access::Restricted)));
+	}
+
+	#[test]
+	fn a_look_the_platform_never_answers_is_given_up_on_and_the_panel_offers_a_way_on() {
+		// The second hunt with a granted camera, on a platform whose status
+		// read never comes back: the screen must not sit in the look for
+		// ever. After the look's patience the gate offers the ways on, and
+		// the answer that never came is stale if it arrives later.
+		let mut gate = asking();
+		let checked = gate.ask(Question::Check, 0.0).expect("checked");
+		assert_eq!(gate.stage(), Stage::Checking);
+
+		assert!(!gate.expire(LOOK_SECONDS - 0.1), "the look is still young");
+		assert!(gate.expire(LOOK_SECONDS), "the look is given up on");
+		assert_eq!(gate.stage(), Stage::Unavailable);
+		assert!(gate.pending.is_none(), "nothing is still in flight");
+		assert!(
+			!gate.answer(checked, Some(Access::Granted)),
+			"the answer to the abandoned look is stale"
+		);
+		assert_eq!(
+			gate.stage(),
+			Stage::Unavailable,
+			"a late grant starts nothing on its own"
+		);
+
+		// The player's own press checks again, and this time the OS answers.
+		let asked = gate
+			.ask(Question::Status, LOOK_SECONDS + 1.0)
+			.expect("checked again");
+		assert_eq!(gate.stage(), Stage::Checking);
+		assert!(gate.answer(asked, Some(Access::Granted)));
+		assert_eq!(gate.stage(), Stage::Open);
+	}
+
+	#[test]
+	fn a_press_replaces_a_look_still_in_flight_and_the_older_answer_is_stale() {
+		// A press must never be swallowed by a look the platform is slow to
+		// answer: the newest question is the one that counts.
+		let mut gate = asking();
+		let first = gate.ask(Question::Check, 0.0).expect("first check");
+		let second = gate.ask(Question::Check, 0.2).expect("second check");
+		assert!(second > first);
+		assert!(
+			!gate.answer(first, Some(Access::Granted)),
+			"the replaced look's answer is stale"
+		);
+		assert!(!gate.is_open());
+		assert!(gate.answer(second, Some(Access::Granted)));
+		assert_eq!(gate.stage(), Stage::Open);
+	}
+
+	#[test]
+	fn a_prompt_that_is_never_answered_offers_another_way_on() {
+		let mut gate = asking();
+		let asked = gate.ask(Question::Request, 0.0).expect("asked");
+		assert_eq!(gate.stage(), Stage::Asking);
+
+		assert!(
+			!gate.expire(PROMPT_SECONDS - 0.1),
+			"a player may take a while to read the OS's prompt"
+		);
+		assert!(gate.expire(PROMPT_SECONDS));
+		assert_eq!(gate.stage(), Stage::Unavailable);
+		assert!(!gate.is_open());
+		assert!(
+			!gate.answer(asked, Some(Access::Granted)),
+			"the prompt's answer arrives for an abandoned question"
+		);
+		assert_eq!(gate.stage(), Stage::Unavailable);
+	}
+
+	#[test]
+	fn a_second_prompt_is_not_asked_while_the_first_stands() {
+		let mut gate = asking();
+		gate.ask(Question::Request, 0.0).expect("asked");
+		assert!(gate.ask(Question::Request, 1.0).is_none());
+		assert!(
+			gate.ask(Question::Status, 1.0).is_none(),
+			"a background look does not run behind the OS's own prompt"
+		);
+		assert!(gate.due(5.0, 5.0, true).is_none());
 	}
 
 	#[test]
@@ -737,15 +946,25 @@ mod tests {
 	}
 
 	#[test]
-	fn a_prompt_that_could_not_be_put_up_is_offered_again() {
+	fn a_prompt_that_could_not_be_put_up_offers_a_status_check() {
 		let mut gate = asking();
 		let asked = gate.ask(Question::Request, 0.0).expect("asked");
 		assert!(gate.answer(asked, None));
 
-		assert_eq!(gate.stage(), Stage::Denied);
-		assert!(!gate.pending);
-		let again = gate.ask(Question::Request, 1.0).expect("asked again");
+		assert_eq!(gate.stage(), Stage::Unavailable);
+		assert!(gate.pending.is_none());
+		let again = gate.ask(Question::Status, 1.0).expect("checked again");
 		assert!(again > asked);
+	}
+
+	#[test]
+	fn a_bridge_failure_leaves_permission_unconfirmed() {
+		let mut gate = asking();
+		let checked = gate.ask(Question::Check, 0.0).expect("checked");
+		assert!(gate.answer(checked, None));
+		assert_eq!(gate.stage(), Stage::Unavailable);
+		assert!(gate.pending.is_none());
+		assert!(!must_ask(None), "a failed look does not trigger a prompt");
 	}
 
 	#[test]
@@ -875,5 +1094,124 @@ mod tests {
 			.tap(&Finder::test_id("rift-camera-check"))
 			.expect("the check button presses");
 		assert_eq!(*pressed.lock().unwrap(), "check");
+	}
+
+	#[test]
+	fn an_asking_panel_leaves_a_way_on_without_the_picture() {
+		// A prompt the phone never put up must not leave the player with
+		// nothing but leaving the hunt.
+		use std::sync::Arc;
+		use std::sync::Mutex;
+
+		use leptoskit_testing::Finder;
+		use leptoskit_testing::WidgetTester;
+
+		let pressed = Arc::new(Mutex::new(""));
+		let mark = |name: &'static str| {
+			let pressed = Arc::clone(&pressed);
+			move || *pressed.lock().expect("the pressed mark") = name
+		};
+		let actions = Actions::new(
+			mark("allow"),
+			mark("settings"),
+			mark("check"),
+			mark("without"),
+			mark("back"),
+		);
+		let owner = reactive_graph::owner::Owner::new();
+		let mut tester = WidgetTester::new(
+			move || {
+				owner.with(|| {
+					crate::l10n::L10n::new(&[]).provide();
+					View().class("relative w-full h-screen").child(super::panel(
+						&crate::l10n::En,
+						Stage::Asking,
+						"hunt",
+						&actions,
+					))
+				})
+			},
+			390.0,
+			844.0,
+		)
+		.expect("the asking panel mounts");
+
+		for id in ["hunt-camera-without", "hunt-camera-back"] {
+			assert!(tester.find(&Finder::test_id(id)).is_ok(), "{id}");
+		}
+		tester
+			.tap(&Finder::test_id("hunt-camera-without"))
+			.expect("going on without the picture presses");
+		assert_eq!(*pressed.lock().unwrap(), "without");
+	}
+
+	#[test]
+	fn a_panel_for_a_look_never_claims_a_prompt_is_up() {
+		// The second hunt: the phone is reading the grant it already gave.
+		// Nothing is on screen to allow, so the panel must not tell the
+		// player to allow a prompt, and must offer the way on without the
+		// picture instead.
+		use std::sync::Arc;
+		use std::sync::Mutex;
+
+		use leptoskit_testing::Finder;
+		use leptoskit_testing::WidgetTester;
+
+		let pressed = Arc::new(Mutex::new(""));
+		let mark = |name: &'static str| {
+			let pressed = Arc::clone(&pressed);
+			move || *pressed.lock().expect("the pressed mark") = name
+		};
+		let actions = Actions::new(
+			mark("allow"),
+			mark("settings"),
+			mark("check"),
+			mark("without"),
+			mark("back"),
+		);
+		let owner = reactive_graph::owner::Owner::new();
+		let mut tester = WidgetTester::new(
+			move || {
+				owner.with(|| {
+					crate::l10n::L10n::new(&[]).provide();
+					View().class("relative w-full h-screen").child(super::panel(
+						&crate::l10n::En,
+						Stage::Checking,
+						"hunt",
+						&actions,
+					))
+				})
+			},
+			390.0,
+			844.0,
+		)
+		.expect("the checking panel mounts");
+
+		assert!(tester.find(&Finder::text("Checking the camera")).is_ok());
+		assert!(
+			tester
+				.find(&Finder::text(
+					"Allow the camera in the prompt. Reapers reads your room through it, and the husk hides in what you see."
+				))
+				.is_err(),
+			"a look at the OS is not its prompt"
+		);
+		for id in ["hunt-camera-without", "hunt-camera-back"] {
+			assert!(tester.find(&Finder::test_id(id)).is_ok(), "{id}");
+		}
+		for id in [
+			"hunt-camera-allow",
+			"hunt-camera-settings",
+			"hunt-camera-check",
+		] {
+			assert!(
+				tester.find(&Finder::test_id(id)).is_err(),
+				"{id} has no meaning while the OS's state is being read"
+			);
+		}
+		tester
+			.tap(&Finder::test_id("hunt-camera-without"))
+			.expect("going on without the picture presses");
+		assert_eq!(*pressed.lock().unwrap(), "without");
 	}
 }

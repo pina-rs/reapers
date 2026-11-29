@@ -247,6 +247,10 @@ pub trait Messages: Send + Sync {
 	fn camera_blocked_title(&self) -> &'static str;
 	/// `Check again`
 	fn camera_check(&self) -> &'static str;
+	/// `Checking what the phone has already decided about the camera. If it does not answer, you can go on without the room's picture.`
+	fn camera_checking_body(&self) -> &'static str;
+	/// `Checking the camera`
+	fn camera_checking_title(&self) -> &'static str;
 	/// `The hunt reads your room through the camera. Allow it, or go on without the room's picture.`
 	fn camera_denied_body(&self) -> &'static str;
 	/// `The camera is off`
@@ -259,6 +263,10 @@ pub trait Messages: Send + Sync {
 	fn camera_restricted_title(&self) -> &'static str;
 	/// `Open Settings`
 	fn camera_settings(&self) -> &'static str;
+	/// `Reapers couldn't confirm camera permission. Check again or continue without the room's picture.`
+	fn camera_unavailable_body(&self) -> &'static str;
+	/// `Camera status unavailable`
+	fn camera_unavailable_title(&self) -> &'static str;
 	/// `Allow the camera in Settings, then come back. The hunt keeps looking for it.`
 	fn camera_waiting_body(&self) -> &'static str;
 	/// `Waiting for the camera`
@@ -2475,6 +2483,14 @@ impl Messages for En {
 		"Check again"
 	}
 
+	fn camera_checking_body(&self) -> &'static str {
+		"Checking what the phone has already decided about the camera. If it does not answer, you can go on without the room's picture."
+	}
+
+	fn camera_checking_title(&self) -> &'static str {
+		"Checking the camera"
+	}
+
 	fn camera_denied_body(&self) -> &'static str {
 		"The hunt reads your room through the camera. Allow it, or go on without the room's picture."
 	}
@@ -2497,6 +2513,14 @@ impl Messages for En {
 
 	fn camera_settings(&self) -> &'static str {
 		"Open Settings"
+	}
+
+	fn camera_unavailable_body(&self) -> &'static str {
+		"Reapers couldn't confirm camera permission. Check again or continue without the room's picture."
+	}
+
+	fn camera_unavailable_title(&self) -> &'static str {
+		"Camera status unavailable"
 	}
 
 	fn camera_waiting_body(&self) -> &'static str {

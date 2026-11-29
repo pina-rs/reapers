@@ -561,8 +561,12 @@
   "refusalNotAttuned": "This rift only answers a reaper who carries one of its dead. Absorb an NFT from its collection first.",
 
   "cameraLabel": "Camera",
+  "cameraCheckingTitle": "Checking the camera",
+  "cameraCheckingBody": "Checking what the phone has already decided about the camera. If it does not answer, you can go on without the room's picture.",
   "cameraAskingTitle": "The camera is being asked for",
   "cameraAskingBody": "Allow the camera in the prompt. Reapers reads your room through it, and the husk hides in what you see.",
+  "cameraUnavailableTitle": "Camera status unavailable",
+  "cameraUnavailableBody": "Reapers couldn't confirm camera permission. Check again or continue without the room's picture.",
   "cameraDeniedTitle": "The camera is off",
   "cameraDeniedBody": "The hunt reads your room through the camera. Allow it, or go on without the room's picture.",
   "cameraBlockedTitle": "The camera is blocked",
