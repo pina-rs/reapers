@@ -653,6 +653,65 @@ mod tests {
 	}
 
 	#[test]
+	fn print_never_merges_two_different_looks() {
+		use reapers_rules::NftLook;
+		use reapers_rules::market_listings;
+
+		// The dead print in the ghost of their own colours, and the wash
+		// keeps the hue. Print must not merge looks that the catalogue keeps
+		// apart: two editions with different body, trim or detail still print
+		// as different husks. A different thing worn tells them apart by its
+		// shape, not its ink. (Two catalogue looks can be the same by the
+		// draw itself; that is the look's identity, not print's doing.)
+		let player = ink::LANTERN;
+		let looks = market_listings()
+			.into_iter()
+			.map(|nft| {
+				let look = NftLook::of(&nft);
+				let husk = Inking::Husk(HuskInk {
+					body: Rgb::from_hex(look.body),
+					trim: Rgb::from_hex(look.trim),
+					detail: Rgb::from_hex(look.detail),
+					player: Some(player),
+					struck: None,
+				});
+				let of = |own| husk.printed(Surface::Own(own)).unwrap().lit;
+				(
+					nft,
+					(look.body, look.trim, look.detail, look.trait_index),
+					(of(Own::Body), of(Own::Trim), of(Own::Detail)),
+				)
+			})
+			.collect::<Vec<_>>();
+		for (index, (nft, look, printed)) in looks.iter().enumerate() {
+			for (other, other_look, other_printed) in looks.iter().skip(index + 1) {
+				if nft.collection != other.collection {
+					// The silhouette tells the collections apart; only two
+					// editions of one creature can merge.
+					continue;
+				}
+				let colours = (look.0, look.1, look.2);
+				let other_colours = (other_look.0, other_look.1, other_look.2);
+				if colours == other_colours {
+					assert_eq!(
+						printed,
+						other_printed,
+						"{} and {other} dress in the same colours and should print alike",
+						nft.id()
+					);
+				} else {
+					assert_ne!(
+						printed,
+						other_printed,
+						"{} and {other} dress in different colours but print alike",
+						nft.id()
+					);
+				}
+			}
+		}
+	}
+
+	#[test]
 	fn printing_a_model_sets_every_material_and_keeps_effects_out_of_the_knockout() {
 		let scene = Scene::new(leptoskit::scene3d::SceneId(90));
 		let node = scene.group();

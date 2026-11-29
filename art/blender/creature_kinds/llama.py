@@ -360,6 +360,8 @@ def _head(neck, neck_at, head_at, skull_at, body, detail, dark, accent):
             (1.0, 0.066, 0.060, 0.194, 0.006, 0.005),
         ]
         cy_w, sy_w = math.cos(yaw), math.sin(yaw)
+        base = Vector((side * ear_stops[0][1], y + ear_stops[0][2], z + ear_stops[0][3])) - head_at
+        joint = creature.pivot(f"ear_{creature.SIDES[side]}", head, base)
         for _, ex, ey, ez, rx, ry in ear_stops:
             ring = []
             for s in range(14):
@@ -369,14 +371,20 @@ def _head(neck, neck_at, head_at, skull_at, body, detail, dark, accent):
                 ly = math.sin(a) * ry + (0.007 * max(0.0, -math.sin(a)) if rx > 0.012 else 0.0)
                 rx_rot = lx * cy_w - ly * sy_w
                 ry_rot = lx * sy_w + ly * cy_w
-                pt = Vector((side * ex + rx_rot, y + ey + ry_rot, z + ez)) - head_at
+                pt = Vector((side * ex + rx_rot, y + ey + ry_rot, z + ez)) - head_at - base
                 ring.append(pt)
             ear_rings.append(ring)
-        ear = core.loft(f"ear_{side}", ear_rings, body, head, cap_start=True, cap_end=True)
+        ear = core.loft(f"ear_{side}", ear_rings, body, joint, cap_start=True, cap_end=True)
         creature.finish(core.shade_smooth(ear))
 
         lean = (0, math.radians(side * 4), yaw)
-        feature(f"ear_hollow_{side}", (side * 0.090, y + 0.058, z + 0.118), (0.019, 0.010, 0.046), dark, 60, lean)
+        creature.form(
+            f"ear_hollow_{side}",
+            [("sphere", Vector((side * 0.090, y + 0.058, z + 0.118)) - head_at - base, (0.019, 0.010, 0.046), lean)],
+            dark,
+            joint,
+            triangles=60,
+        )
 
         turn = (0, 0, math.radians(side * 41))
         feature(f"socket_{side}", (side * 0.072, y - 0.078, z + 0.012), (0.030, 0.016, 0.035), dark, 120, turn)

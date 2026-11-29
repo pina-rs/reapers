@@ -118,7 +118,7 @@ What `leptoskit_3d` cannot do, and what the port does instead:
 
 - **No custom shaders.** The Flutter game drew every reaper surface with `reaper.fmat`. A look here is a material override per part (tint, a light of its own, a rim); `render/parts.rs` lists each model's parts by material, kept whole by a test that reads the models. The burn front, the hollowing and the sketched outline are gone; the hollowed outfit still loses its void parts.
 - **No seeking a clip.** The host plays clips on its own clock, with crossfades. The studio plays, replays and changes speed, and holds a reaction's face with morph weights; it cannot hold an exact frame.
-- **No clips on the husks.** The husks are rigid parts on pivots. The rig moves the creature whole (a step's rise and fall, the lean and twist of a blow, the reap dragging it up, a crouch's squash and a leap's stretch) and swings each leg and turns the head by part offsets on those pivots, worked out from the rules' pose alone (`render/gait.rs`): the legs stride as far as the body went, so a planted foot does not skate.
+- **No clips on the husks.** The husks are rigid parts on pivots. The rig moves the creature whole (a step's rise and fall, the lean and twist of a blow, the reap dragging it up, a crouch's squash and a leap's stretch) and swings each leg and turns the head by part offsets on those pivots, worked out from the rules' pose alone (`render/gait.rs`): the legs stride as far as the body went, so a planted foot does not skate. Each species carries its weight in its own way: the ape puts its knuckles down and its head follows late, the penguin rolls onto the planted foot and answers with a flipper, the llama's neck and ears trail it, the robot braces joint by joint, and the bird is carried by its wing stroke. A leap gathers, holds a tuck, reaches and recovers in readable stages without moving the root off the rules' arc.
 - **No per-material textures.** A rift's reliquary stack shows its frames, not the collection's portraits.
 
 ### The room
@@ -142,6 +142,7 @@ The web game is served from its own origin and signs in as a native app does, wi
 cargo test -p reapers_app                                           # the screens, keepers and clients
 cargo test -p reapers_app --test devnet -- --ignored --nocapture    # the cluster flow, end to end
 cargo test -p reapers_app --test render -- --nocapture              # reapers and a husk drawn headless (skips without a GPU)
+REAPERS_MOTION_PROOF=/tmp/motion cargo test -p reapers_app --test creature_motion_proof -- --ignored --nocapture  # every husk's motion sheet
 cargo test -p reapers_world                                         # the pose, the room and a rift's place
 ```
 
