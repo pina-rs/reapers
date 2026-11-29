@@ -271,6 +271,27 @@ pub enum HuntLogError {
 	ImpossibleEye,
 }
 
+/// The rules a log was recorded under, as far as its replay is concerned.
+///
+/// A log's first byte is the version of the rules that wrote it, and that
+/// decides how its room replays. Versions 14 and later let a husk plant on a
+/// measured wall; versions 11 to 13 first carried a room, and their husks
+/// walked and leapt it but never used its walls. A room log re-encoded keeps
+/// the rules it was read with, so writing one again never turns a wall escape
+/// on behind it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum HuntLogRules {
+	/// Version 14 and later: a husk may plant on a measured wall and kick
+	/// off it.
+	#[default]
+	Current,
+
+	/// Versions 11 to 13: a room, and a husk that never planted on its
+	/// walls. A log with no room has nothing to plant on, and is always
+	/// [`Current`](Self::Current).
+	BeforeWallEscapes,
+}
+
 /// The complete input of one hunt, tick by tick.
 ///
 /// A phone records the log as it plays and sends it with the hunt's result.
@@ -287,6 +308,11 @@ pub struct HuntLog {
 
 	/// How forgiving the hunt was. Part of the record for the same reason.
 	pub difficulty: Difficulty,
+
+	/// The rules this log's version was recorded under, set by
+	/// [`decode`](Self::decode) from its first byte. A hunt recorded now is
+	/// [`HuntLogRules::Current`].
+	pub rules: HuntLogRules,
 }
 
 impl HuntLog {
@@ -299,7 +325,7 @@ impl HuntLog {
 	const HEADER_BYTES: usize = 9;
 	const LEDGE_BYTES: usize = HuntPlan::SLICES.div_ceil(8);
 	// A room log from before the wall escape: the same bytes, and a husk
-	// that never plants on a wall. Refused when it carries a room.
+	// that walks the room but never plants on a wall.
 	const LEGACY_COMPACT_VERSION: u8 = 13;
 	const LEGACY_EYE_VERSION: u8 = 12;
 	const LEGACY_ROOM_VERSION: u8 = 11;
@@ -328,13 +354,16 @@ impl HuntLog {
 			inputs,
 			plan: HuntPlan::OPEN,
 			difficulty: Difficulty::Normal,
+			rules: HuntLogRules::Current,
 		}
 	}
 
 	/// Reads a log from the bytes written by [`encode`](Self::encode) or
 	/// [`encode_compact`](Self::encode_compact).
 	///
-	/// Fails when the bytes are not a whole log.
+	/// The first byte names the rules the log was recorded under, which are
+	/// kept on the log so its room replays as it did then. Fails when the
+	/// bytes are not a whole log.
 	pub fn decode(bytes: &[u8]) -> Result<Self, HuntLogError> {
 		if bytes.is_empty() {
 			return Err(HuntLogError::Empty);
@@ -345,13 +374,13 @@ impl HuntLog {
 		}
 
 		let version = bytes[0];
-		let (has_eye, compact, current_room) = match version {
-			Self::VERSION | Self::ROOM_VERSION => (false, false, true),
-			Self::EYE_VERSION => (true, false, true),
-			Self::COMPACT_VERSION => (true, true, true),
-			Self::LEGACY_ROOM_VERSION => (false, false, false),
-			Self::LEGACY_EYE_VERSION => (true, false, false),
-			Self::LEGACY_COMPACT_VERSION => (true, true, false),
+		let (has_eye, compact, rules) = match version {
+			Self::VERSION | Self::ROOM_VERSION => (false, false, HuntLogRules::Current),
+			Self::EYE_VERSION => (true, false, HuntLogRules::Current),
+			Self::COMPACT_VERSION => (true, true, HuntLogRules::Current),
+			Self::LEGACY_ROOM_VERSION => (false, false, HuntLogRules::BeforeWallEscapes),
+			Self::LEGACY_EYE_VERSION => (true, false, HuntLogRules::BeforeWallEscapes),
+			Self::LEGACY_COMPACT_VERSION => (true, true, HuntLogRules::BeforeWallEscapes),
 			_ => return Err(HuntLogError::UnsupportedVersion),
 		};
 
@@ -424,12 +453,13 @@ impl HuntLog {
 			return Err(HuntLogError::BrokenPlan);
 		}
 
-		// A room read before walls could be used would play differently
-		// now, so it is refused rather than reinterpreted. A log with no
-		// room in it never moved by a wall, and replays as it always has.
-		if plan.room.is_some() && !current_room {
-			return Err(HuntLogError::UnsupportedVersion);
-		}
+		// Only a room gives wall escapes something to do, so only a room
+		// log keeps the generation that had none.
+		let rules = if plan.room.is_some() {
+			rules
+		} else {
+			HuntLogRules::Current
+		};
 
 		let inputs = if compact {
 			Self::decode_compact_inputs(bytes, offset, &plan)?
@@ -441,6 +471,7 @@ impl HuntLog {
 			inputs,
 			plan,
 			difficulty,
+			rules,
 		})
 	}
 
@@ -841,10 +872,12 @@ impl HuntLog {
 	/// length and the grid itself after the rest of the plan. One without
 	/// is version 10. A non-origin eye selects version 15, which adds a
 	/// room length (zero without a grid) and three i16 millimetre offsets
-	/// per tick; the run-length encoding is version 16. A room log written
-	/// before version 14 is refused, since its husk would move
-	/// differently now; a log with no room replays as it always has.
-	/// Earlier combat versions are refused.
+	/// per tick; the run-length encoding is version 16. A room log read
+	/// from before version 14 keeps the version it was recorded under: 11
+	/// with a room, 12 with a moving eye, so it replays the rules it
+	/// always did. A log with no room has nothing to plant on, and is
+	/// written as the current version. Earlier combat versions are
+	/// refused.
 	pub fn encode(&self) -> Vec<u8> {
 		let room = self.plan.room.as_ref().map(RoomGrid::encode);
 		let has_eye = self.inputs.iter().any(|input| !input.eye.is_origin());
@@ -860,10 +893,19 @@ impl HuntLog {
 					},
 		);
 
+		let legacy = room.is_some() && self.rules == HuntLogRules::BeforeWallEscapes;
 		let version = if has_eye {
-			Self::EYE_VERSION
+			if legacy {
+				Self::LEGACY_EYE_VERSION
+			} else {
+				Self::EYE_VERSION
+			}
 		} else if room.is_some() {
-			Self::ROOM_VERSION
+			if legacy {
+				Self::LEGACY_ROOM_VERSION
+			} else {
+				Self::ROOM_VERSION
+			}
 		} else {
 			Self::VERSION
 		};
@@ -901,7 +943,8 @@ impl HuntLog {
 
 	/// Packs the log into version 16 compact bytes using second-order aim/turn
 	/// deltas, first-order eye deltas, single-byte smooth-motion packing, and
-	/// run-length encoding for repeated ticks. Decoded transparently by
+	/// run-length encoding for repeated ticks. A room log read from before
+	/// version 14 keeps version 13. Decoded transparently by
 	/// [`decode`](Self::decode).
 	#[allow(clippy::too_many_lines)]
 	pub fn encode_compact(&self) -> Vec<u8> {
@@ -910,7 +953,13 @@ impl HuntLog {
 		let mut bytes = Vec::with_capacity(
 			Self::HEADER_BYTES + 400 + room.as_ref().map_or(0, Vec::len) + self.inputs.len() * 2,
 		);
-		self.write_header(Self::COMPACT_VERSION, true, room.as_deref(), &mut bytes);
+		let legacy = room.is_some() && self.rules == HuntLogRules::BeforeWallEscapes;
+		let version = if legacy {
+			Self::LEGACY_COMPACT_VERSION
+		} else {
+			Self::COMPACT_VERSION
+		};
+		self.write_header(version, true, room.as_deref(), &mut bytes);
 		bytes.push(u8::from(has_eye));
 
 		let mut prev_yaw = 0_i32;

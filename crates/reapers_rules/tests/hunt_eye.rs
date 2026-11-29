@@ -47,6 +47,7 @@ fn played(roomed: bool) -> HuntLog {
 		inputs,
 		plan,
 		difficulty: Difficulty::Normal,
+		rules: reapers_rules::HuntLogRules::Current,
 	}
 }
 
@@ -249,6 +250,7 @@ fn longest_encoded_log_fits_the_rpc_request_limit() {
 		plan,
 		inputs: vec![HuntInput::new(Aim::AHEAD, 0).with_eye(Eye::new(1, 0, 0)); HuntLog::MAX_TICKS],
 		difficulty: Difficulty::Normal,
+		rules: reapers_rules::HuntLogRules::Current,
 	};
 	let bytes = log.encode();
 	assert_eq!(HuntLog::decode(&bytes), Ok(log));
@@ -580,6 +582,7 @@ fn a_moving_eye_hunt_lands_on_the_same_bits_everywhere() {
 		inputs,
 		plan: sim.plan().clone(),
 		difficulty: Difficulty::Normal,
+		rules: reapers_rules::HuntLogRules::Current,
 	};
 	let bytes = log.encode();
 	assert_eq!(bytes[0], 15);

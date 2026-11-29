@@ -9,13 +9,18 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use reapers_api::player::*;
 use reapers_rules::Absorption;
+use reapers_rules::Aim;
 use reapers_rules::Art;
 use reapers_rules::ArtSkill;
 use reapers_rules::CaptureGrade;
+use reapers_rules::Difficulty;
+use reapers_rules::EscapeCause;
 use reapers_rules::Feeding;
 use reapers_rules::GeoFix;
 use reapers_rules::GeoPoint;
+use reapers_rules::HuntInput;
 use reapers_rules::HuntLog;
+use reapers_rules::HuntLogRules;
 use reapers_rules::HuntPlan;
 use reapers_rules::HuntSim;
 use reapers_rules::HuntStats;
@@ -546,6 +551,119 @@ async fn when_a_hunt_in_a_room_is_submitted_then_the_replay_walks_the_same_room(
 	assert_eq!(settled.settlement.outcome, walked);
 	assert_eq!(settled.settlement.state.codex()[0].nft.id(), SAINT);
 	assert_eq!(settled.settlement.state.sightings(), []);
+}
+
+#[tokio::test]
+async fn when_a_legacy_room_log_is_submitted_then_it_settles_by_its_own_rules() {
+	// The same oath and a husk seed whose ape plants on the arena's wall
+	// under the current rules. The legacy recording of the same idle hunt
+	// is 4017 ticks and an escape; the current rules run it to 4672 and
+	// five holds. The keeper must replay the bytes it was sent under the
+	// rules they name, and pay for that verdict.
+	let world = World::new().await;
+	let player = world.player().await;
+	let saint = Nft::new(NftCollection::DegenApes, 1);
+	let sworn = PlayerState::initial()
+		.take_oath(ROOM_REPLAY_OATH_SEED)
+		.expect("the oath")
+		.acquire(saint)
+		.expect("the saint")
+		.release(saint, 21, Timestamp::from_unix_seconds(0))
+		.expect("the release");
+
+	world.call(player, Load {}).await.expect("the books open");
+	world.store(player, sworn.clone()).await;
+
+	let before = world.call(player, Load {}).await.expect("the books");
+	let sighting = before.sightings()[0];
+
+	assert_eq!(sighting.seed, 21);
+	let plan = HuntPlan {
+		room: Some(arena_room()),
+		..HuntPlan::new(0, 6000)
+	};
+	let stats = HuntStats::derive(&before.loadout(), 1.0).unwrap();
+	let mut sim = HuntSim::new(
+		sighting.seed,
+		sighting.nft.collection.vessel(),
+		sighting.nft.rarity(),
+		sighting.nft.rarity().ward(),
+		&stats,
+		plan.clone(),
+		Difficulty::Normal,
+	)
+	.expect("a plan a phone could make");
+	let mut inputs = Vec::new();
+
+	while !sim.is_over() && inputs.len() < HuntLog::MAX_TICKS {
+		let input = HuntInput::new(Aim::AHEAD, 0);
+
+		sim.step(&input);
+		inputs.push(input);
+	}
+
+	let current = sim.outcome().expect("the hunt ends");
+	let log = HuntLog {
+		inputs,
+		plan,
+		difficulty: Difficulty::Normal,
+		rules: HuntLogRules::Current,
+	};
+	let mut legacy = HuntLog {
+		rules: HuntLogRules::BeforeWallEscapes,
+		..log.clone()
+	};
+	let replay = |log: &HuntLog| {
+		HuntSim::replay(
+			sighting.seed,
+			sighting.nft.collection.vessel(),
+			sighting.nft.rarity(),
+			sighting.nft.rarity().ward(),
+			&stats,
+			log,
+		)
+	};
+	let walked = replay(&legacy).expect("the legacy hunt finishes");
+
+	// A legacy recording stopped where its hunt did: the escape ends it
+	// before the current hunt's longer tape.
+	legacy
+		.inputs
+		.truncate(usize::try_from(walked.ticks).expect("a hunt's ticks"));
+
+	assert_eq!(legacy.encode()[0], 11);
+	assert_eq!(replay(&legacy), Some(walked));
+	assert_eq!(replay(&log), Some(current));
+	assert_eq!(walked.escape(), Some(EscapeCause::Resolve));
+	assert_ne!(
+		walked, current,
+		"the wall changes the hunt under the current rules"
+	);
+
+	let settled = world
+		.call(
+			player,
+			SettleHunt {
+				sighting: sighting.id,
+				log: packed(&legacy),
+			},
+		)
+		.await
+		.unwrap();
+
+	assert_eq!(settled.settlement.outcome, walked);
+	assert_eq!(settled.settlement.xp, 0);
+	assert_eq!(settled.settlement.anima, 0);
+	assert_eq!(settled.receipt, None);
+
+	let after = world.call(player, Load {}).await.unwrap();
+
+	assert_eq!(after.hunts_lost(), before.hunts_lost() + 1);
+	assert_eq!(
+		after.sightings(),
+		before.sightings(),
+		"the husk stays loose"
+	);
 }
 
 #[tokio::test]
