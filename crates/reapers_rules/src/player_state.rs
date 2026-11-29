@@ -769,25 +769,31 @@ impl PlayerState {
 
 	/// What the reaper takes into a hunt under `rules`.
 	///
-	/// A log written before completed sets were deduplicated is scored on
-	/// every codex entry, so its replay is judged as it was then.
+	/// A log written before the codex was deduplicated is scored on every
+	/// entry, both for completed sets and for an art's rank, so its replay
+	/// is judged as it was then.
 	pub fn loadout_for(&self, rules: HuntLogRules) -> HuntLoadout {
 		let Some(reaper) = self.active_reaper() else {
 			return HuntLoadout::BORROWED;
 		};
+		let deduplicates_codex = rules.deduplicates_codex();
 
 		HuntLoadout {
 			reaper_class: reaper.genome().reaper_class,
 			level: reaper.level(),
 			weapon: reaper.weapon(),
-			completed_sets: if rules.deduplicates_completed_sets() {
+			completed_sets: if deduplicates_codex {
 				self.completed_sets()
 			} else {
 				self.completed_sets_raw()
 			},
 			soul: Some(reaper.soul()),
 			soul_rank: reaper.soul_rank(),
-			art: reaper.art_skill(),
+			art: if deduplicates_codex {
+				reaper.art_skill()
+			} else {
+				reaper.art_skill_raw()
+			},
 		}
 	}
 

@@ -342,32 +342,30 @@ fn traded_reaper_cannot_double_count_same_husk_or_clobber_earlier_signature() {
 		.unwrap()
 		.select_reaper("verified-asset")
 		.unwrap();
-	let released = buyer.release(target, 2, now());
-	if let Ok(released) = released {
-		let settled = released
-			.settle_hunt(1, &CUT, now().plus_seconds(60), 6)
-			.unwrap()
-			.sign_absorption(target, "sig-second");
-		assert_eq!(
-			settled.absorbed_from(target.collection),
-			1,
-			"absorbing the same NFT twice must not double-count toward completed_sets"
-		);
-		assert_eq!(
-			settled.codex()[0].signature.as_deref(),
-			Some("sig-first"),
-			"signing the new absorption must not overwrite the previous entry's signature"
-		);
-		assert_eq!(
-			settled.codex()[1].signature.as_deref(),
-			Some("sig-second"),
-			"signing attaches the new signature to the newly settled absorption"
-		);
-		// Calling sign_absorption again once all entries are signed leaves them untouched.
-		let resigned = settled.sign_absorption(target, "sig-third");
-		assert_eq!(resigned.codex()[0].signature.as_deref(), Some("sig-first"));
-		assert_eq!(resigned.codex()[1].signature.as_deref(), Some("sig-second"));
-	}
+	let released = buyer.release(target, 2, now()).unwrap();
+	let settled = released
+		.settle_hunt(1, &CUT, now().plus_seconds(60), 6)
+		.unwrap()
+		.sign_absorption(target, "sig-second");
+	assert_eq!(
+		settled.absorbed_from(target.collection),
+		1,
+		"absorbing the same NFT twice must not double-count toward completed_sets"
+	);
+	assert_eq!(
+		settled.codex()[0].signature.as_deref(),
+		Some("sig-first"),
+		"signing the new absorption must not overwrite the previous entry's signature"
+	);
+	assert_eq!(
+		settled.codex()[1].signature.as_deref(),
+		Some("sig-second"),
+		"signing attaches the new signature to the newly settled absorption"
+	);
+	// Calling sign_absorption again once all entries are signed leaves them untouched.
+	let resigned = settled.sign_absorption(target, "sig-third");
+	assert_eq!(resigned.codex()[0].signature.as_deref(), Some("sig-first"));
+	assert_eq!(resigned.codex()[1].signature.as_deref(), Some("sig-second"));
 }
 
 #[test]
@@ -481,6 +479,71 @@ fn a_log_from_before_the_set_fix_is_scored_from_raw_codex_entries() {
 		legacy.hit > current.hit,
 		"a legacy set bonus lands harder than a deduplicated one"
 	);
+}
+
+#[test]
+fn a_log_from_before_the_codex_dedupe_replays_the_art_rank_it_recorded() {
+	let target = husk(); // DegenApes:1 (carries Art::Cinder)
+	let absorption = Absorption {
+		nft: target,
+		grade: CaptureGrade::Great,
+		feeding: Feeding::roll(1),
+		xp: 100,
+		anima: 10,
+		nonce: 1,
+		at: now(),
+		signature: None,
+	};
+	let player = pair();
+	let base = player
+		.reapers()
+		.iter()
+		.find(|reaper| reaper.id() == "verified-asset")
+		.unwrap();
+	// Four absorptions of one husk reach rank 2 by raw count and rank 1 by
+	// distinct husk, so the rules a log was written under decide its depth.
+	let raw = ReaperState::new(
+		base.id().to_owned(),
+		*base.genome(),
+		base.xp(),
+		base.weapons().to_vec(),
+		base.outfits().to_vec(),
+		base.weapon(),
+		base.outfit(),
+		vec![absorption; 4],
+		base.hunts_lost(),
+		base.rifts_sealed(),
+		*base.memory(),
+		Some(Art::Cinder),
+	)
+	.unwrap();
+	let player = PlayerState::initial()
+		.take_oath(11)
+		.unwrap()
+		.bind_reaper(raw)
+		.unwrap()
+		.select_reaper("verified-asset")
+		.unwrap();
+
+	assert_eq!(player.loadout().art, ArtSkill::new(Art::Cinder, 1));
+	assert_eq!(
+		player.loadout_for(HuntLogRules::BeforeSoulAndSetFixes).art,
+		ArtSkill::new(Art::Cinder, 2)
+	);
+	assert_eq!(
+		player.loadout_for(HuntLogRules::BeforeWallEscapes).art,
+		ArtSkill::new(Art::Cinder, 2)
+	);
+
+	let current = HuntStats::derive(&player.loadout(), 1.0).unwrap();
+	let legacy = HuntStats::derive(
+		&player.loadout_for(HuntLogRules::BeforeSoulAndSetFixes),
+		1.0,
+	)
+	.unwrap();
+
+	assert_eq!(current.art.expect("the current art").rank, 1);
+	assert_eq!(legacy.art.expect("the legacy art").rank, 2);
 }
 
 #[test]

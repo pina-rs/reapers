@@ -275,25 +275,25 @@ pub enum HuntLogError {
 ///
 /// A log's first byte is the version of the rules that wrote it, and that
 /// decides how its room replays, how Safe Passage treats soul, and whether a
-/// completed set counts distinct husks. Versions 17 and later use every
-/// current rule; 10 and 14 to 16 predate the soul and set fixes; 11 to 13
-/// predate wall escapes too. A log re-encoded keeps the rules it was read
-/// with, so writing one again never turns a fix on behind it.
+/// completed set or an art rank counts distinct husks. Versions 17 and later
+/// use every current rule; 10 and 14 to 16 predate the soul and codex fixes;
+/// 11 to 13 predate wall escapes too. A log re-encoded keeps the rules it was
+/// read with, so writing one again never turns a fix on behind it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum HuntLogRules {
 	/// Version 17 and later: wall escapes, Safe Passage preserves soul above
-	/// 90, and completed sets count distinct husks.
+	/// 90, and completed sets and art ranks count distinct husks.
 	#[default]
 	Current,
 
 	/// Versions 10 and 14..=16: wall escapes in room logs (none in open),
-	/// pre-fix Safe Passage soul subtraction above 90, and non-deduplicated
-	/// completed sets.
+	/// pre-fix Safe Passage soul subtraction above 90, and completed sets and
+	/// art ranks counted from raw codex entries.
 	BeforeSoulAndSetFixes,
 
 	/// Versions 11..=13: room logs without wall escapes, pre-fix Safe
-	/// Passage soul subtraction above 90, and non-deduplicated completed
-	/// sets.
+	/// Passage soul subtraction above 90, and completed sets and art ranks
+	/// counted from raw codex entries.
 	BeforeWallEscapes,
 }
 
@@ -308,8 +308,9 @@ impl HuntLogRules {
 		matches!(self, Self::Current)
 	}
 
-	/// Whether a completed set counts distinct husks in the codex.
-	pub(crate) const fn deduplicates_completed_sets(self) -> bool {
+	/// Whether a completed set and an art rank count distinct husks in the
+	/// codex. A log from before the dedupe fix counts every entry for both.
+	pub(crate) const fn deduplicates_codex(self) -> bool {
 		matches!(self, Self::Current)
 	}
 }
@@ -357,10 +358,10 @@ impl HuntLog {
 	const ORB_FLAG: u8 = 2;
 	const PACKED_AIM_BASE: u8 = 0x80;
 	const PACKED_AIM_EYE_BASE: u8 = 0x9B;
-	/// A log from before the soul and set fixes: version 10, or 14 with a
+	/// A log from before the soul and codex fixes: version 10, or 14 with a
 	/// room, 15 with a moving eye and 16 compact. It keeps wall escapes in
-	/// a room, but pays the old Safe Passage soul cost and counts a
-	/// completed set from raw codex entries.
+	/// a room, but pays the old Safe Passage soul cost and counts completed
+	/// sets and art ranks from raw codex entries.
 	const PRE_FIX_COMPACT_VERSION: u8 = 16;
 	const PRE_FIX_EYE_VERSION: u8 = 15;
 	const PRE_FIX_ROOM_VERSION: u8 = 14;

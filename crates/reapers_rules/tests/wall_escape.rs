@@ -914,8 +914,10 @@ fn a_room_log_with_a_wall_escape_replays_to_the_same_outcome() {
 		Ok(without.clone())
 	);
 
-	// A log with no room has no wall to plant on, so its generation is the
-	// current one whatever version it came from.
+	// `without` was built with the current rules, and a log with no room
+	// still writes version 17. A legacy no-room log has nothing for the wall
+	// rule to change, but keeps the pre-fix soul and codex rules its version
+	// named; the legacy no-room case below checks that.
 	assert_eq!(without.rules, HuntLogRules::Current);
 }
 
