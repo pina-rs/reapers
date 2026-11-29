@@ -1119,15 +1119,11 @@ impl HuntState {
 		// A practice's place follows the phone until it is hung, and the
 		// panel's line follows the place. A still phone whose first frame
 		// was corrected must be drawn again with the new line.
-		self.practice.is_some().hash(&mut hasher);
-		if let Some(cue) = &self.practice {
-			(
-				quantum(cue.direction.x),
-				quantum(cue.direction.y),
-				quantum(cue.direction.z),
-			)
-				.hash(&mut hasher);
-		}
+		let practice_direction = self.practice.as_ref().map(|cue| {
+			let direction = cue.direction;
+			[direction.x, direction.y, direction.z].map(quantum)
+		});
+		practice_direction.hash(&mut hasher);
 		if let Stage::Tracing(trace) = &self.stage {
 			(trace.caught(), quantum(trace.fill())).hash(&mut hasher);
 			// The offer to hunt without the sigil is drawn from this
