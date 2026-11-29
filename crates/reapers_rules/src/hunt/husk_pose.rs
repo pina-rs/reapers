@@ -3,6 +3,7 @@
 use crate::math;
 use crate::named::named_enum;
 use crate::room::HuskMotionState;
+use crate::room::WallContact;
 use crate::vec3::Vec3;
 use crate::vec3::wrap_angle;
 use crate::vessel::Vessel;
@@ -82,6 +83,19 @@ pub struct HuskPose {
 	/// What a husk walking a room's grid is doing with its body, or `None`
 	/// for one that moves without a grid.
 	pub locomotion: Option<HuskLocomotion>,
+
+	/// The wall the husk's foot is planted against, or that it is running
+	/// at, while it makes a wall-assisted escape: the point of contact,
+	/// the way out of the face, and how high up it the plant sits.
+	///
+	/// `Some` from the moment it sets off at the wall to the moment it
+	/// pushes off, while the state is [`HuskMotionState::Run`] and then
+	/// [`HuskMotionState::Crouch`]. A view braces the near foot on
+	/// [`WallContact::point`], leans the body into the face and drives it
+	/// out along [`WallContact::normal`] on the next
+	/// [`HuskMotionState::Air`]. `None` for every other husk and every
+	/// other move.
+	pub wall: Option<WallContact>,
 }
 
 impl HuskPose {
@@ -101,6 +115,7 @@ impl HuskPose {
 			ground: None,
 			scale: 1.0,
 			locomotion: None,
+			wall: None,
 		}
 	}
 

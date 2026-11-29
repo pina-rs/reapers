@@ -112,6 +112,14 @@ impl Leap {
 		-(self.vertical_velocity - LeapRules::GRAVITY * self.flight_seconds())
 	}
 
+	/// The speed the body carries across the floor, in metres a second.
+	pub fn horizontal_speed(&self) -> f64 {
+		math::sqrt(
+			self.horizontal_velocity.x * self.horizontal_velocity.x
+				+ self.horizontal_velocity.z * self.horizontal_velocity.z,
+		)
+	}
+
 	/// Where the middle of the body is at whole tick `tick`.
 	///
 	/// Tick zero is `from` and tick `ticks` is `to`. A leap is analytic,
