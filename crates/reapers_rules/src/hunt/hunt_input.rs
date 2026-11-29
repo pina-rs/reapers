@@ -274,22 +274,44 @@ pub enum HuntLogError {
 /// The rules a log was recorded under, as far as its replay is concerned.
 ///
 /// A log's first byte is the version of the rules that wrote it, and that
-/// decides how its room replays. Versions 14 and later let a husk plant on a
-/// measured wall; versions 11 to 13 first carried a room, and their husks
-/// walked and leapt it but never used its walls. A room log re-encoded keeps
-/// the rules it was read with, so writing one again never turns a wall escape
-/// on behind it.
+/// decides how its room replays, how Safe Passage treats soul, and whether a
+/// completed set counts distinct husks. Versions 17 and later use every
+/// current rule; 10 and 14 to 16 predate the soul and set fixes; 11 to 13
+/// predate wall escapes too. A log re-encoded keeps the rules it was read
+/// with, so writing one again never turns a fix on behind it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum HuntLogRules {
-	/// Version 14 and later: a husk may plant on a measured wall and kick
-	/// off it.
+	/// Version 17 and later: wall escapes, Safe Passage preserves soul above
+	/// 90, and completed sets count distinct husks.
 	#[default]
 	Current,
 
-	/// Versions 11 to 13: a room, and a husk that never planted on its
-	/// walls. A log with no room has nothing to plant on, and is always
-	/// [`Current`](Self::Current).
+	/// Versions 10 and 14..=16: wall escapes in room logs (none in open),
+	/// pre-fix Safe Passage soul subtraction above 90, and non-deduplicated
+	/// completed sets.
+	BeforeSoulAndSetFixes,
+
+	/// Versions 11..=13: room logs without wall escapes, pre-fix Safe
+	/// Passage soul subtraction above 90, and non-deduplicated completed
+	/// sets.
 	BeforeWallEscapes,
+}
+
+impl HuntLogRules {
+	/// Whether a husk may plant on a measured wall and kick off it.
+	pub(crate) const fn wall_escapes(self) -> bool {
+		!matches!(self, Self::BeforeWallEscapes)
+	}
+
+	/// Whether Safe Passage turns a charge aside without paying soul.
+	pub(crate) const fn safe_passage_preserves_soul(self) -> bool {
+		matches!(self, Self::Current)
+	}
+
+	/// Whether a completed set counts distinct husks in the codex.
+	pub(crate) const fn deduplicates_completed_sets(self) -> bool {
+		matches!(self, Self::Current)
+	}
 }
 
 /// The complete input of one hunt, tick by tick.
@@ -318,9 +340,9 @@ pub struct HuntLog {
 impl HuntLog {
 	/// Compact delta + run-length encoding of the same combat inputs as
 	/// the current versions.
-	const COMPACT_VERSION: u8 = 16;
+	const COMPACT_VERSION: u8 = 20;
 	const EYE_TICK_BYTES: usize = 14;
-	const EYE_VERSION: u8 = 15;
+	const EYE_VERSION: u8 = 19;
 	const FIRE_FLAG: u8 = 1;
 	const HEADER_BYTES: usize = 9;
 	const LEDGE_BYTES: usize = HuntPlan::SLICES.div_ceil(8);
@@ -335,17 +357,29 @@ impl HuntLog {
 	const ORB_FLAG: u8 = 2;
 	const PACKED_AIM_BASE: u8 = 0x80;
 	const PACKED_AIM_EYE_BASE: u8 = 0x9B;
+	/// A log from before the soul and set fixes: version 10, or 14 with a
+	/// room, 15 with a moving eye and 16 compact. It keeps wall escapes in
+	/// a room, but pays the old Safe Passage soul cost and counts a
+	/// completed set from raw codex entries.
+	const PRE_FIX_COMPACT_VERSION: u8 = 16;
+	const PRE_FIX_EYE_VERSION: u8 = 15;
+	const PRE_FIX_ROOM_VERSION: u8 = 14;
+	const PRE_FIX_VERSION: u8 = 10;
 	const REPEAT_TAG: u8 = 0xFF;
 	/// The bytes that say how long the room's grid is.
 	const ROOM_LENGTH_BYTES: usize = 4;
-	/// The same combat as version 10, with the room's grid after the plan
+	/// The same combat as version 17, with the room's grid after the plan
 	/// and a husk that may kick off the room's measured walls.
-	const ROOM_VERSION: u8 = 14;
+	const ROOM_VERSION: u8 = 18;
 	const TICK_BYTES: usize = 8;
-	// Version 10 lets melee weapons swing at empty space. A missed swing
-	// now spends its cooldown and breaks cadence, so versions 7, 8 and 9
-	// cannot be replayed under these rules.
-	const VERSION: u8 = 10;
+	// The first byte of a log names the rules it replays under. Versions 17
+	// and later use every current rule; 10 and 14..=16 predate the Safe
+	// Passage and completed-set fixes; 11..=13 predate wall escapes too.
+	// Those generations are decoded with the rules their byte names rather
+	// than refused, so a hunt recorded before a fix still settles as it
+	// did. Versions 7..=9 remain refused: a missed swing now spends its
+	// cooldown and breaks cadence, which no earlier log anticipated.
+	const VERSION: u8 = 17;
 
 	/// `inputs` played in the open with nothing known about the room, at
 	/// normal difficulty.
@@ -378,6 +412,11 @@ impl HuntLog {
 			Self::VERSION | Self::ROOM_VERSION => (false, false, HuntLogRules::Current),
 			Self::EYE_VERSION => (true, false, HuntLogRules::Current),
 			Self::COMPACT_VERSION => (true, true, HuntLogRules::Current),
+			Self::PRE_FIX_VERSION | Self::PRE_FIX_ROOM_VERSION => {
+				(false, false, HuntLogRules::BeforeSoulAndSetFixes)
+			}
+			Self::PRE_FIX_EYE_VERSION => (true, false, HuntLogRules::BeforeSoulAndSetFixes),
+			Self::PRE_FIX_COMPACT_VERSION => (true, true, HuntLogRules::BeforeSoulAndSetFixes),
 			Self::LEGACY_ROOM_VERSION => (false, false, HuntLogRules::BeforeWallEscapes),
 			Self::LEGACY_EYE_VERSION => (true, false, HuntLogRules::BeforeWallEscapes),
 			Self::LEGACY_COMPACT_VERSION => (true, true, HuntLogRules::BeforeWallEscapes),
@@ -430,7 +469,7 @@ impl HuntLog {
 				.collect()
 		};
 
-		let (room, room_end) = if version == Self::VERSION {
+		let (room, room_end) = if version == Self::VERSION || version == Self::PRE_FIX_VERSION {
 			(None, plan_end)
 		} else {
 			Self::decode_room(bytes, plan_end, has_eye || compact)?
@@ -453,12 +492,13 @@ impl HuntLog {
 			return Err(HuntLogError::BrokenPlan);
 		}
 
-		// Only a room gives wall escapes something to do, so only a room
-		// log keeps the generation that had none.
-		let rules = if plan.room.is_some() {
-			rules
+		// Only a room gives wall escapes something to do. A log with no room
+		// never carries that generation forward: it keeps the soul and set
+		// rules its version named instead.
+		let rules = if plan.room.is_none() && rules == HuntLogRules::BeforeWallEscapes {
+			HuntLogRules::BeforeSoulAndSetFixes
 		} else {
-			HuntLogRules::Current
+			rules
 		};
 
 		let inputs = if compact {
@@ -868,16 +908,15 @@ impl HuntLog {
 	/// and one bit for whether its top is a ledge. Numbers too big for their
 	/// field keep their low bits, as they always have.
 	///
-	/// A plan with a room's grid is written as version 14, with the grid's
+	/// A plan with a room's grid is written as version 18, with the grid's
 	/// length and the grid itself after the rest of the plan. One without
-	/// is version 10. A non-origin eye selects version 15, which adds a
+	/// is version 17. A non-origin eye selects version 19, which adds a
 	/// room length (zero without a grid) and three i16 millimetre offsets
-	/// per tick; the run-length encoding is version 16. A room log read
-	/// from before version 14 keeps the version it was recorded under: 11
-	/// with a room, 12 with a moving eye, so it replays the rules it
-	/// always did. A log with no room has nothing to plant on, and is
-	/// written as the current version. Earlier combat versions are
-	/// refused.
+	/// per tick; the run-length encoding is version 20. A log read under
+	/// earlier rules keeps the generation it was recorded with: 10, or 14
+	/// with a room, 15 with a moving eye and 16 compact, before the soul
+	/// and set fixes; and 11, 12 or 13 for a room written before wall
+	/// escapes. Versions 7 to 9 are refused.
 	pub fn encode(&self) -> Vec<u8> {
 		let room = self.plan.room.as_ref().map(RoomGrid::encode);
 		let has_eye = self.inputs.iter().any(|input| !input.eye.is_origin());
@@ -893,21 +932,29 @@ impl HuntLog {
 					},
 		);
 
-		let legacy = room.is_some() && self.rules == HuntLogRules::BeforeWallEscapes;
-		let version = if has_eye {
-			if legacy {
-				Self::LEGACY_EYE_VERSION
-			} else {
-				Self::EYE_VERSION
+		let version = match self.rules {
+			HuntLogRules::Current => {
+				match (has_eye, room.is_some()) {
+					(true, _) => Self::EYE_VERSION,
+					(false, true) => Self::ROOM_VERSION,
+					(false, false) => Self::VERSION,
+				}
 			}
-		} else if room.is_some() {
-			if legacy {
-				Self::LEGACY_ROOM_VERSION
-			} else {
-				Self::ROOM_VERSION
+			HuntLogRules::BeforeSoulAndSetFixes => {
+				match (has_eye, room.is_some()) {
+					(true, _) => Self::PRE_FIX_EYE_VERSION,
+					(false, true) => Self::PRE_FIX_ROOM_VERSION,
+					(false, false) => Self::PRE_FIX_VERSION,
+				}
 			}
-		} else {
-			Self::VERSION
+			HuntLogRules::BeforeWallEscapes => {
+				match (has_eye, room.is_some()) {
+					(true, true) => Self::LEGACY_EYE_VERSION,
+					(true, false) => Self::PRE_FIX_EYE_VERSION,
+					(false, true) => Self::LEGACY_ROOM_VERSION,
+					(false, false) => Self::PRE_FIX_VERSION,
+				}
+			}
 		};
 		self.write_header(
 			version,
@@ -941,10 +988,11 @@ impl HuntLog {
 		bytes
 	}
 
-	/// Packs the log into version 16 compact bytes using second-order aim/turn
+	/// Packs the log into version 20 compact bytes using second-order aim/turn
 	/// deltas, first-order eye deltas, single-byte smooth-motion packing, and
-	/// run-length encoding for repeated ticks. A room log read from before
-	/// version 14 keeps version 13. Decoded transparently by
+	/// run-length encoding for repeated ticks. A log read under earlier rules
+	/// keeps 13 for a room written before wall escapes, and 16 otherwise.
+	/// Decoded transparently by
 	/// [`decode`](Self::decode).
 	#[allow(clippy::too_many_lines)]
 	pub fn encode_compact(&self) -> Vec<u8> {
@@ -953,11 +1001,12 @@ impl HuntLog {
 		let mut bytes = Vec::with_capacity(
 			Self::HEADER_BYTES + 400 + room.as_ref().map_or(0, Vec::len) + self.inputs.len() * 2,
 		);
-		let legacy = room.is_some() && self.rules == HuntLogRules::BeforeWallEscapes;
-		let version = if legacy {
-			Self::LEGACY_COMPACT_VERSION
-		} else {
-			Self::COMPACT_VERSION
+		let version = match (self.rules, room.is_some()) {
+			(HuntLogRules::Current, _) => Self::COMPACT_VERSION,
+			(HuntLogRules::BeforeWallEscapes, true) => Self::LEGACY_COMPACT_VERSION,
+			(HuntLogRules::BeforeSoulAndSetFixes, _) | (HuntLogRules::BeforeWallEscapes, false) => {
+				Self::PRE_FIX_COMPACT_VERSION
+			}
 		};
 		self.write_header(version, true, room.as_deref(), &mut bytes);
 		bytes.push(u8::from(has_eye));

@@ -17,6 +17,7 @@ use crate::hunt::capture::CaptureGrade;
 use crate::hunt::difficulty::Difficulty;
 use crate::hunt::hunt_event::HuntOutcome;
 use crate::hunt::hunt_input::HuntLog;
+use crate::hunt::hunt_input::HuntLogRules;
 use crate::hunt::hunt_sim::HuntSim;
 use crate::hunt::hunt_stats::HuntLoadout;
 use crate::hunt::hunt_stats::HuntStats;
@@ -737,6 +738,22 @@ impl PlayerState {
 			.count() as i64
 	}
 
+	/// Collections whose codex holds a full set, counting every entry as a
+	/// husk. This is how a log written before completed sets were
+	/// deduplicated was scored.
+	fn completed_sets_raw(&self) -> i64 {
+		NftCollection::ALL
+			.into_iter()
+			.filter(|&collection| {
+				self.codex()
+					.iter()
+					.filter(|entry| entry.nft.collection == collection)
+					.count()
+					>= NftCollection::SET_SIZE
+			})
+			.count() as i64
+	}
+
 	/// How many distinct NFTs of `collection` the reaper has absorbed.
 	pub fn absorbed_from(&self, collection: NftCollection) -> usize {
 		let mut seen = BTreeSet::new();
@@ -750,8 +767,11 @@ impl PlayerState {
 		seen.len()
 	}
 
-	/// What the reaper takes into a hunt.
-	pub fn loadout(&self) -> HuntLoadout {
+	/// What the reaper takes into a hunt under `rules`.
+	///
+	/// A log written before completed sets were deduplicated is scored on
+	/// every codex entry, so its replay is judged as it was then.
+	pub fn loadout_for(&self, rules: HuntLogRules) -> HuntLoadout {
 		let Some(reaper) = self.active_reaper() else {
 			return HuntLoadout::BORROWED;
 		};
@@ -760,11 +780,20 @@ impl PlayerState {
 			reaper_class: reaper.genome().reaper_class,
 			level: reaper.level(),
 			weapon: reaper.weapon(),
-			completed_sets: self.completed_sets(),
+			completed_sets: if rules.deduplicates_completed_sets() {
+				self.completed_sets()
+			} else {
+				self.completed_sets_raw()
+			},
 			soul: Some(reaper.soul()),
 			soul_rank: reaper.soul_rank(),
 			art: reaper.art_skill(),
 		}
+	}
+
+	/// What the reaper takes into a hunt under the current rules.
+	pub fn loadout(&self) -> HuntLoadout {
+		self.loadout_for(HuntLogRules::Current)
 	}
 
 	/// Whether the player holds `nft` in any form.
@@ -973,7 +1002,7 @@ impl PlayerState {
 			return refuse(Refusal::HuntUnproven);
 		}
 
-		let Ok(stats) = HuntStats::derive(&self.loadout(), judging.leniency) else {
+		let Ok(stats) = HuntStats::derive(&self.loadout_for(log.rules), judging.leniency) else {
 			return refuse(Refusal::HuntUnproven);
 		};
 		let Some(outcome) = HuntSim::replay(

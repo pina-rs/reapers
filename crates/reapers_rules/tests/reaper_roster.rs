@@ -411,6 +411,79 @@ fn one_husk_absorbed_four_times_counts_once_toward_its_art() {
 }
 
 #[test]
+fn a_log_from_before_the_set_fix_is_scored_from_raw_codex_entries() {
+	let target = husk(); // DegenApes:1 (carries Art::Cinder)
+	let absorption = Absorption {
+		nft: target,
+		grade: CaptureGrade::Great,
+		feeding: Feeding::roll(1),
+		xp: 100,
+		anima: 10,
+		nonce: 1,
+		at: now(),
+		signature: None,
+	};
+	let player = pair();
+	let base = player
+		.reapers()
+		.iter()
+		.find(|reaper| reaper.id() == "verified-asset")
+		.unwrap();
+	// Three absorptions of the same husk fill a set by raw count, but only
+	// one distinct husk toward the deduplicated count.
+	let raw = ReaperState::new(
+		base.id().to_owned(),
+		*base.genome(),
+		base.xp(),
+		base.weapons().to_vec(),
+		base.outfits().to_vec(),
+		base.weapon(),
+		base.outfit(),
+		vec![absorption; 3],
+		base.hunts_lost(),
+		base.rifts_sealed(),
+		*base.memory(),
+		base.art(),
+	)
+	.unwrap();
+	let player = PlayerState::initial()
+		.take_oath(11)
+		.unwrap()
+		.bind_reaper(raw)
+		.unwrap()
+		.select_reaper("verified-asset")
+		.unwrap();
+
+	assert_eq!(player.codex().len(), 3);
+	assert_eq!(player.completed_sets(), 0);
+	assert_eq!(player.loadout().completed_sets, 0);
+	assert_eq!(
+		player
+			.loadout_for(HuntLogRules::BeforeSoulAndSetFixes)
+			.completed_sets,
+		1
+	);
+	assert_eq!(
+		player
+			.loadout_for(HuntLogRules::BeforeWallEscapes)
+			.completed_sets,
+		1
+	);
+
+	let current = HuntStats::derive(&player.loadout(), 1.0).unwrap();
+	let legacy = HuntStats::derive(
+		&player.loadout_for(HuntLogRules::BeforeSoulAndSetFixes),
+		1.0,
+	)
+	.unwrap();
+
+	assert!(
+		legacy.hit > current.hit,
+		"a legacy set bonus lands harder than a deduplicated one"
+	);
+}
+
+#[test]
 fn repeated_absorptions_of_same_husk_never_stack_sets_or_art_rank() {
 	let target = husk(); // DegenApes:1 (carries Art::Cinder)
 	let mut traded = pair()
