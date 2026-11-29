@@ -135,7 +135,7 @@ const WING_MOST_BEATS: f64 = 4.0;
 /// stroke rather than bobbing on a clock of its own.
 const WING_LIFT: f64 = 0.035;
 const WING_PITCH: f64 = 0.05;
-const LIMB_MOST: f64 = 0.82;
+pub(crate) const LIMB_MOST: f64 = 0.82;
 const HEAD_TURN_MOST: f64 = 0.35;
 const HEAD_TIP_MOST: f64 = 0.24;
 /// How stiff a tail is, as the frequency of the spring it follows the body
@@ -537,6 +537,38 @@ impl HuskRig {
 	/// [`set_origin`](Self::set_origin).
 	pub const fn origin(&self) -> [f32; 3] {
 		self.origin
+	}
+
+	/// Where the front of the planted sole is drawn on the wall, in the
+	/// hunt's own frame, while the rules hold the husk against a measured
+	/// face: the body's lean and the root's place and size, through the
+	/// same transforms the scene gets. `None` while it is not braced on a
+	/// wall.
+	pub fn planted_toe(&self) -> Option<Vec3> {
+		let pose = self.pose?;
+		let plant = self.gait.wall_plant()?;
+		let lift = self.carry(&self.carriage);
+		let toe = mapped(
+			&lift,
+			[plant.toe.x as f32, plant.toe.y as f32, plant.toe.z as f32],
+		);
+		let place = self.drawn_place();
+		let size = pose.scale * (1.0 + self.punch * 0.06);
+		let root = Transform::from_translation(
+			place.0[0] + self.origin[0],
+			place.0[1] + self.origin[1],
+			place.0[2] + self.origin[2],
+		)
+		.with_yaw(place.1)
+		.with_scale(size as f32);
+		let at = mapped(&root, toe);
+		// The hunt's space has z ahead of the player; the scene's, as
+		// glTF's, has the viewer looking down −Z.
+		Some(Vec3::new(
+			f64::from(at[0]),
+			f64::from(at[1]),
+			-f64::from(at[2]),
+		))
 	}
 
 	/// A blow lands: on seal `seal` when it struck one, or the body as a
@@ -1247,6 +1279,14 @@ fn sway(lift: f64, feet: f64, lean_x: f64, lean_z: f64, twist: f64, squash: f64)
 	}
 }
 
+/// Where a model's own point ends up under `transform`: scaled, turned,
+/// then moved, as the host applies it.
+fn mapped(transform: &Transform, point: [f32; 3]) -> [f32; 3] {
+	let scaled = [0, 1, 2].map(|axis| point[axis] * transform.scale[axis]);
+	let turned = super::camera::rotate(transform.rotation, scaled);
+	[0, 1, 2].map(|axis| turned[axis] + transform.translation[axis])
+}
+
 fn axis_angle(axis: [f64; 3], angle: f64) -> [f32; 4] {
 	let (sin, cos) = (angle * 0.5).sin_cos();
 	[
@@ -1585,13 +1625,6 @@ mod tests {
 		assert!((ahead[2] + 1.0).abs() < 1e-6);
 	}
 
-	/// Where `point`, in the model's own frame, ends up in the scene.
-	fn apply(transform: &Transform, point: [f32; 3]) -> [f32; 3] {
-		let scaled = [0, 1, 2].map(|axis| point[axis] * transform.scale[axis]);
-		let turned = crate::render::camera::rotate(transform.rotation, scaled);
-		[0, 1, 2].map(|axis| turned[axis] + transform.translation[axis])
-	}
-
 	/// A penguin of the room's size, `state` and `fraction` through it,
 	/// with its middle `centre` metres from the eye over a surface at
 	/// `support`.
@@ -1633,7 +1666,7 @@ mod tests {
 		let root = rig.sent.expect("the husk was placed").0;
 		// Three separated corners of the patch, which lies flat at the
 		// model's feet, a little clear of the ground.
-		let at = |x: f32, z: f32| apply(&root, apply(&rig.shadow_placed, [x, -0.446, z]))[1];
+		let at = |x: f32, z: f32| mapped(&root, mapped(&rig.shadow_placed, [x, -0.446, z]))[1];
 
 		[at(0.3, 0.2), at(-0.25, 0.25), at(0.05, -0.3)]
 	}
@@ -1691,7 +1724,7 @@ mod tests {
 		);
 		// Its middle stays under the husk, whatever the lean did to the body.
 		let root = rig.sent.expect("the husk was placed").0;
-		let middle = apply(&root, apply(&rig.shadow_placed, [0.0, -0.446, 0.0]));
+		let middle = mapped(&root, mapped(&rig.shadow_placed, [0.0, -0.446, 0.0]));
 		assert!((middle[0] - root.translation[0]).abs() < 1e-4);
 		assert!((middle[2] - root.translation[2]).abs() < 1e-4);
 	}
@@ -1926,7 +1959,7 @@ mod tests {
 	#[cfg(not(target_arch = "wasm32"))]
 	fn body_pose(rig: &HuskRig, host: &mut host::Host) -> Vec<(String, [f32; 3])> {
 		let (root, lift, _) = rig.sent.expect("the husk was placed");
-		let forward = |point: [f32; 3]| apply(&root, apply(&lift, point));
+		let forward = |point: [f32; 3]| mapped(&root, mapped(&lift, point));
 		let along = |way: [f32; 3]| {
 			crate::render::camera::rotate(
 				root.rotation,
