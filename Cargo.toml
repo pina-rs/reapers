@@ -112,10 +112,8 @@ leptoskit_plugin_store = { version = "=0.3.0" }
 leptoskit_router = { version = "=0.3.0" }
 leptoskit_testing = { version = "=0.3.0" }
 leptoskit_xr = { version = "=0.3.0" }
-# Hand-drawn line, boxes and type. It is `publish = false` upstream, so the
-# `[patch.crates-io]` table below cannot carry it: it is a git dependency
-# here, at the same revision as the rest, and `cargo xtask leptoskit` moves it
-# with them.
+# Hand-drawn lines, boxes and type. `cargo xtask leptoskit` moves this
+# dependency together with the crates in the patch table below.
 leptoskit_skribble = { git = "https://github.com/leptoskit/leptoskit", rev = "8382c91aa1546dfe2344f16206048e14f774ae5c" }
 
 # Solana Kit, at the revision that depends on leptoskit 0.3.0.

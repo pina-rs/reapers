@@ -8,11 +8,10 @@
 //! leptoskit reaches this workspace from git, and its revision is written in
 //! more than one place: every `leptoskit*` line under `[patch.crates-io]` in
 //! the root `Cargo.toml`, `LEPTOSKIT_REV` in CI, and the revisions the
-//! READMEs tell a person to install the CLI at. `leptoskit_skribble` is
-//! `publish = false` upstream, so the patch table cannot carry it: it is a git
-//! dependency under `[workspace.dependencies]`, on the same repository, and
-//! it moves with the rest. This rewrites all of them
-//! together, moves the lock's leptoskit entries with `cargo update`, and then
+//! READMEs tell a person to install the CLI at. The workspace also pins
+//! `leptoskit_skribble` directly under `[workspace.dependencies]`.
+//! This rewrites all of them together, moves the lock's leptoskit entries
+//! with `cargo update`, and then
 //! says what to do next: install the CLI at the new revision and run
 //! `cargo xtask check`. See AGENTS.md, "leptoskit and Solana Kit are pinned
 //! in one place".
