@@ -575,14 +575,14 @@ fn weight_dip(phase: f64, jointed: f64) -> f64 {
 			1.0 - smooth((contact - HOLD) / (RELEASE - HOLD))
 		}
 	} else {
-		(0.5 + 0.5 * (TAU * phase).cos()).powf(1.7)
+		(0.5 + 0.5 * (TAU * step).cos()).powf(1.7)
 	}
 }
 
 /// How far the body has risen over the planted foot at `phase`, from 0 at a
 /// contact to 1 between steps.
 fn weight_heave(phase: f64) -> f64 {
-	(0.5 - 0.5 * (TAU * phase).cos()).powf(1.3)
+	(0.5 - 0.5 * (2.0 * TAU * phase).cos()).powf(1.3)
 }
 
 /// One husk's walk, kept from frame to frame.
@@ -804,9 +804,8 @@ impl Footwork {
 				.filter(|limb| limb.kind == LimbKind::Fore)
 			{
 				let phase = (self.phase + limb.phase).rem_euclid(1.0);
-				let score = if phase >= 0.5 { phase } else { phase + 0.5 };
-				if score > best.1 {
-					best = (limb.side, score);
+				if phase > best.1 {
+					best = (limb.side, phase);
 				}
 			}
 			best.0
@@ -1808,6 +1807,27 @@ mod tests {
 	}
 
 	#[test]
+	fn weight_drops_on_both_contacts_and_rises_between_them() {
+		for contact in [0.0, 0.5] {
+			assert_eq!(weight_dip(contact, 0.0), 1.0);
+			assert_eq!(weight_heave(contact), 0.0);
+			assert_eq!(weight_dip(contact + 0.25, 0.0), 0.0);
+			assert_eq!(weight_heave(contact + 0.25), 1.0);
+		}
+	}
+
+	#[test]
+	fn the_swinging_forefoot_takes_a_square_wall() {
+		let pose = braced_pose(0.0);
+		let point = pose.wall.unwrap().point;
+		for (phase, expected) in [(0.125, -1.0), (0.625, 1.0)] {
+			let mut feet = Footwork::new(Vessel::Penguin);
+			feet.phase = phase;
+			assert_eq!(feet.side(&PENGUIN, &pose, point), expected);
+		}
+	}
+
+	#[test]
 	fn a_penguin_stands_on_one_foot_at_a_time_and_its_flippers_answer() {
 		let carriages = walked(Vessel::Penguin, 4.0);
 		let rolls: Vec<f64> = carriages.iter().map(|carriage| carriage.roll).collect();
@@ -1830,12 +1850,14 @@ mod tests {
 		);
 		// The flipper on the unplanted side comes out, and the two answer the
 		// roll in opposite directions.
-		assert!(
-			carriages.iter().zip(&rolls).any(|(carriage, roll)| {
-				(carriage.limbs[2].1 - carriage.limbs[3].1) * roll.signum() > 0.01
-			}),
-			"the flippers do not answer the roll"
-		);
+		for (side, planted, free) in [(1.0, 2, 3), (-1.0, 3, 2)] {
+			let mut samples = 0;
+			for carriage in carriages.iter().filter(|c| side * c.roll > 0.5 * widest) {
+				assert!(carriage.limbs[free].1.abs() > carriage.limbs[planted].1.abs());
+				samples += 1;
+			}
+			assert!(samples > 0, "the penguin never rolled onto side {side}");
+		}
 		assert!(
 			bobs.iter().copied().fold(f64::INFINITY, f64::min) < -0.01,
 			"the body does not dip onto a planted foot"
@@ -2099,8 +2121,8 @@ mod tests {
 				assert!(fraction < PLANT_LATE, "no plant at {fraction}");
 				continue;
 			};
-			assert!((plant.side - 1.0).abs() < 1e-9);
-			assert_eq!(plant.limb, 0);
+			assert_eq!(plant.side, -1.0);
+			assert_eq!(plant.limb, 1);
 			assert!(
 				(plant.weight - smooth((fraction - PLANT_LATE) / (1.0 - PLANT_LATE))).abs() < 1e-9
 			);

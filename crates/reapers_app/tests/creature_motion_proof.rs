@@ -11,7 +11,7 @@
 //! ```
 //!
 //! It is ignored because a normal test run should not need a GPU; the pose
-//! itself is held to `tests/creature_motion.rs`, which needs no adapter.
+//! is covered by the GPU-free unit tests in `render::gait` and `render::husk`.
 
 #![cfg(not(target_arch = "wasm32"))]
 #![recursion_limit = "256"]
@@ -260,7 +260,7 @@ fn creature_motion_proof_sheets() {
 		}
 		let leap = leap_frames(vessel, radius);
 		// Gather, held tuck, reaching, extended, landing, recovered.
-		for (index, at) in [9, 26, 40, 48, 54, 64].into_iter().enumerate() {
+		for (index, at) in [9, 26, 40, 48, 54, 69].into_iter().enumerate() {
 			let pixels = capture(&gpu, vessel, &nft, &leap, at, size);
 			save(
 				&dir,

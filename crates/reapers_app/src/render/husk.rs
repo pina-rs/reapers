@@ -547,7 +547,7 @@ impl HuskRig {
 	pub fn planted_toe(&self) -> Option<Vec3> {
 		let pose = self.pose?;
 		let plant = self.gait.wall_plant()?;
-		let lift = self.carry(&self.carriage);
+		let lift = self.sent?.1;
 		let toe = mapped(
 			&lift,
 			[plant.toe.x as f32, plant.toe.y as f32, plant.toe.z as f32],
@@ -652,7 +652,7 @@ impl HuskRig {
 	/// How the body is carried about its feet this frame: its step's rise
 	/// and fall, the lean and twist of blows and of its own gait, and its
 	/// squash and stretch.
-	fn carry(&self, carriage: &Carriage) -> Transform {
+	fn carry(&self, carriage: &Carriage, plight: HuskPlight) -> Transform {
 		let walks = self
 			.gait
 			.build()
@@ -661,7 +661,11 @@ impl HuskRig {
 		let still = 1.0 - self.frost;
 		let half_height = self.vessel.half_height();
 		let wings = self.gait.build().is_some_and(|build| build.motion.wings);
-		let stroke = (std::f64::consts::TAU * self.beat).sin();
+		let stroke = if self.lively && !(plight.fighting && plight.ward_holds()) {
+			(std::f64::consts::TAU * self.beat).sin()
+		} else {
+			0.0
+		};
 		let step = if self.tuck > 0.5 {
 			0.0
 		} else if wings {
@@ -754,7 +758,7 @@ impl HuskRig {
 		if !frozen {
 			self.express(&carriage, f64::from(placed.1), mood, played);
 		}
-		let lift_transform = self.carry(&carriage);
+		let lift_transform = self.carry(&carriage, plight);
 		// The rules' size for the body: a husk on a room's grid is the
 		// smaller creature of the v2 table.
 		let size = self.pose.map_or(1.0, |pose| pose.scale) * (1.0 + self.punch * 0.06);
@@ -2652,6 +2656,19 @@ mod tests {
 				}
 			}
 		}
+	}
+
+	#[test]
+	fn reduced_motion_keeps_the_bird_level_through_its_wingbeat() {
+		let scene = Scene::new(leptoskit::scene3d::SceneId(61));
+		let mut rig = rig_of(&scene, Vessel::Bird);
+		rig.lively = false;
+		rig.beat = 0.25;
+		let downstroke = rig.carry(&rig.carriage, HuskPlight::default());
+		rig.beat = 0.75;
+		let upstroke = rig.carry(&rig.carriage, HuskPlight::default());
+		assert_eq!(downstroke.translation, upstroke.translation);
+		assert_eq!(downstroke.rotation, upstroke.rotation);
 	}
 
 	#[test]
