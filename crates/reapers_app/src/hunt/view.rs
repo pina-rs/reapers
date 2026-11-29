@@ -266,7 +266,7 @@ pub fn clear() {
 	if let Some(hunt) = CURRENT.with_borrow_mut(Option::take) {
 		camera_diag::record("view clear");
 		let mut state = hunt.borrow_mut();
-		state.shared.done.set(true);
+		state.retire();
 		state.mounted = 0;
 	}
 }
@@ -409,6 +409,15 @@ impl HuntState {
 			#[cfg(test)]
 			starts: 0,
 		}
+	}
+
+	/// Stops this hunt for good: nothing an answer arrives for may start it,
+	/// and the camera question it left in flight is dropped rather than
+	/// answered later.
+	fn retire(&mut self) {
+		self.shared.done.set(true);
+		self.camera.abandon();
+		self.camera_asked = None;
 	}
 
 	/// Keeps what this practice has taught, unless it played itself.
@@ -574,6 +583,14 @@ impl HuntState {
 			.map(|(_, question)| question);
 		if !self.camera.answer(asked, answer) {
 			camera_diag::record(format!("answer {asked} stale"));
+			// Forget only this answer's own record: a newer question may be
+			// the one still being waited on.
+			if self
+				.camera_asked
+				.is_some_and(|(generation, _)| generation == asked)
+			{
+				self.camera_asked = None;
+			}
 			return;
 		}
 		self.camera_asked = None;
@@ -606,8 +623,15 @@ impl HuntState {
 	}
 
 	/// Looks at the camera again while the player is in the settings, or
-	/// while a running session has no picture to show.
+	/// while a running session has no picture to show. A question the
+	/// platform never answers is given up on first, so a stalled host cannot
+	/// hold the panel in a question of its own.
 	fn poll_camera(&mut self, delta: f64) {
+		if self.camera.expire(self.seconds) {
+			camera_diag::record("camera question expired");
+			self.camera_asked = None;
+			self.drawn.update(|drawn| *drawn += 1);
+		}
 		if self.autoplay {
 			return;
 		}
@@ -1238,9 +1262,9 @@ fn mount(hunt: &Rc<RefCell<HuntState>>) {
 			let mut hunt = hunt.borrow_mut();
 			if hunt.mounted == 0 || hunt.stage == Stage::Finished {
 				hunt.ticking = false;
-				hunt.shared
-					.done
-					.set(hunt.mounted == 0 || hunt.stage == Stage::Finished);
+				// The hunt is no longer on screen: no camera answer may start
+				// it now, even if the state is looked at again.
+				hunt.retire();
 				return false;
 			}
 			hunt.tick(delta);
@@ -1269,7 +1293,11 @@ fn hunt_for(props: &HuntViewProps) -> Rc<RefCell<HuntState>> {
 	if let Some(hunt) = current() {
 		let same = {
 			let state = hunt.borrow();
-			state.brief == props.brief && state.stage != Stage::Finished
+			// A retired hunt is never picked up again: its ticker stopped,
+			// the platform was let go, and any camera answer still in flight
+			// was dropped. A screen that comes back to the same brief starts
+			// a fresh hunt instead of one that can no longer be answered.
+			state.brief == props.brief && state.stage != Stage::Finished && !state.shared.done.get()
 		};
 		if same {
 			let mut state = hunt.borrow_mut();
@@ -1281,7 +1309,7 @@ fn hunt_for(props: &HuntViewProps) -> Rc<RefCell<HuntState>> {
 			drop(state);
 			return hunt;
 		}
-		hunt.borrow().shared.done.set(true);
+		hunt.borrow_mut().retire();
 	}
 	let hunt = Rc::new(RefCell::new(HuntState::new(props)));
 	hunt.borrow_mut().me = Rc::downgrade(&hunt);
@@ -1936,12 +1964,75 @@ mod tests {
 	}
 
 	#[test]
+	fn a_hunt_entered_normally_shows_a_look_and_recovers_from_a_stalled_one() {
+		use leptoskit_testing::Finder;
+		use leptoskit_testing::WidgetTester;
+
+		let hunt = gated();
+		CURRENT.with_borrow_mut(|current| *current = Some(Rc::clone(&hunt)));
+		let brief = hunt.borrow().brief;
+		let owner = Owner::new();
+		let mut tester = WidgetTester::new(
+			move || {
+				owner.with(|| {
+					crate::l10n::L10n::new(&[]).provide();
+					hunt_view(&HuntViewProps {
+						brief,
+						difficulty: Difficulty::default(),
+						autoplay: false,
+						on_finished: Arc::new(|_, _| {}),
+						on_difficulty: None,
+					})
+				})
+			},
+			390.0,
+			844.0,
+		)
+		.expect("the hunt mounts");
+
+		// The threshold stands as it always has until the blade is pressed.
+		assert!(tester.find(&Finder::test_id("hunt-begin")).is_ok());
+		assert!(tester.find(&Finder::test_id("hunt-camera")).is_err());
+
+		// The press looks at the OS first. Without an answer the screen says
+		// it is checking, never that a prompt is up.
+		tester
+			.tap(&Finder::test_id("hunt-begin"))
+			.expect("the blade presses");
+		assert!(tester.find(&Finder::test_id("hunt-camera")).is_ok());
+		assert!(
+			tester.find(&Finder::text("Checking the camera")).is_ok(),
+			"{}",
+			tester.tree()
+		);
+		assert!(tester.find(&Finder::test_id("hunt-begin")).is_err());
+
+		// A platform that never answers does not keep the panel in the look:
+		// after its patience the ways on are offered instead.
+		for _ in 0..190 {
+			hunt.borrow_mut().tick(1.0 / 30.0);
+		}
+		tester.pump();
+		assert!(
+			tester.find(&Finder::text("The camera is off")).is_ok(),
+			"{}",
+			tester.tree()
+		);
+		assert!(tester.find(&Finder::test_id("hunt-camera-allow")).is_ok());
+		assert!(tester.find(&Finder::test_id("hunt-camera-without")).is_ok());
+	}
+
+	#[test]
 	fn a_blocked_camera_holds_the_hunt_at_the_threshold() {
 		let hunt = gated();
 		let mut state = hunt.borrow_mut();
 		state.begin();
 
-		assert_eq!(state.camera.stage(), camera::Stage::Asking);
+		assert_eq!(
+			state.camera.stage(),
+			camera::Stage::Checking,
+			"the press looks at the OS before it asks it anything"
+		);
 		assert_eq!(state.stage, Stage::Briefing);
 		assert!(!state.started);
 
@@ -1950,7 +2041,11 @@ mod tests {
 		// again is what blocks the hunt.
 		let checked = state.camera.asked();
 		state.camera_answered(checked, Some(camera::Access::CannotAsk));
-		assert_eq!(state.camera.stage(), camera::Stage::Asking);
+		assert_eq!(
+			state.camera.stage(),
+			camera::Stage::Asking,
+			"only the OS's own prompt is an asking panel"
+		);
 		let asked = state.camera.asked();
 		assert!(asked > checked, "the OS's own question follows the look");
 		state.camera_answered(asked, Some(camera::Access::CannotAsk));
@@ -1959,6 +2054,66 @@ mod tests {
 		assert_eq!(state.stage, Stage::Briefing);
 		assert!(!state.started, "no session starts behind the panel");
 		assert!(!state.shared.camera_declined.get());
+	}
+
+	#[test]
+	fn a_stalled_camera_look_offers_the_ways_on_instead_of_asking_for_ever() {
+		// The reported second-hunt stall: the camera is granted, the phone's
+		// status read never answers, and the screen used to sit in Asking
+		// with a prompt that was not there. The look is given up on, the
+		// panel offers the ways on, and the late answer starts nothing.
+		let hunt = gated();
+		let mut state = hunt.borrow_mut();
+		state.begin();
+		let checked = state.camera.asked();
+		assert_eq!(state.camera.stage(), camera::Stage::Checking);
+
+		for _ in 0..60 {
+			state.tick(1.0 / 30.0);
+		}
+		assert_eq!(
+			state.camera.stage(),
+			camera::Stage::Checking,
+			"the look is still within its patience"
+		);
+		for _ in 0..130 {
+			state.tick(1.0 / 30.0);
+		}
+		assert_eq!(state.camera.stage(), camera::Stage::Denied);
+		assert!(!state.started);
+
+		// A grant that arrives for the abandoned look is stale.
+		state.camera_answered(checked, Some(camera::Access::Granted));
+		assert!(!state.started);
+		assert_eq!(state.camera.stage(), camera::Stage::Denied);
+
+		// The player's own press asks the OS, and its grant starts the hunt.
+		let asked = {
+			let before = state.camera.asked();
+			state.ask_camera(camera::Question::Request);
+			assert!(state.camera.asked() > before);
+			state.camera.asked()
+		};
+		state.camera_answered(asked, Some(camera::Access::Granted));
+		assert!(state.started);
+		assert_eq!(state.stage, Stage::Aligning);
+	}
+
+	#[test]
+	fn a_press_during_a_look_replaces_it_and_the_older_answer_starts_nothing() {
+		let hunt = gated();
+		let mut state = hunt.borrow_mut();
+		state.begin();
+		let first = state.camera.asked();
+		state.begin();
+		let second = state.camera.asked();
+		assert!(second > first, "the second press asks again");
+
+		state.camera_answered(first, Some(camera::Access::Granted));
+		assert!(!state.started, "the replaced look's answer is stale");
+
+		state.camera_answered(second, Some(camera::Access::Granted));
+		assert!(state.started);
 	}
 
 	#[test]
@@ -2010,17 +2165,46 @@ mod tests {
 	}
 
 	#[test]
+	fn a_hunt_that_was_retired_is_not_picked_up_again() {
+		let first = gated();
+		CURRENT.with_borrow_mut(|current| *current = Some(Rc::clone(&first)));
+		first.borrow_mut().retire();
+		let props = HuntViewProps {
+			brief: first.borrow().brief,
+			difficulty: Difficulty::default(),
+			autoplay: false,
+			on_finished: Arc::new(|_, _| {}),
+			on_difficulty: None,
+		};
+
+		let second = hunt_for(&props);
+		assert!(
+			!Rc::ptr_eq(&first, &second),
+			"a hunt whose ticker stopped and whose platform was let go is not reused"
+		);
+		assert!(!second.borrow().shared.done.get());
+		assert!(
+			current().is_some_and(|current| Rc::ptr_eq(&current, &second)),
+			"the fresh hunt is the one on screen"
+		);
+	}
+
+	#[test]
 	fn an_answer_that_arrives_after_the_hunt_has_gone_starts_nothing() {
 		let hunt = gated();
 		let mut state = hunt.borrow_mut();
 		state.begin();
 		let asked = state.camera.asked();
 
-		state.shared.done.set(true);
+		state.retire();
 		state.camera_answered(asked, Some(camera::Access::Granted));
 
 		assert!(!state.started);
-		assert_eq!(state.camera.stage(), camera::Stage::Asking);
+		assert!(
+			state.camera_asked.is_none(),
+			"the question left in flight is dropped, not answered later"
+		);
+		assert!(!state.camera.is_open());
 	}
 
 	#[test]

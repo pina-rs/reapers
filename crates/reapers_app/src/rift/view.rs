@@ -137,7 +137,7 @@ thread_local! {
 pub fn clear() {
 	if let Some(rift) = CURRENT.with_borrow_mut(Option::take) {
 		let mut state = rift.borrow_mut();
-		state.shared.done.set(true);
+		state.retire();
 		state.mounted = 0;
 	}
 }
@@ -222,6 +222,15 @@ impl RiftState {
 		}
 	}
 
+	/// Stops this rift for good: nothing an answer arrives for may start it,
+	/// and the camera question it left in flight is dropped rather than
+	/// answered later.
+	fn retire(&mut self) {
+		self.shared.done.set(true);
+		self.camera.abandon();
+		self.camera_asked = None;
+	}
+
 	/// Starts following the platform's pose: from a press, which browsers
 	/// ask for.
 	fn follow(&mut self) {
@@ -285,6 +294,14 @@ impl RiftState {
 			.filter(|(generation, _)| *generation == asked)
 			.map(|(_, question)| question);
 		if !self.camera.answer(asked, answer) {
+			// Forget only this answer's own record: a newer question may be
+			// the one still being waited on.
+			if self
+				.camera_asked
+				.is_some_and(|(generation, _)| generation == asked)
+			{
+				self.camera_asked = None;
+			}
 			return;
 		}
 		self.camera_asked = None;
@@ -310,6 +327,10 @@ impl RiftState {
 	}
 
 	fn poll_camera(&mut self, delta: f64) {
+		if self.camera.expire(self.seconds) {
+			self.camera_asked = None;
+			self.drawn.update(|drawn| *drawn += 1);
+		}
 		if self.autoplay {
 			return;
 		}
@@ -575,7 +596,7 @@ fn mount(rift: &Rc<RefCell<RiftState>>) {
 			let mut rift = rift.borrow_mut();
 			if rift.mounted == 0 {
 				rift.ticking = false;
-				rift.shared.done.set(true);
+				rift.retire();
 				return false;
 			}
 			rift.tick(delta);
@@ -613,7 +634,7 @@ fn rift_for(props: &RiftViewProps) -> Rc<RefCell<RiftState>> {
 			rift.borrow_mut().report = props.report.clone();
 			return rift;
 		}
-		rift.borrow().shared.done.set(true);
+		rift.borrow_mut().retire();
 	}
 	let loadout = reactive_graph::owner::use_context::<crate::state::Game>()
 		.and_then(|game| game.player())
@@ -1005,13 +1026,51 @@ mod tests {
 		state.me = Rc::downgrade(&rift);
 		state.ready();
 
-		assert_eq!(state.camera.stage(), camera::Stage::Asking);
+		assert_eq!(state.camera.stage(), camera::Stage::Checking);
 		assert!(!state.following, "no session starts behind the panel");
 		assert_eq!(reports.load(Ordering::SeqCst), 0);
 
 		let asked = state.camera.asked();
 		state.camera_answered(asked, Some(camera::Access::Granted));
 
+		assert!(state.following);
+		assert_eq!(reports.load(Ordering::SeqCst), 1, "ready goes up once");
+	}
+
+	#[test]
+	fn a_stalled_camera_look_does_not_hold_the_seat_in_a_question() {
+		let reports = Arc::new(AtomicUsize::new(0));
+		let counted = Arc::clone(&reports);
+		let props = RiftViewProps {
+			site: RiftSite::ALL[0],
+			frame: None,
+			report: Arc::new(move |_| {
+				counted.fetch_add(1, Ordering::SeqCst);
+			}),
+			on_leave: Arc::new(|| {}),
+			autoplay: false,
+		};
+		let rift = Rc::new(RefCell::new(RiftState::new(&props, HuntLoadout::BORROWED)));
+		let mut state = rift.borrow_mut();
+		state.camera = Gate::new(true);
+		state.me = Rc::downgrade(&rift);
+		state.ready();
+		let checked = state.camera.asked();
+		assert_eq!(state.camera.stage(), camera::Stage::Checking);
+
+		for _ in 0..190 {
+			state.tick(1.0 / 30.0);
+		}
+		assert_eq!(state.camera.stage(), camera::Stage::Denied);
+		assert!(!state.following);
+
+		state.camera_answered(checked, Some(camera::Access::Granted));
+		assert!(!state.following, "the abandoned look's answer is stale");
+		assert_eq!(reports.load(Ordering::SeqCst), 0);
+
+		state.ask_camera(camera::Question::Request);
+		let asked = state.camera.asked();
+		state.camera_answered(asked, Some(camera::Access::Granted));
 		assert!(state.following);
 		assert_eq!(reports.load(Ordering::SeqCst), 1, "ready goes up once");
 	}

@@ -247,6 +247,10 @@ pub trait Messages: Send + Sync {
 	fn camera_blocked_title(&self) -> &'static str;
 	/// `Check again`
 	fn camera_check(&self) -> &'static str;
+	/// `Checking what the phone has already decided about the camera. If it does not answer, you can go on without the room's picture.`
+	fn camera_checking_body(&self) -> &'static str;
+	/// `Checking the camera`
+	fn camera_checking_title(&self) -> &'static str;
 	/// `The hunt reads your room through the camera. Allow it, or go on without the room's picture.`
 	fn camera_denied_body(&self) -> &'static str;
 	/// `The camera is off`
@@ -2473,6 +2477,14 @@ impl Messages for En {
 
 	fn camera_check(&self) -> &'static str {
 		"Check again"
+	}
+
+	fn camera_checking_body(&self) -> &'static str {
+		"Checking what the phone has already decided about the camera. If it does not answer, you can go on without the room's picture."
+	}
+
+	fn camera_checking_title(&self) -> &'static str {
+		"Checking the camera"
 	}
 
 	fn camera_denied_body(&self) -> &'static str {
