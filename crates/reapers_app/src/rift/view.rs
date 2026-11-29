@@ -107,6 +107,9 @@ pub struct RiftState {
 	following: bool,
 	/// The camera's permission, settled before the seat follows the phone.
 	camera: Gate,
+	/// The camera question in flight, and the generation it was asked as, so
+	/// a readiness check can be followed by the OS's own question.
+	camera_asked: Option<(u64, camera::Question)>,
 	/// The player pressed to stand ready, and the camera's answer is still
 	/// on its way: readiness goes up once it arrives.
 	pending_ready: bool,
@@ -202,6 +205,7 @@ impl RiftState {
 			rested: false,
 			following: false,
 			camera: Gate::new(camera::asks()),
+			camera_asked: None,
 			pending_ready: false,
 			me: Weak::new(),
 			last_report_tick: -REPORT_EVERY_TICKS,
@@ -230,7 +234,9 @@ impl RiftState {
 
 	/// The player presses to stand ready. The camera's permission is settled
 	/// first, because a session that opens without its picture stays that way
-	/// for the whole rift; readiness goes up once the phone is followed.
+	/// for the whole rift; readiness goes up once the phone is followed. The
+	/// first look is the OS's own state, never its prompt: a camera the
+	/// player already granted opens at once.
 	fn ready(&mut self) {
 		if self.pending_ready {
 			return;
@@ -240,7 +246,7 @@ impl RiftState {
 			self.open_ready();
 			return;
 		}
-		self.ask_camera(camera::Question::Request);
+		self.ask_camera(camera::Question::Check);
 	}
 
 	/// Follows the phone and reports this seat ready, once.
@@ -261,6 +267,7 @@ impl RiftState {
 		let Some(asked) = self.camera.ask(question, self.seconds) else {
 			return;
 		};
+		self.camera_asked = Some((asked, question));
 		camera::ask(question, move |answer| {
 			if let Some(view) = weak.upgrade() {
 				view.borrow_mut().camera_answered(asked, answer);
@@ -270,7 +277,22 @@ impl RiftState {
 	}
 
 	fn camera_answered(&mut self, asked: u64, answer: Option<camera::Access>) {
-		if self.shared.done.get() || !self.camera.answer(asked, answer) {
+		if self.shared.done.get() {
+			return;
+		}
+		let question = self
+			.camera_asked
+			.filter(|(generation, _)| *generation == asked)
+			.map(|(_, question)| question);
+		if !self.camera.answer(asked, answer) {
+			return;
+		}
+		self.camera_asked = None;
+		if question == Some(camera::Question::Check)
+			&& !self.camera.is_open()
+			&& camera::must_ask(answer)
+		{
+			self.ask_camera(camera::Question::Request);
 			return;
 		}
 		if self.camera.granted()
@@ -301,6 +323,7 @@ impl RiftState {
 	}
 
 	fn without_camera(&mut self) {
+		self.camera_asked = None;
 		self.camera.without_camera();
 		self.open_ready();
 		self.drawn.update(|drawn| *drawn += 1);

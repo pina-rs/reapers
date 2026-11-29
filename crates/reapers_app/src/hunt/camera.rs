@@ -10,8 +10,10 @@
 //! the OS said, and keeps looking for the grant when the player has gone to
 //! the settings, or when a running session opened without the picture.
 //!
-//! The questions never repeat on their own: only the blade's press asks the
-//! OS, and only the player's own press asks again.
+//! The questions never repeat on their own: the blade's press looks at the
+//! OS's state first and puts its prompt only when the grant is not already
+//! there; a recheck never prompts, and only the player's own press asks
+//! again.
 
 use leptoskit::native::Live;
 use leptoskit::native::Role;
@@ -84,6 +86,21 @@ pub enum Question {
 	Request,
 	/// Look at the OS's state without a prompt.
 	Status,
+	/// The blade's own press: look at the OS first, and ask only when the
+	/// grant is not already there. The screen says the camera is being
+	/// settled while it looks.
+	Check,
+}
+
+impl Question {
+	/// The question's name, for the developer's transition ring.
+	pub const fn name(self) -> &'static str {
+		match self {
+			Self::Request => "request",
+			Self::Status => "status",
+			Self::Check => "check",
+		}
+	}
 }
 
 /// What a hunt or a rift knows about the camera's permission, and what it has
@@ -160,12 +177,12 @@ impl Gate {
 	/// generation. A prompt is never asked for while a session is already
 	/// open, and nothing is asked twice at once.
 	pub fn ask(&mut self, question: Question, seconds: f64) -> Option<u64> {
-		if self.pending || (self.stage == Stage::Open && question == Question::Request) {
+		if self.pending || (self.stage == Stage::Open && question != Question::Status) {
 			return None;
 		}
 		self.pending = true;
 		self.checked = seconds;
-		if question == Question::Request {
+		if question != Question::Status {
 			self.stage = Stage::Asking;
 		}
 		self.asked += 1;
@@ -257,6 +274,19 @@ impl Gate {
 	}
 }
 
+/// Whether the first look at the OS leaves the question to be asked: a grant
+/// needs no prompt, an unsupported host has none to put up, and a restriction
+/// cannot be lifted by one. Everything else — including Android's `Unknown`,
+/// which its status APIs answer for a permission that was never requested as
+/// well as for one refused for good — must be put to the OS, because only its
+/// answer says which it is.
+pub const fn must_ask(access: Option<Access>) -> bool {
+	!matches!(
+		access,
+		Some(Access::Granted | Access::Unsupported | Access::Restricted)
+	)
+}
+
 /// Whether this host has a camera permission to ask about. A browser's `WebXR`
 /// asks for its own camera, and a desktop or a test host has none.
 pub const fn asks() -> bool {
@@ -267,13 +297,31 @@ pub const fn asks() -> bool {
 /// view's own task. The answer is `None` when the platform could not be
 /// asked at all.
 pub fn ask(question: Question, answered: impl FnOnce(Option<Access>) + 'static) {
+	crate::dev::camera_diag::record(format!("{} task started", question.name()));
 	platform::spawn(async move {
 		let access = match question {
 			Question::Request => request().await,
-			Question::Status => status().await,
+			Question::Status | Question::Check => status().await,
 		};
+		crate::dev::camera_diag::record(format!(
+			"{} task answered {}",
+			question.name(),
+			describe(access)
+		));
 		answered(access);
 	});
+}
+
+/// An answer or a failure, for the developer's transition ring.
+pub(crate) fn describe(access: Option<Access>) -> &'static str {
+	match access {
+		Some(Access::Granted) => "granted",
+		Some(Access::CanAsk) => "can ask",
+		Some(Access::CannotAsk) => "cannot ask",
+		Some(Access::Restricted) => "restricted",
+		Some(Access::Unsupported) => "unsupported",
+		None => "no answer",
+	}
 }
 
 /// What the app asks of the device, as one seam: the plugins in a native
@@ -288,21 +336,45 @@ mod device {
 	use leptoskit_xr::Xr;
 
 	use super::Access;
+	use super::describe;
 
 	/// Whether this device reads the room with its phone camera: an AR
 	/// phone, or one that turns by its sensors. A headset draws its own
 	/// passthrough over the panel, and a host with no XR at all has no
 	/// camera to open, so neither is asked.
+	///
+	/// The answer cannot change while the app runs, so a phone that has
+	/// already given it is not asked again before another permission
+	/// question.
 	async fn phone() -> bool {
+		thread_local! {
+			static KNOWN: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+		}
+		if let Some(known) = KNOWN.with(std::cell::Cell::get) {
+			crate::dev::camera_diag::record("phone known");
+			return known;
+		}
 		let Ok(xr) = Xr::new() else {
 			return false;
 		};
+		crate::dev::camera_diag::record("capabilities begin");
 		let Ok(capabilities) = xr.capabilities().await else {
+			crate::dev::camera_diag::record("capabilities failed");
 			return false;
 		};
-		capabilities.supports(Mode::PhoneAr)
+		let phone = capabilities.supports(Mode::PhoneAr)
 			|| (capabilities.supports(Mode::Orientation)
-				&& !capabilities.supports(Mode::ImmersiveAr))
+				&& !capabilities.supports(Mode::ImmersiveAr));
+		crate::dev::camera_diag::record(format!(
+			"capabilities ok: phone {phone}, ar {}, turning {}, headset {}",
+			capabilities.supports(Mode::PhoneAr),
+			capabilities.supports(Mode::Orientation),
+			capabilities.supports(Mode::ImmersiveAr)
+		));
+		// Only a successful look is kept: a host that failed to answer is
+		// asked again rather than remembered as no phone at all.
+		KNOWN.with(|known| known.set(Some(phone)));
+		phone
 	}
 
 	/// Maps an OS authorization onto what the gate can offer.
@@ -327,18 +399,25 @@ mod device {
 	}
 
 	pub async fn request() -> Option<Access> {
+		crate::dev::camera_diag::record("request begin");
 		if !phone().await {
+			crate::dev::camera_diag::record("request: not a phone");
 			return Some(Access::Unsupported);
 		}
 		let Ok(permissions) = Permissions::new() else {
 			return Some(Access::Unsupported);
 		};
-		match permissions.request(Permission::Camera).await {
-			Ok(authorization) => Some(access(authorization)),
+		crate::dev::camera_diag::record("plugin request begin");
+		if let Ok(authorization) = permissions.request(Permission::Camera).await {
+			let access = access(authorization);
+			crate::dev::camera_diag::record(format!("plugin request {}", describe(Some(access))));
+			Some(access)
+		} else {
 			// The host has no camera to ask about, or the question could not
 			// be put up: the gate keeps its place rather than assuming a
 			// grant or a refusal.
-			Err(_) => None,
+			crate::dev::camera_diag::record("plugin request failed");
+			None
 		}
 	}
 
@@ -346,9 +425,14 @@ mod device {
 		let Ok(permissions) = Permissions::new() else {
 			return Some(Access::Unsupported);
 		};
-		match permissions.status(Permission::Camera).await {
-			Ok(authorization) => Some(access(authorization)),
-			Err(_) => None,
+		crate::dev::camera_diag::record("plugin status begin");
+		if let Ok(authorization) = permissions.status(Permission::Camera).await {
+			let access = access(authorization);
+			crate::dev::camera_diag::record(format!("plugin status {}", describe(Some(access))));
+			Some(access)
+		} else {
+			crate::dev::camera_diag::record("plugin status failed");
+			None
 		}
 	}
 
@@ -449,6 +533,31 @@ pub fn panel(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions
 		Stage::Waiting => (words.camera_waiting_title(), words.camera_waiting_body()),
 		Stage::Closed | Stage::Open => (words.camera_label(), ""),
 	};
+	let mut column = View()
+		.role(Role::Dialog)
+		.aria_modal(true)
+		.test_id(format!("{prefix}-camera"))
+		.child(label(words.camera_label(), 11, ASH))
+		.child(gap(10))
+		.child(display(title, 34, BONE))
+		.child(gap(14))
+		.child(
+			body(text, 15, BONE)
+				.test_id(format!("{prefix}-camera-body"))
+				.aria_live(Live::Polite),
+		)
+		.child(gap(26))
+		.child(buttons(words, stage, prefix, actions));
+	// The developer's transition ring, while a physical run is being read.
+	// A player never sees it: it is empty, and nothing records, in a release.
+	let diag = crate::dev::camera_diag::line();
+	if !diag.is_empty() {
+		column = column.child(gap(18)).child(
+			body(diag, 10, ASH)
+				.class("font-[var(--figures)]")
+				.test_id(format!("{prefix}-camera-diag")),
+		);
+	}
 	View()
 		.class("absolute inset-0 pt-safe pb-safe bg-[#16121ad1]")
 		.child(
@@ -458,20 +567,7 @@ pub fn panel(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions
 						.class(format!(
 							"w-full {CONTENT_WIDTH} self-center px-7 pt-safe-offset-6 pb-safe-offset-7"
 						))
-						.role(Role::Dialog)
-						.aria_modal(true)
-						.test_id(format!("{prefix}-camera"))
-						.child(label(words.camera_label(), 11, ASH))
-						.child(gap(10))
-						.child(display(title, 34, BONE))
-						.child(gap(14))
-						.child(
-							body(text, 15, BONE)
-								.test_id(format!("{prefix}-camera-body"))
-								.aria_live(Live::Polite),
-						)
-						.child(gap(26))
-						.child(buttons(words, stage, prefix, actions)),
+						.child(column),
 				),
 			),
 		)
@@ -581,6 +677,49 @@ mod tests {
 
 	fn asking() -> Gate {
 		Gate::new(true)
+	}
+
+	#[test]
+	fn a_granted_camera_is_checked_without_asking_the_os_again() {
+		// The second hunt: the camera was granted by the first, so the
+		// blade's press looks at the OS, finds the grant, and never puts the
+		// question again.
+		let mut gate = asking();
+		let checked = gate.ask(Question::Check, 0.0).expect("checked");
+		assert_eq!(gate.stage(), Stage::Asking, "the screen waits on the look");
+		assert!(gate.answer(checked, Some(Access::Granted)));
+		assert_eq!(gate.stage(), Stage::Open);
+		assert!(gate.granted());
+		assert!(
+			gate.ask(Question::Request, 1.0).is_none(),
+			"a granted camera is not asked for a second time"
+		);
+	}
+
+	#[test]
+	fn a_check_that_cannot_tell_a_grant_from_a_refusal_leaves_the_question_to_the_os() {
+		for access in [Some(Access::CanAsk), Some(Access::CannotAsk), None] {
+			let mut gate = asking();
+			let checked = gate.ask(Question::Check, 0.0).expect("checked");
+			assert!(gate.answer(checked, access));
+			assert!(
+				must_ask(access),
+				"{access:?} must go on to the OS's own question"
+			);
+			assert!(!gate.is_open());
+		}
+		assert!(!must_ask(Some(Access::Granted)));
+		assert!(!must_ask(Some(Access::Unsupported)));
+		assert!(!must_ask(Some(Access::Restricted)));
+	}
+
+	#[test]
+	fn a_background_look_does_not_raise_the_panel() {
+		let mut gate = asking();
+		let asked = gate.ask(Question::Status, 0.0).expect("asked");
+		assert_eq!(gate.stage(), Stage::Closed);
+		assert!(gate.answer(asked, Some(Access::Granted)));
+		assert_eq!(gate.stage(), Stage::Open);
 	}
 
 	#[test]
