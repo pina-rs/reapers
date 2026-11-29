@@ -31,6 +31,8 @@ MOVING_PARTS = (
     "arm_r",
     "wing_l",
     "wing_r",
+    "ear_l",
+    "ear_r",
     "tail",
     # The face. Each eye hangs from its own pivot, or both from one when
     # they are a single band, and a brow over each, so the game can widen

@@ -359,6 +359,7 @@ A creature is not skinned. It is built from rigid parts, and the game moves them
 | `leg_fl`, `leg_fr`, `leg_bl`, `leg_br` | Swings them in diagonal pairs. | The shoulders and hips of a four-legged one. |
 | `arm_l`, `arm_r` | Swings them against the legs. | The shoulders. |
 | `wing_l`, `wing_r` | Beats them about the Y axis. | The wing roots. |
+| `ear_l`, `ear_r` | Tips them after the head, so a long ear trails the body and catches up. | The base of each ear. |
 | `tail` | Sways it about the Z axis. | The base of the tail. |
 | `eye_l`, `eye_r` | Scales it: wide in fear, narrowed in fury, squeezed shut at a blow. Made by `creature.eye`. | The middle of each eye, as a child of `head`. |
 | `eyes` | Scales a single band of eyes in height only, so that it never stands off the face. | The middle of the band, as a child of `head`. |

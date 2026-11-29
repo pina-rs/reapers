@@ -11,7 +11,6 @@
 //! foot travels back exactly as fast as the body goes forward, and a body
 //! that stops settles onto its feet where it stands.
 
-use std::f64::consts::PI;
 use std::f64::consts::TAU;
 
 use reapers_rules::Footing;
@@ -33,6 +32,56 @@ pub enum LimbKind {
 	/// An arm or a flipper, which swings against the legs.
 	Arm,
 }
+
+/// How a creature carries its weight, beyond keeping its feet on the ground.
+///
+/// These are not the rules' numbers: they are how the body in the print
+/// answers a step, a leap or a wingbeat. A heavy knuckle-walker puts its
+/// weight down and lets its head follow late; a bird is carried by its wing
+/// stroke; a jointed body braces and settles instead of swaying.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Motion {
+	/// How far the body drops as a foot or knuckle lands, as a share of its
+	/// half height.
+	pub weight: f64,
+	/// How far it rises over the planted foot between steps, as a share of
+	/// its half height.
+	pub heave: f64,
+	/// How far it rolls onto the planted side, in radians.
+	pub shift: f64,
+	/// How sharply the weight crosses from one side to the other: 1 is a
+	/// slow transfer, 4 or more holds it on the planted side.
+	pub transfer: f64,
+	/// How far the head nods after a heavy contact, in radians.
+	pub nod: f64,
+	/// How far a long neck bends after the body, in radians.
+	pub neck: f64,
+	/// How far the ears trail the head, in radians.
+	pub ears: f64,
+	/// How far the body lurches forward on a contact, in radians.
+	pub lurch: f64,
+	/// 0 for an organic body, 1 for one whose joints brace and settle.
+	pub jointed: f64,
+	/// Whether the flippers answer the roll as a counterbalance.
+	pub flippers: bool,
+	/// Whether the wing stroke carries the body.
+	pub wings: bool,
+}
+
+/// A body that carries itself like a plant or a stone.
+const STILL: Motion = Motion {
+	weight: 0.0,
+	heave: 0.0,
+	shift: 0.0,
+	transfer: 1.0,
+	nod: 0.0,
+	neck: 0.0,
+	ears: 0.0,
+	lurch: 0.0,
+	jointed: 0.0,
+	flippers: false,
+	wings: false,
+};
 
 /// One limb on its pivot.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,9 +110,8 @@ pub struct Build {
 	/// The pivot a long neck tips on, when it has one: the head then only
 	/// turns.
 	pub neck: Option<&'static str>,
-	/// How far the body rolls from foot to foot, in radians: a penguin
-	/// waddles.
-	pub waddle: f64,
+	/// How it carries its weight.
+	pub motion: Motion,
 	/// Whether it stands on two legs, which come up in front of it in a
 	/// leap, rather than four, which fold under it.
 	pub upright: bool,
@@ -83,7 +131,9 @@ const fn limb(part: &'static str, kind: LimbKind, phase: f64, length: f64, side:
 }
 
 /// An ape knuckle-walks on a diagonal trot: each forelimb steps with the
-/// hind leg across from it.
+/// hind leg across from it. It is the heaviest body of the five: its weight
+/// goes down on the knuckles, the shoulders answer the roll a little, and
+/// its head follows the drop a few frames late.
 const APE: Build = Build {
 	limbs: &[
 		limb("leg_fl", LimbKind::Fore, 0.0, 0.66, 1.0),
@@ -94,10 +144,24 @@ const APE: Build = Build {
 	leg: 0.42,
 	head: "head",
 	neck: None,
-	waddle: 0.03,
+	motion: Motion {
+		weight: 0.065,
+		heave: 0.008,
+		shift: 0.055,
+		transfer: 2.0,
+		nod: 0.13,
+		neck: 0.0,
+		ears: 0.0,
+		lurch: 0.06,
+		jointed: 0.0,
+		flippers: false,
+		wings: false,
+	},
 	upright: false,
 };
 
+/// A llama is mostly neck. Its legs trot softly while the neck and the ears
+/// trail the body and catch up a beat later.
 const LLAMA: Build = Build {
 	limbs: &[
 		limb("leg_fl", LimbKind::Fore, 0.0, 0.52, 1.0),
@@ -108,12 +172,24 @@ const LLAMA: Build = Build {
 	leg: 0.52,
 	head: "head",
 	neck: Some("neck"),
-	waddle: 0.02,
+	motion: Motion {
+		weight: 0.025,
+		heave: 0.02,
+		shift: 0.03,
+		transfer: 2.5,
+		nod: 0.0,
+		neck: 0.09,
+		ears: 0.16,
+		lurch: 0.03,
+		jointed: 0.0,
+		flippers: false,
+		wings: false,
+	},
 	upright: false,
 };
 
-/// A penguin's legs are stubs: it waddles, rolling onto each foot, and
-/// its flippers swing against its feet.
+/// A penguin's legs are stubs: it waddles, rolling onto each foot and
+/// heaving over it, and its flippers answer the roll as a counterbalance.
 const PENGUIN: Build = Build {
 	limbs: &[
 		limb("leg_l", LimbKind::Fore, 0.0, 0.15, 1.0),
@@ -124,10 +200,25 @@ const PENGUIN: Build = Build {
 	leg: 0.15,
 	head: "head",
 	neck: None,
-	waddle: 0.13,
+	motion: Motion {
+		weight: 0.015,
+		heave: 0.05,
+		shift: 0.13,
+		transfer: 2.6,
+		nod: 0.025,
+		neck: 0.0,
+		ears: 0.0,
+		lurch: 0.02,
+		jointed: 0.0,
+		flippers: true,
+		wings: false,
+	},
 	upright: true,
 };
 
+/// A robot is jointed: each step is a brace, a short drop and a settle, not
+/// a sway. Its weight locks onto the planted side and its arms move in
+/// held steps.
 const ROBOT: Build = Build {
 	limbs: &[
 		limb("leg_l", LimbKind::Fore, 0.0, 0.33, 1.0),
@@ -138,17 +229,33 @@ const ROBOT: Build = Build {
 	leg: 0.33,
 	head: "head",
 	neck: None,
-	waddle: 0.04,
+	motion: Motion {
+		weight: 0.05,
+		heave: 0.004,
+		shift: 0.018,
+		transfer: 5.0,
+		nod: 0.02,
+		neck: 0.0,
+		ears: 0.0,
+		lurch: 0.03,
+		jointed: 1.0,
+		flippers: false,
+		wings: false,
+	},
 	upright: true,
 };
 
-/// A bird flies: it has a head to look with and no legs to walk on.
+/// A bird flies: it has a head to look with, no legs to walk on, and a wing
+/// stroke that carries the body.
 const BIRD: Build = Build {
 	limbs: &[],
 	leg: 0.2,
 	head: "head",
 	neck: None,
-	waddle: 0.0,
+	motion: Motion {
+		wings: true,
+		..STILL
+	},
 	upright: false,
 };
 
@@ -183,6 +290,15 @@ pub struct Carriage {
 	/// The head's turn to the creature's right and its tip down, in
 	/// radians.
 	pub look: (f64, f64),
+	/// The head's nod beyond its gaze, in radians: the weight of a heavy
+	/// step arriving a few frames after the body.
+	pub head_nod: f64,
+	/// A long neck's bend beyond its gaze, in radians: the body moves, the
+	/// neck follows, and the head follows the neck.
+	pub neck_lag: f64,
+	/// The ears' tip beyond the head, in radians: they trail it and catch
+	/// up.
+	pub ears: f64,
 }
 
 impl Carriage {
@@ -194,6 +310,9 @@ impl Carriage {
 		bob: 0.0,
 		limbs: [(0.0, 0.0); MAX_LIMBS],
 		look: (0.0, 0.0),
+		head_nod: 0.0,
+		neck_lag: 0.0,
+		ears: 0.0,
 	};
 }
 
@@ -239,9 +358,19 @@ const DEEP_FALL: f64 = 0.9;
 /// A take-off stretches the body this far, easing back over the first
 /// share of the flight.
 const TAKE_OFF_STRETCH: f64 = 0.08;
-const STRETCH_SHARE: f64 = 0.25;
-/// The legs reach for the landing over the last share of the flight.
-const REACH_SHARE: f64 = 0.3;
+const STRETCH_SHARE: f64 = 0.18;
+/// The legs are tucked this far through the flight, held at the extreme,
+/// and reach for the landing over the last share.
+const TUCK_SHARE: f64 = 0.22;
+const TUCK_HELD: f64 = 0.52;
+const REACH_SHARE: f64 = 0.42;
+/// The frequencies the secondary motion follows at: the head after a heavy
+/// step, a long neck after the body, the head after the neck, and the ears
+/// after the head. Lower is later.
+const NOD_FREQUENCY: f64 = 2.8;
+const NECK_FREQUENCY: f64 = 1.7;
+const HEAD_FREQUENCY: f64 = 1.3;
+const EAR_FREQUENCY: f64 = 1.0;
 /// A move longer than this between two frames is the husk set down
 /// somewhere new, not a step.
 const TELEPORT: f64 = 0.5;
@@ -258,10 +387,10 @@ const BOUNCE_FREQUENCY: f64 = 3.0;
 const CHANGE_BLEND: f64 = 0.12;
 /// How many numbers a carriage holds besides its gaze, which follows on a
 /// spring of its own.
-const CHANNELS: usize = 4 + 2 * MAX_LIMBS;
+const CHANNELS: usize = 7 + 2 * MAX_LIMBS;
 
 /// A smooth step from 0 to 1.
-fn smooth(t: f64) -> f64 {
+pub(crate) fn smooth(t: f64) -> f64 {
 	let t = t.clamp(0.0, 1.0);
 	t * t * (3.0 - 2.0 * t)
 }
@@ -297,6 +426,53 @@ pub fn foot_reach(phase: f64, lively: bool) -> f64 {
 	}
 }
 
+/// Where a jointed foot is in its stride at `phase`: planted at the pace the
+/// body covers ground, then lifted, held a moment, moved, and set down with
+/// a hold before it takes weight again. It is `foot_reach` without the
+/// organic follow-through: a robot does not swing past its mark.
+fn jointed_reach(phase: f64) -> f64 {
+	let phase = phase.rem_euclid(1.0);
+	if phase < 0.5 {
+		1.0 - 4.0 * phase
+	} else {
+		let swung = (phase - 0.5) * 2.0;
+		let moved = ((swung - 0.08) / 0.84).clamp(0.0, 1.0);
+		-1.0 + 2.0 * smooth(moved)
+	}
+}
+
+/// A jointed arm's swing at `phase`: it holds near each end of its travel
+/// and moves quickly between them, where an organic arm eases through the
+/// whole arc.
+fn held_swing(phase: f64) -> f64 {
+	-0.35 * (2.5 * (TAU * phase.rem_euclid(1.0)).cos()).tanh()
+}
+
+/// How much of a step's weight is going down at `phase`, from 1 at a contact
+/// to 0 halfway to the next. A jointed body holds its landing a moment; an
+/// organic one rocks through it.
+fn weight_dip(phase: f64, jointed: f64) -> f64 {
+	let step = (phase * 2.0).rem_euclid(1.0);
+	let contact = 2.0 * step.min(1.0 - step);
+	if jointed > 0.5 {
+		const HOLD: f64 = 0.16;
+		const RELEASE: f64 = 0.5;
+		if contact < HOLD {
+			1.0
+		} else {
+			1.0 - smooth((contact - HOLD) / (RELEASE - HOLD))
+		}
+	} else {
+		(0.5 + 0.5 * (TAU * phase).cos()).powf(1.7)
+	}
+}
+
+/// How far the body has risen over the planted foot at `phase`, from 0 at a
+/// contact to 1 between steps.
+fn weight_heave(phase: f64) -> f64 {
+	(0.5 - 0.5 * (TAU * phase).cos()).powf(1.3)
+}
+
 /// One husk's walk, kept from frame to frame.
 #[derive(Clone, Debug)]
 pub struct Footwork {
@@ -320,6 +496,12 @@ pub struct Footwork {
 	fall: f64,
 	/// The head's turn and tip, as they follow what it looks at.
 	look: [Spring; 2],
+	/// The heavy head's nod after a contact, a long neck's bend after the
+	/// body, the head's answer to the neck, and the ears after the head.
+	nod: Spring,
+	neck: Spring,
+	head: Spring,
+	ears: Spring,
 	/// The state of its walk on the grid, and whether it is in a leap: a
 	/// change of either can change how it is held at once.
 	act: Option<(Option<HuskMotionState>, bool)>,
@@ -354,6 +536,10 @@ impl Footwork {
 			apex: f64::NEG_INFINITY,
 			fall: 0.0,
 			look: [Spring::new(GAZE_FREQUENCY, 0.0); 2],
+			nod: Spring::new(NOD_FREQUENCY, 0.0),
+			neck: Spring::new(NECK_FREQUENCY, 0.0),
+			head: Spring::new(HEAD_FREQUENCY, 0.0),
+			ears: Spring::new(EAR_FREQUENCY, 0.0),
 			act: None,
 			shown: None,
 			change: None,
@@ -416,7 +602,7 @@ impl Footwork {
 			SETTLE_RATE,
 			delta,
 		);
-		let mut carriage = self.walk(build, pose, stride_length);
+		let mut carriage = self.walk(build, pose, stride_length, delta);
 		if let Some(locomotion) = pose.locomotion {
 			self.act(
 				build,
@@ -556,30 +742,93 @@ impl Footwork {
 		covered
 	}
 
-	/// The legs in step with the ground, the waddle and the bob of each
-	/// step, faded in as the body walks.
-	fn walk(&self, build: &Build, pose: &HuskPose, stride_length: f64) -> Carriage {
+	/// The legs in step with the ground, the weight of each step, the roll
+	/// onto the planted side, the lurch, and the secondary motion that
+	/// follows the body late: a heavy head, a long neck, ears.
+	fn walk(&mut self, build: &Build, pose: &HuskPose, stride_length: f64, delta: f64) -> Carriage {
 		let mut carriage = Carriage::REST;
 		let stride = self.stride;
 		if stride <= 1e-3 {
+			// The step has faded out: let the secondary motion settle where
+			// it is rather than freezing mid-nod.
+			self.nod.step(0.0, delta);
+			self.neck.step(0.0, delta);
+			self.head.step(0.0, delta);
+			self.ears.step(0.0, delta);
 			return carriage;
 		}
+		let motion = build.motion;
+		let impact = weight_dip(self.phase, motion.jointed);
+		let heave = weight_heave(self.phase);
+		// A share of the half height: down as the weight lands, up over the
+		// foot it has landed on.
+		carriage.bob = (motion.heave * heave - motion.weight * impact) * stride;
+		// The weight crosses to the planted side. A jointed body locks onto
+		// it; an organic one rolls through.
+		carriage.roll = motion.shift * (motion.transfer * (TAU * self.phase).sin()).tanh() * stride;
+		carriage.pitch = motion.lurch * impact * stride;
 		for (slot, limb) in build.limbs.iter().take(MAX_LIMBS).enumerate() {
 			let phase = self.phase + limb.phase;
-			carriage.limbs[slot].0 = match limb.kind {
+			match limb.kind {
 				LimbKind::Fore | LimbKind::Hind => {
 					// A planted foot goes back half a stride while the body
 					// goes forward half a stride.
 					let leg = limb.length * pose.scale;
 					let reach = (0.25 * stride_length).min(REACH * leg);
-					let along = foot_reach(phase, self.lively) * reach;
-					-(along / leg).clamp(-1.0, 1.0).asin() * stride
+					let along = if motion.jointed > 0.5 {
+						jointed_reach(phase) * reach
+					} else {
+						foot_reach(phase, self.lively) * reach
+					};
+					carriage.limbs[slot].0 = -(along / leg).clamp(-1.0, 1.0).asin() * stride;
 				}
-				LimbKind::Arm => -0.35 * (TAU * phase).cos() * stride,
-			};
+				LimbKind::Arm => {
+					let swing = if motion.jointed > 0.5 {
+						held_swing(phase)
+					} else {
+						-0.35 * (TAU * phase).cos()
+					};
+					carriage.limbs[slot].0 = swing * stride;
+				}
+			}
 		}
-		carriage.roll = build.waddle * (TAU * self.phase).sin() * stride;
-		carriage.bob = 0.04 * (TAU * self.phase * 2.0).cos().mul_add(-0.5, 0.5) * stride;
+		// The shoulders answer the roll on a four-legged body: the planted
+		// forelimb tucks in and the other comes out.
+		if !build.upright && !build.limbs.is_empty() {
+			let answer = -motion.shift * 0.5 * (TAU * self.phase).sin() * stride;
+			for (slot, limb) in build.limbs.iter().take(MAX_LIMBS).enumerate() {
+				if limb.kind == LimbKind::Fore {
+					carriage.limbs[slot].1 += limb.side * answer;
+				}
+			}
+		}
+		// A penguin's flippers are its counterbalance: the one on the side
+		// it is not standing on comes out as the body rolls.
+		if motion.flippers {
+			let planted = (TAU * self.phase).sin();
+			for (slot, limb) in build.limbs.iter().take(MAX_LIMBS).enumerate() {
+				if limb.kind == LimbKind::Arm {
+					let free = (-limb.side * planted).max(0.0);
+					carriage.limbs[slot].1 = limb.side * (0.08 + 0.22 * free) * stride;
+				}
+			}
+		}
+		if !self.lively {
+			self.nod.settle(0.0);
+			self.neck.settle(0.0);
+			self.head.settle(0.0);
+			self.ears.settle(0.0);
+			return carriage;
+		}
+		let contact = motion.nod * impact * stride;
+		if build.neck.is_some() {
+			// The body, the neck, the head and the ears, each one later.
+			carriage.neck_lag = self.neck.step(motion.neck * impact * stride, delta);
+			carriage.head_nod = self.head.step(carriage.neck_lag, delta);
+			carriage.ears = self.ears.step(carriage.head_nod, delta);
+		} else {
+			carriage.head_nod = self.nod.step(contact, delta);
+		}
 		carriage
 	}
 
@@ -608,26 +857,47 @@ impl Footwork {
 				carriage.pitch += 0.12 * smooth(fraction);
 			}
 			HuskMotionState::Crouch => {
-				let gather = smooth(fraction);
+				// It gathers, and holds the gather for the last of the state:
+				// the extreme the print reads before the push.
+				let gather = smooth((fraction / 0.7).min(1.0));
 				carriage.squash *= 1.0 - CROUCH_SQUASH * gather;
-				carriage.pitch += 0.1 * gather;
+				carriage.pitch += 0.12 * gather;
 				brace(build, 0.25 * gather, carriage);
 			}
 			HuskMotionState::Air => {
+				// Push, held tuck, then reach: each a readable silhouette,
+				// while the root goes on following the rules' arc every
+				// frame.
 				let stretch = 1.0 - smooth(fraction / STRETCH_SHARE);
 				carriage.squash *= 1.0 + TAKE_OFF_STRETCH * stretch;
 				// The nose follows the arc: up as it rises, down as it falls.
 				carriage.pitch += (-self.rising / 3.0).atan().clamp(-0.4, 0.4);
-				let folded = (PI * (fraction / (1.0 - REACH_SHARE)).min(1.0)).sin();
+				let folded = if fraction < TUCK_SHARE {
+					smooth(fraction / TUCK_SHARE)
+				} else if fraction < TUCK_HELD {
+					1.0
+				} else {
+					1.0 - smooth((fraction - TUCK_HELD) / 0.18)
+				};
 				let reaching = smooth((fraction - (1.0 - REACH_SHARE)) / REACH_SHARE);
 				tuck(build, folded, reaching, carriage);
 			}
 			HuskMotionState::Land => {
 				let depth = landing_squash(self.fall);
-				let impact = if fraction < 0.25 {
-					smooth(fraction / 0.25)
+				let impact = if build.motion.jointed > 0.5 {
+					// A jointed body takes the landing in one hard step and
+					// holds it before it eases.
+					if fraction < 0.1 {
+						smooth(fraction / 0.1)
+					} else if fraction < 0.32 {
+						1.0
+					} else {
+						1.0 - smooth((fraction - 0.32) / 0.68)
+					}
+				} else if fraction < 0.16 {
+					smooth(fraction / 0.16)
 				} else {
-					1.0 - smooth((fraction - 0.25) / 0.75)
+					1.0 - smooth((fraction - 0.16) / 0.84)
 				};
 				carriage.squash *= 1.0 - depth * impact;
 				brace(build, 0.3 * impact, carriage);
@@ -676,10 +946,18 @@ impl Footwork {
 /// A carriage's numbers besides its gaze, in one order.
 fn channels(carriage: &Carriage) -> [f64; CHANNELS] {
 	let mut all = [0.0; CHANNELS];
-	all[..4].copy_from_slice(&[carriage.squash, carriage.pitch, carriage.roll, carriage.bob]);
+	all[..7].copy_from_slice(&[
+		carriage.squash,
+		carriage.pitch,
+		carriage.roll,
+		carriage.bob,
+		carriage.head_nod,
+		carriage.neck_lag,
+		carriage.ears,
+	]);
 	for (slot, (swing, spread)) in carriage.limbs.iter().enumerate() {
-		all[4 + 2 * slot] = *swing;
-		all[5 + 2 * slot] = *spread;
+		all[7 + 2 * slot] = *swing;
+		all[8 + 2 * slot] = *spread;
 	}
 	all
 }
@@ -687,8 +965,9 @@ fn channels(carriage: &Carriage) -> [f64; CHANNELS] {
 fn set_channels(carriage: &mut Carriage, all: [f64; CHANNELS]) {
 	[carriage.squash, carriage.pitch, carriage.roll, carriage.bob] =
 		[all[0], all[1], all[2], all[3]];
+	[carriage.head_nod, carriage.neck_lag, carriage.ears] = [all[4], all[5], all[6]];
 	for (slot, limb) in carriage.limbs.iter_mut().enumerate() {
-		*limb = (all[4 + 2 * slot], all[5 + 2 * slot]);
+		*limb = (all[7 + 2 * slot], all[8 + 2 * slot]);
 	}
 }
 
@@ -1127,5 +1406,316 @@ mod tests {
 				);
 			}
 		}
+	}
+
+	/// A walk of `vessel` straight ahead for `seconds`, at sixty steps a
+	/// second, once its stride has faded in.
+	fn walked(vessel: Vessel, seconds: f64) -> Vec<Carriage> {
+		let mut footwork = Footwork::new(vessel);
+		let speed = vessel.walk_speed();
+		let mut z = 2.0;
+		let frames = (seconds * 60.0).round() as usize;
+		(0..frames)
+			.map(|_| {
+				z += speed / 60.0;
+				let pose = HuskPose {
+					ground: Some(-1.45),
+					..HuskPose::new(vessel, Vec3::new(0.0, -1.45 + vessel.half_height(), z), 0.0)
+				};
+				footwork.step(&pose, 1.0 / 60.0)
+			})
+			.collect()
+	}
+
+	/// The average of `values`.
+	fn mean(values: &[f64]) -> f64 {
+		values.iter().sum::<f64>() / values.len() as f64
+	}
+
+	/// The lag, in frames, at which `follows` best matches `leads`, searched
+	/// over one cycle: positive means `follows` trails `leads`.
+	fn lag(leads: &[f64], follows: &[f64], most: usize) -> usize {
+		let (leads, follows) = (&leads[most..], &follows[most..]);
+		let mut best = (0, f64::NEG_INFINITY);
+		for shift in 0..=most {
+			let pairs = leads.len().min(follows.len() - shift);
+			let (a, b) = (&leads[..pairs], &follows[shift..shift + pairs]);
+			let (ma, mb) = (mean(a), mean(b));
+			let covariance: f64 = a
+				.iter()
+				.zip(b)
+				.map(|(a, b)| (a - ma) * (b - mb))
+				.sum::<f64>()
+				/ pairs as f64;
+			let va: f64 = a.iter().map(|a| (a - ma).powi(2)).sum();
+			let vb: f64 = b.iter().map(|b| (b - mb).powi(2)).sum();
+			let correlation = if va > 1e-12 && vb > 1e-12 {
+				covariance / (va / pairs as f64 * vb / pairs as f64).sqrt()
+			} else {
+				0.0
+			};
+			if correlation > best.1 {
+				best = (shift, correlation);
+			}
+		}
+		best.0
+	}
+
+	#[test]
+	fn a_heavy_ape_puts_its_weight_down_and_its_head_follows_late() {
+		let carriages = walked(Vessel::Ape, 4.0);
+		let dips: Vec<f64> = carriages.iter().map(|carriage| -carriage.bob).collect();
+		let heads: Vec<f64> = carriages.iter().map(|carriage| carriage.head_nod).collect();
+		let rolls: Vec<f64> = carriages.iter().map(|carriage| carriage.roll).collect();
+		assert!(
+			dips.iter().copied().fold(0.0_f64, f64::max) > 0.02,
+			"the ape does not put its weight down: {dips:?}"
+		);
+		assert!(
+			rolls
+				.iter()
+				.copied()
+				.fold(0.0_f64, |most, roll| most.max(roll.abs()))
+				> 0.03,
+			"the ape does not roll onto a knuckle: {rolls:?}"
+		);
+		let behind = lag(&dips, &heads, 20);
+		assert!(behind >= 2, "the head is not late by two frames: {behind}");
+		let travel = heads.iter().copied().fold(0.0_f64, f64::max)
+			- heads.iter().copied().fold(f64::INFINITY, f64::min);
+		assert!(travel > 0.01, "the head barely moves: {travel}");
+	}
+
+	#[test]
+	fn a_penguin_stands_on_one_foot_at_a_time_and_its_flippers_answer() {
+		let carriages = walked(Vessel::Penguin, 4.0);
+		let rolls: Vec<f64> = carriages.iter().map(|carriage| carriage.roll).collect();
+		let bobs: Vec<f64> = carriages.iter().map(|carriage| carriage.bob).collect();
+		let widest = rolls
+			.iter()
+			.copied()
+			.fold(0.0_f64, |most, roll| most.max(roll.abs()));
+		assert!(widest > 0.08, "the penguin barely waddles: {widest}");
+		// The roll is a weight transfer, not a sine: it spends more of the
+		// stride on the planted foot than crossing over.
+		let planted = rolls
+			.iter()
+			.filter(|roll| roll.abs() > 0.5 * widest)
+			.count();
+		assert!(
+			planted * 2 > rolls.len(),
+			"the penguin spends only {planted} of {} frames on a foot",
+			rolls.len()
+		);
+		// The flipper on the unplanted side comes out, and the two answer the
+		// roll in opposite directions.
+		assert!(
+			carriages.iter().zip(&rolls).any(|(carriage, roll)| {
+				(carriage.limbs[2].1 - carriage.limbs[3].1) * roll.signum() > 0.01
+			}),
+			"the flippers do not answer the roll"
+		);
+		assert!(
+			bobs.iter().copied().fold(f64::INFINITY, f64::min) < -0.01,
+			"the body does not dip onto a planted foot"
+		);
+	}
+
+	#[test]
+	fn a_llama_neck_and_ears_trail_the_body_and_catch_up() {
+		let carriages = walked(Vessel::Llama, 4.0);
+		let bodies: Vec<f64> = carriages.iter().map(|carriage| carriage.pitch).collect();
+		let necks: Vec<f64> = carriages.iter().map(|carriage| carriage.neck_lag).collect();
+		let heads: Vec<f64> = carriages.iter().map(|carriage| carriage.head_nod).collect();
+		let ears: Vec<f64> = carriages.iter().map(|carriage| carriage.ears).collect();
+		let neck_lag = lag(&bodies, &necks, 20);
+		let head_lag = lag(&necks, &heads, 20);
+		let ear_lag = lag(&heads, &ears, 20);
+		assert!(neck_lag >= 2, "the neck is not late: {neck_lag}");
+		assert!(
+			head_lag >= 1,
+			"the head does not trail the neck: {head_lag}"
+		);
+		assert!(ear_lag >= 1, "the ears do not trail the head: {ear_lag}");
+		for (name, values) in [("neck", &necks), ("head", &heads), ("ears", &ears)] {
+			assert!(
+				values.iter().copied().fold(0.0_f64, f64::max) > 0.005,
+				"the {name} is stiff: {values:?}"
+			);
+		}
+	}
+
+	#[test]
+	fn a_robot_braces_joint_by_joint_and_settles_without_a_sway() {
+		let carriages = walked(Vessel::Robot, 4.0);
+		let swings: Vec<f64> = carriages
+			.iter()
+			.map(|carriage| carriage.limbs[0].0)
+			.collect();
+		let bobs: Vec<f64> = carriages.iter().map(|carriage| carriage.bob).collect();
+		// A jointed brace holds its swing at the end of a step, where an
+		// organic limb would still be moving.
+		let held = swings
+			.windows(3)
+			.filter(|window| (window[0] - window[2]).abs() < 0.002 && window[1].abs() > 0.1)
+			.count();
+		assert!(held >= 3, "the robot never braces: {held} held frames");
+		// Its settle is a step, not a rocking chair: the body goes down in a
+		// short drop and holds, so the deep share is briefer than an
+		// organic body's.
+		let deepest = bobs.iter().copied().fold(f64::INFINITY, f64::min);
+		let deep = bobs.iter().filter(|bob| **bob < deepest * 0.5).count();
+		assert!(deep > 0, "the robot's body does not settle");
+		assert!(
+			deep * 3 < bobs.len(),
+			"the robot's settle is a sway: {deep} of {} frames",
+			bobs.len()
+		);
+	}
+
+	#[test]
+	fn for_less_motion_the_secondary_motion_holds_while_the_body_still_walks() {
+		let mut footwork = Footwork::new(Vessel::Llama);
+		footwork.set_lively(false);
+		let speed = Vessel::Llama.walk_speed();
+		let mut z = 2.0;
+		let mut moved = false;
+		for _ in 0..120 {
+			z += speed / 60.0;
+			let pose = HuskPose {
+				ground: Some(-1.45),
+				..HuskPose::new(Vessel::Llama, Vec3::new(0.0, -0.73, z), 0.0)
+			};
+			let carriage = footwork.step(&pose, 1.0 / 60.0);
+			assert_eq!(carriage.head_nod, 0.0);
+			assert_eq!(carriage.neck_lag, 0.0);
+			assert_eq!(carriage.ears, 0.0);
+			moved |= carriage.limbs.iter().any(|limb| limb.0.abs() > 1e-3);
+		}
+		assert!(
+			moved,
+			"the llama still walks for a player who asked for less motion"
+		);
+	}
+
+	#[test]
+	fn every_walker_tucks_and_reaches_through_its_leap() {
+		for vessel in [Vessel::Ape, Vessel::Llama, Vessel::Penguin, Vessel::Robot] {
+			let floor = -1.45;
+			let centre = floor + vessel.half_height();
+			let held = |fraction, height, leaping| {
+				HuskPose {
+					leaping,
+					ground: Some(floor),
+					locomotion: Some(HuskLocomotion {
+						state: HuskMotionState::Air,
+						state_fraction: fraction,
+						support_height: floor,
+						next_foothold: None,
+					}),
+					..HuskPose::new(vessel, Vec3::new(0.0, height, 2.4), 0.0)
+				}
+			};
+			let mut footwork = Footwork::new(vessel);
+			let launched = footwork.step(&held(0.0, centre, true), 1.0 / 60.0);
+			assert!(
+				launched.squash > 1.03,
+				"{vessel:?} does not push off: {}",
+				launched.squash
+			);
+			let mut tucked = Carriage::REST;
+			for _ in 0..4 {
+				tucked = footwork.step(&held(0.35, centre + 0.3, true), 1.0 / 60.0);
+			}
+			let mut reached = Carriage::REST;
+			for _ in 0..20 {
+				reached = footwork.step(&held(0.95, centre, true), 1.0 / 60.0);
+			}
+			let (tuck, reach) = (tucked.limbs[0].0, reached.limbs[0].0);
+			assert!(
+				(tuck - reach).abs() > 0.3,
+				"{vessel:?} does not change silhouette through the leap: {tuck} then {reach}"
+			);
+		}
+	}
+
+	#[test]
+	fn a_leap_gathers_tucks_extends_and_recovers_in_readable_stages() {
+		let vessel = Vessel::Ape;
+		let floor = -1.45;
+		let centre = floor + vessel.half_height();
+		let held = |state, fraction, height, leaping| {
+			HuskPose {
+				leaping,
+				ground: Some(floor),
+				locomotion: Some(HuskLocomotion {
+					state,
+					state_fraction: fraction,
+					support_height: floor,
+					next_foothold: None,
+				}),
+				..HuskPose::new(vessel, Vec3::new(0.0, height, 2.4), 0.0)
+			}
+		};
+		let mut footwork = Footwork::new(vessel);
+		let mut sample = |pose: HuskPose| footwork.step(&pose, 1.0 / 60.0);
+		// Gather: a deep crouch, held at its lowest before the push.
+		let mut gathers = Vec::new();
+		for step in 0..12 {
+			gathers.push(sample(held(
+				HuskMotionState::Crouch,
+				f64::from(step) / 11.0,
+				centre,
+				false,
+			)));
+		}
+		let crouched = gathers.last().unwrap().squash;
+		assert!(crouched < 0.92, "the gather does not compress: {crouched}");
+		assert!(
+			gathers[8..]
+				.iter()
+				.all(|carriage| (carriage.squash - crouched).abs() < 0.02),
+			"the gather is not held before the push: {gathers:?}"
+		);
+		// Flight: a tucked extreme, then an extended one, with the body's
+		// trajectory in between.
+		let mut air = Vec::new();
+		for step in 0..60 {
+			let fraction = f64::from(step) / 59.0;
+			let arc = 4.0 * 0.33 * fraction * (1.0 - fraction);
+			air.push(sample(held(
+				HuskMotionState::Air,
+				fraction,
+				centre + arc,
+				true,
+			)));
+		}
+		let tucked = &air[22];
+		let extended = &air[56];
+		assert!(
+			tucked.limbs[0].0 > 0.4 && extended.limbs[0].0 < -0.35,
+			"the ape does not tuck then reach: {:?} {:?}",
+			tucked.limbs[0],
+			extended.limbs[0]
+		);
+		assert!(
+			air.iter().any(|carriage| carriage.squash > 1.035),
+			"the push does not stretch the body"
+		);
+		// Landing: compression and a recovery, not a snap back to rest.
+		let mut landed = Carriage::REST;
+		for _ in 0..4 {
+			landed = sample(held(HuskMotionState::Land, 0.2, centre, false));
+		}
+		assert!(landed.squash < 0.94, "the landing does not compress");
+		let mut recovered = landed;
+		for _ in 0..12 {
+			recovered = sample(held(HuskMotionState::Recover, 1.0, centre, false));
+		}
+		assert!(
+			(recovered.squash - 1.0).abs() < 0.02,
+			"the recovery does not settle: {}",
+			recovered.squash
+		);
 	}
 }

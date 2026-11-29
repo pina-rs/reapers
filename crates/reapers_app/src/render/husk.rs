@@ -33,6 +33,7 @@ use leptoskit::scene3d::Transform;
 use leptoskit::scene3d::client::Scene;
 use reapers_rules::Gait;
 use reapers_rules::HuntRules;
+use reapers_rules::HuskMotionState;
 use reapers_rules::HuskPose;
 use reapers_rules::Nft;
 use reapers_rules::NftLook;
@@ -43,6 +44,7 @@ use reapers_rules::wrap_angle;
 use super::gait::Carriage;
 use super::gait::Footwork;
 use super::gait::MAX_LIMBS;
+use super::gait::smooth;
 use super::parts::parts;
 use super::print::HuskInk;
 use super::print::Inking;
@@ -128,6 +130,11 @@ const WING_HIGHEST: f64 = 0.64;
 /// over their whole range, and a slow display draws only thirty frames a
 /// second: a quicker beat would flicker there, as a quicker stride would.
 const WING_MOST_BEATS: f64 = 4.0;
+/// How far a wingbeat lifts the body, in metres, and pitches it, in
+/// radians: the rise is the downstroke, so the body is carried by the
+/// stroke rather than bobbing on a clock of its own.
+const WING_LIFT: f64 = 0.035;
+const WING_PITCH: f64 = 0.05;
 const LIMB_MOST: f64 = 0.82;
 const HEAD_TURN_MOST: f64 = 0.35;
 const HEAD_TIP_MOST: f64 = 0.24;
@@ -140,27 +147,39 @@ const TAIL_WAG: f64 = 0.22;
 const TAIL_TELEPORT: f64 = 1.5;
 
 /// How many of the face's pivots and loose parts a creature can have.
-const FACE_PARTS: usize = 8;
+const FACE_PARTS: usize = 10;
 
 /// Which of the face's pivots and loose parts a creature has, beyond its
 /// head, jaw and brows, which every creature has.
+#[allow(
+	clippy::struct_excessive_bools,
+	reason = "each says whether one named part is on the model, not a decision"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Features {
 	/// A band of eyes scaled in height only, rather than two eyes.
 	band: bool,
 	tail: bool,
 	wings: bool,
+	/// A pair of ears on pivots that trail the head.
+	ears: bool,
 }
 
 /// The face and loose parts of `vessel`, or nothing for a stack of relics.
 const fn features(vessel: Vessel) -> Option<Features> {
-	let (band, tail, wings) = match vessel {
-		Vessel::Ape | Vessel::Robot => (false, false, false),
-		Vessel::Llama | Vessel::Penguin => (false, true, false),
-		Vessel::Bird => (true, true, true),
+	let (band, tail, wings, ears) = match vessel {
+		Vessel::Ape | Vessel::Robot => (false, false, false, false),
+		Vessel::Llama => (false, true, false, true),
+		Vessel::Penguin => (false, true, false, false),
+		Vessel::Bird => (true, true, true, false),
 		Vessel::ReliquaryStack => return None,
 	};
-	Some(Features { band, tail, wings })
+	Some(Features {
+		band,
+		tail,
+		wings,
+		ears,
+	})
 }
 
 /// What a husk's face and loose parts show at one instant, on top of its
@@ -181,6 +200,10 @@ struct Expression {
 	tail: f64,
 	/// The wings, raised above rest, in radians.
 	wings: f64,
+	/// How far the wings are swept back on the upstroke, in radians.
+	wing_fold: f64,
+	/// The ears' tip beyond the head, in radians.
+	ears: f64,
 	/// How far the limbs flail beyond their gait, in radians.
 	flail: f64,
 }
@@ -195,6 +218,8 @@ impl Expression {
 		head: (0.0, 0.0),
 		tail: 0.0,
 		wings: 0.0,
+		wing_fold: 0.0,
+		ears: 0.0,
 		flail: 0.0,
 	};
 }
@@ -603,10 +628,14 @@ impl HuskRig {
 		let reaction = &self.reaction;
 		let still = 1.0 - self.frost;
 		let half_height = self.vessel.half_height();
+		let wings = self.gait.build().is_some_and(|build| build.motion.wings);
+		let stroke = (std::f64::consts::TAU * self.beat).sin();
 		let step = if self.tuck > 0.5 {
 			0.0
-		} else if self.vessel.gait() == Gait::Air {
-			0.02 * (std::f64::consts::TAU * self.beat).sin()
+		} else if wings {
+			// The downstroke carries the body; the wing tuck through a leap
+			// leaves the rules' arc alone.
+			WING_LIFT * stroke * (1.0 - self.tuck)
 		} else if walks {
 			carriage.bob * half_height
 		} else {
@@ -616,9 +645,17 @@ impl HuskRig {
 		// Tipped by blows and staggering, and pulled over towards the
 		// reaper as the reap drags it up the arc; turned about its feet so
 		// that it rocks rather than spins about its middle. Its own gait
-		// rolls it from foot to foot and tips it into a leap.
+		// rolls it from foot to foot and tips it into a leap, and a bird's
+		// body pitches with the stroke that carries it.
+		let wing_pitch = if wings && self.tuck <= 0.5 {
+			WING_PITCH * stroke
+		} else {
+			0.0
+		};
 		let lean_x = (reaction.lean_x() - self.away.0 * reaction.drag() + carriage.roll) * still;
-		let lean_z = (reaction.lean_z() - self.away.1 * reaction.drag() + carriage.pitch) * still;
+		let lean_z =
+			(reaction.lean_z() - self.away.1 * reaction.drag() + carriage.pitch + wing_pitch)
+				* still;
 		let squash = (1.0 + reaction.squash() * still) * carriage.squash;
 		let feet = if self.vessel.gait() == Gait::Air {
 			0.0
@@ -849,19 +886,24 @@ impl HuskRig {
 		let right = carriage.look.0 + expression.head.0;
 		let down = carriage.look.1 + expression.head.1;
 		// A long neck takes the tip and the head the turn; otherwise the
-		// head takes both.
+		// head takes both. The neck, the head and the ears each answer the
+		// body a little later: the secondary motion is added here, beyond
+		// the gaze.
 		let (head, neck) = match build.neck {
 			Some(_) => {
 				(
-					axis_angle([0.0, 1.0, 0.0], -right),
-					axis_angle([1.0, 0.0, 0.0], down),
+					multiply(
+						axis_angle([0.0, 1.0, 0.0], -right),
+						axis_angle([1.0, 0.0, 0.0], carriage.head_nod),
+					),
+					axis_angle([1.0, 0.0, 0.0], down + carriage.neck_lag),
 				)
 			}
 			None => {
 				(
 					multiply(
 						axis_angle([0.0, 1.0, 0.0], -right),
-						axis_angle([1.0, 0.0, 0.0], down),
+						axis_angle([1.0, 0.0, 0.0], down + carriage.head_nod),
 					),
 					IDENTITY,
 				)
@@ -935,12 +977,22 @@ impl HuskRig {
 			));
 		}
 		if features.wings {
-			// Each wing rises away from the body on its own side.
+			// Each wing rises away from the body on its own side, and folds
+			// back over the upstroke.
 			for (slot, part, side) in [(6, "wing_l", 1.0), (7, "wing_r", -1.0)] {
+				let rotation = multiply(
+					axis_angle([0.0, 1.0, 0.0], side * expression.wing_fold),
+					axis_angle([0.0, 0.0, 1.0], side * expression.wings),
+				);
+				offsets.push((slot, part, turn(rotation)));
+			}
+		}
+		if features.ears {
+			for (slot, part) in [(8, "ear_l"), (9, "ear_r")] {
 				offsets.push((
 					slot,
 					part,
-					turn(axis_angle([0.0, 0.0, 1.0], side * expression.wings)),
+					turn(axis_angle([1.0, 0.0, 0.0], expression.ears)),
 				));
 			}
 		}
@@ -1001,10 +1053,17 @@ impl HuskRig {
 		};
 		// A calm husk does not tremble: the shiver grows with its fear.
 		let shaken = (reaction.fear() + reaction.death()).min(1.0);
+		// The head is thrown back further than the body, and a bird holds
+		// its head level against the pitch of its wingbeat.
 		let head = if lively {
+			let steady = if self.vessel.gait() == Gait::Air {
+				-WING_PITCH * 0.6 * (std::f64::consts::TAU * self.beat).sin()
+			} else {
+				0.0
+			};
 			(
 				(reaction.shiver() * shaken).clamp(-HEAD_TURN_MOST, HEAD_TURN_MOST),
-				(-0.7 * reaction.head_back()).clamp(-HEAD_TIP_MOST, HEAD_TIP_MOST),
+				(-0.7 * reaction.head_back() + steady).clamp(-HEAD_TIP_MOST, HEAD_TIP_MOST),
 			)
 		} else {
 			(0.0, 0.0)
@@ -1022,7 +1081,7 @@ impl HuskRig {
 			}
 		};
 		self.heading = Some(wound);
-		let waddle = self.gait.build().map_or(0.0, |build| build.waddle);
+		let waddle = self.gait.build().map_or(0.0, |build| build.motion.shift);
 		let wag = if waddle > 0.0 {
 			carriage.roll / waddle * TAIL_WAG
 		} else {
@@ -1035,13 +1094,21 @@ impl HuskRig {
 			self.tail.settle(wound);
 			0.0
 		};
-		// The wings beat as the body rises and falls: down as it lifts.
-		let wings = if lively {
+		// The wings beat as the body rises and falls: down as it lifts, and
+		// folded back as they come up. A leap tucks them and a landing
+		// reaches with them.
+		let (wings, wing_fold) = if lively {
+			let stroke = (std::f64::consts::TAU * self.beat).sin();
 			let middle = f64::midpoint(WING_HIGHEST, WING_LOWEST);
 			let swing = 0.5 * (WING_HIGHEST - WING_LOWEST);
-			middle - swing * (std::f64::consts::TAU * self.beat).sin()
+			let (tuck, reach) = self.wing_transition();
+			(
+				(middle - swing * stroke + 0.16 * tuck - 0.12 * reach)
+					.clamp(WING_LOWEST, WING_HIGHEST),
+				(0.16 * (-stroke).max(0.0) + 0.35 * tuck - 0.10 * reach).clamp(0.0, 0.45),
+			)
 		} else {
-			0.0
+			(0.0, 0.0)
 		};
 		self.expression = Expression {
 			jaw: JAW_DROP * jaw.clamp(0.0, 1.0),
@@ -1051,8 +1118,28 @@ impl HuskRig {
 			head,
 			tail,
 			wings,
+			wing_fold,
+			ears: carriage.ears,
 			flail,
 		};
+	}
+
+	/// How far the wings are tucked at the top of a flight and reaching for
+	/// its landing, from the rules' state.
+	fn wing_transition(&self) -> (f64, f64) {
+		let Some(pose) = self.pose else {
+			return (0.0, 0.0);
+		};
+		if let Some(locomotion) = pose.locomotion
+			&& locomotion.state == HuskMotionState::Air
+		{
+			let fraction = locomotion.state_fraction.clamp(0.0, 1.0);
+			let tuck = smooth((fraction / 0.25).min(1.0))
+				* (1.0 - smooth(((fraction - 0.55) / 0.25).clamp(0.0, 1.0)));
+			let reach = smooth(((fraction - 0.6) / 0.4).clamp(0.0, 1.0));
+			return (tuck, reach);
+		}
+		(if pose.leaping { 0.8 } else { 0.0 }, 0.0)
 	}
 
 	/// Removes the husk from the scene.
@@ -1086,7 +1173,7 @@ struct Posed {
 	head: [i32; 4],
 	neck: [i32; 4],
 	/// The face and loose parts: the jaw, the eyes (or their band), the
-	/// brows, the tail and the wings, in that order.
+	/// brows, the tail, the wings and the ears, in that order.
 	face: [[i32; 10]; FACE_PARTS],
 	shadow: Option<[i32; 10]>,
 	shadow_look: i32,
@@ -2520,8 +2607,139 @@ mod tests {
 				}
 				assert!((one.2.look.0 - two.2.look.0).abs() < 1e-3);
 				assert!((one.2.look.1 - two.2.look.1).abs() < 1e-3);
+				for (name, one, two) in [
+					("head nod", one.2.head_nod, two.2.head_nod),
+					("neck lag", one.2.neck_lag, two.2.neck_lag),
+					("ears", one.2.ears, two.2.ears),
+				] {
+					assert!(
+						(one - two).abs() < 1e-2,
+						"{rate} Hz {name} at {at}: {one} {two}"
+					);
+				}
 			}
 		}
+	}
+
+	#[test]
+	fn a_bird_is_carried_by_its_wing_stroke() {
+		let scene = Scene::new(leptoskit::scene3d::SceneId(61));
+		let mut rig = rig_of(&scene, Vessel::Bird);
+		let mood = HuskMood {
+			speed: Vessel::Bird.bolt_speed(),
+			..HuskMood::default()
+		};
+		let mut pose = HuskPose::new(Vessel::Bird, reapers_rules::Vec3::new(0.0, 0.2, 2.4), 0.0);
+		let mut samples = Vec::new();
+		for frame in 0..240 {
+			pose.position.z += 0.02;
+			rig.place(&pose);
+			rig.animate(&scene, 1.0 / 60.0, mood, HuskPlight::default());
+			scene.take_ops();
+			if frame > 60 {
+				let lift = f64::from(rig.sent.expect("the bird was placed").1.translation[1]);
+				samples.push((rig.beat, lift));
+			}
+		}
+		let lowest = samples
+			.iter()
+			.map(|(_, lift)| *lift)
+			.fold(f64::INFINITY, f64::min);
+		let highest = samples
+			.iter()
+			.map(|(_, lift)| *lift)
+			.fold(f64::NEG_INFINITY, f64::max);
+		assert!(
+			highest - lowest > 0.01,
+			"the wing stroke does not carry the body: {lowest} to {highest}"
+		);
+		// The body is highest at the bottom of the downstroke, not on a
+		// clock of its own.
+		let mean = |near: f64| {
+			let lifts: Vec<f64> = samples
+				.iter()
+				.filter(|(beat, _)| wrap_angle(beat - near).abs() < 0.2)
+				.map(|(_, lift)| *lift)
+				.collect();
+			lifts.iter().sum::<f64>() / lifts.len() as f64
+		};
+		assert!(
+			mean(0.25) > mean(0.75) + 0.01,
+			"the body does not rise on the downstroke: {} against {}",
+			mean(0.25),
+			mean(0.75)
+		);
+	}
+
+	#[test]
+	fn a_bird_tucks_its_wings_in_a_leap_and_reaches_for_the_landing() {
+		let scene = Scene::new(leptoskit::scene3d::SceneId(62));
+		let mut rig = rig_of(&scene, Vessel::Bird);
+		let held = |state, fraction, leaping| {
+			HuskPose {
+				leaping,
+				locomotion: Some(reapers_rules::HuskLocomotion {
+					state,
+					state_fraction: fraction,
+					support_height: -1.45,
+					next_foothold: None,
+				}),
+				..HuskPose::new(Vessel::Bird, reapers_rules::Vec3::new(0.0, 0.2, 2.4), 0.0)
+			}
+		};
+		// Flying level: the wings fold a little on every upstroke and reach
+		// level again on the downstroke.
+		let mut folds = Vec::new();
+		let level = held(reapers_rules::HuskMotionState::Idle, 0.0, false);
+		for _ in 0..120 {
+			rig.place(&level);
+			rig.animate(
+				&scene,
+				1.0 / 60.0,
+				HuskMood::default(),
+				HuskPlight::default(),
+			);
+			scene.take_ops();
+			folds.push(rig.expression.wing_fold);
+		}
+		assert!(
+			folds.iter().copied().fold(0.0_f64, f64::max) > 0.05,
+			"the wings never fold on an upstroke: {folds:?}"
+		);
+		assert!(
+			folds.iter().copied().fold(f64::INFINITY, f64::min) < 1e-9,
+			"the wings never reach on a downstroke: {folds:?}"
+		);
+		// Tucked at the top of a leap, reaching for its landing.
+		let mut tucked = 0.0_f64;
+		for _ in 0..12 {
+			rig.place(&held(reapers_rules::HuskMotionState::Air, 0.3, true));
+			rig.animate(
+				&scene,
+				1.0 / 60.0,
+				HuskMood::default(),
+				HuskPlight::default(),
+			);
+			scene.take_ops();
+			tucked = tucked.max(rig.expression.wing_fold);
+		}
+		let mut reaching = f64::INFINITY;
+		for _ in 0..12 {
+			rig.place(&held(reapers_rules::HuskMotionState::Air, 0.95, true));
+			rig.animate(
+				&scene,
+				1.0 / 60.0,
+				HuskMood::default(),
+				HuskPlight::default(),
+			);
+			scene.take_ops();
+			reaching = reaching.min(rig.expression.wing_fold);
+		}
+		assert!(tucked > 0.25, "the leap does not tuck the wings: {tucked}");
+		assert!(
+			tucked > reaching + 0.1,
+			"the landing does not reach with the wings: {tucked} against {reaching}"
+		);
 	}
 
 	#[test]
@@ -2551,6 +2769,15 @@ mod tests {
 				.chain(
 					if features.wings {
 						["wing_l", "wing_r"].as_slice()
+					} else {
+						&[]
+					}
+					.iter()
+					.copied(),
+				)
+				.chain(
+					if features.ears {
+						["ear_l", "ear_r"].as_slice()
 					} else {
 						&[]
 					}
