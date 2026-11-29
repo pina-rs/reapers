@@ -92,17 +92,6 @@ pub enum Question {
 	Check,
 }
 
-impl Question {
-	/// The question's name, for the developer's transition ring.
-	pub const fn name(self) -> &'static str {
-		match self {
-			Self::Request => "request",
-			Self::Status => "status",
-			Self::Check => "check",
-		}
-	}
-}
-
 /// What a hunt or a rift knows about the camera's permission, and what it has
 /// asked.
 #[derive(Clone, Debug)]
@@ -297,31 +286,13 @@ pub const fn asks() -> bool {
 /// view's own task. The answer is `None` when the platform could not be
 /// asked at all.
 pub fn ask(question: Question, answered: impl FnOnce(Option<Access>) + 'static) {
-	crate::dev::camera_diag::record(format!("{} task started", question.name()));
 	platform::spawn(async move {
 		let access = match question {
 			Question::Request => request().await,
 			Question::Status | Question::Check => status().await,
 		};
-		crate::dev::camera_diag::record(format!(
-			"{} task answered {}",
-			question.name(),
-			describe(access)
-		));
 		answered(access);
 	});
-}
-
-/// An answer or a failure, for the developer's transition ring.
-pub(crate) fn describe(access: Option<Access>) -> &'static str {
-	match access {
-		Some(Access::Granted) => "granted",
-		Some(Access::CanAsk) => "can ask",
-		Some(Access::CannotAsk) => "cannot ask",
-		Some(Access::Restricted) => "restricted",
-		Some(Access::Unsupported) => "unsupported",
-		None => "no answer",
-	}
 }
 
 /// What the app asks of the device, as one seam: the plugins in a native
@@ -336,7 +307,6 @@ mod device {
 	use leptoskit_xr::Xr;
 
 	use super::Access;
-	use super::describe;
 
 	/// Whether this device reads the room with its phone camera: an AR
 	/// phone, or one that turns by its sensors. A headset draws its own
@@ -351,26 +321,17 @@ mod device {
 			static KNOWN: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 		}
 		if let Some(known) = KNOWN.with(std::cell::Cell::get) {
-			crate::dev::camera_diag::record("phone known");
 			return known;
 		}
 		let Ok(xr) = Xr::new() else {
 			return false;
 		};
-		crate::dev::camera_diag::record("capabilities begin");
 		let Ok(capabilities) = xr.capabilities().await else {
-			crate::dev::camera_diag::record("capabilities failed");
 			return false;
 		};
 		let phone = capabilities.supports(Mode::PhoneAr)
 			|| (capabilities.supports(Mode::Orientation)
 				&& !capabilities.supports(Mode::ImmersiveAr));
-		crate::dev::camera_diag::record(format!(
-			"capabilities ok: phone {phone}, ar {}, turning {}, headset {}",
-			capabilities.supports(Mode::PhoneAr),
-			capabilities.supports(Mode::Orientation),
-			capabilities.supports(Mode::ImmersiveAr)
-		));
 		// Only a successful look is kept: a host that failed to answer is
 		// asked again rather than remembered as no phone at all.
 		KNOWN.with(|known| known.set(Some(phone)));
@@ -399,25 +360,18 @@ mod device {
 	}
 
 	pub async fn request() -> Option<Access> {
-		crate::dev::camera_diag::record("request begin");
 		if !phone().await {
-			crate::dev::camera_diag::record("request: not a phone");
 			return Some(Access::Unsupported);
 		}
 		let Ok(permissions) = Permissions::new() else {
 			return Some(Access::Unsupported);
 		};
-		crate::dev::camera_diag::record("plugin request begin");
-		if let Ok(authorization) = permissions.request(Permission::Camera).await {
-			let access = access(authorization);
-			crate::dev::camera_diag::record(format!("plugin request {}", describe(Some(access))));
-			Some(access)
-		} else {
+		match permissions.request(Permission::Camera).await {
+			Ok(authorization) => Some(access(authorization)),
 			// The host has no camera to ask about, or the question could not
 			// be put up: the gate keeps its place rather than assuming a
 			// grant or a refusal.
-			crate::dev::camera_diag::record("plugin request failed");
-			None
+			Err(_) => None,
 		}
 	}
 
@@ -425,14 +379,9 @@ mod device {
 		let Ok(permissions) = Permissions::new() else {
 			return Some(Access::Unsupported);
 		};
-		crate::dev::camera_diag::record("plugin status begin");
-		if let Ok(authorization) = permissions.status(Permission::Camera).await {
-			let access = access(authorization);
-			crate::dev::camera_diag::record(format!("plugin status {}", describe(Some(access))));
-			Some(access)
-		} else {
-			crate::dev::camera_diag::record("plugin status failed");
-			None
+		match permissions.status(Permission::Camera).await {
+			Ok(authorization) => Some(access(authorization)),
+			Err(_) => None,
 		}
 	}
 
@@ -533,31 +482,6 @@ pub fn panel(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions
 		Stage::Waiting => (words.camera_waiting_title(), words.camera_waiting_body()),
 		Stage::Closed | Stage::Open => (words.camera_label(), ""),
 	};
-	let mut column = View()
-		.role(Role::Dialog)
-		.aria_modal(true)
-		.test_id(format!("{prefix}-camera"))
-		.child(label(words.camera_label(), 11, ASH))
-		.child(gap(10))
-		.child(display(title, 34, BONE))
-		.child(gap(14))
-		.child(
-			body(text, 15, BONE)
-				.test_id(format!("{prefix}-camera-body"))
-				.aria_live(Live::Polite),
-		)
-		.child(gap(26))
-		.child(buttons(words, stage, prefix, actions));
-	// The developer's transition ring, while a physical run is being read.
-	// A player never sees it: it is empty, and nothing records, in a release.
-	let diag = crate::dev::camera_diag::line();
-	if !diag.is_empty() {
-		column = column.child(gap(18)).child(
-			body(diag, 10, ASH)
-				.class("font-[var(--figures)]")
-				.test_id(format!("{prefix}-camera-diag")),
-		);
-	}
 	View()
 		.class("absolute inset-0 pt-safe pb-safe bg-[#16121ad1]")
 		.child(
@@ -567,7 +491,20 @@ pub fn panel(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions
 						.class(format!(
 							"w-full {CONTENT_WIDTH} self-center px-7 pt-safe-offset-6 pb-safe-offset-7"
 						))
-						.child(column),
+						.role(Role::Dialog)
+						.aria_modal(true)
+						.test_id(format!("{prefix}-camera"))
+						.child(label(words.camera_label(), 11, ASH))
+						.child(gap(10))
+						.child(display(title, 34, BONE))
+						.child(gap(14))
+						.child(
+							body(text, 15, BONE)
+								.test_id(format!("{prefix}-camera-body"))
+								.aria_live(Live::Polite),
+						)
+						.child(gap(26))
+						.child(buttons(words, stage, prefix, actions)),
 				),
 			),
 		)

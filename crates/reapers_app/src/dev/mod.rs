@@ -6,7 +6,6 @@
 //! in the translations, so they can be shown to anyone.
 
 pub mod arms;
-pub mod camera_diag;
 pub mod drawn_room;
 pub mod kit;
 pub mod probe;

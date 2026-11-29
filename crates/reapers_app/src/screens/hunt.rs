@@ -278,7 +278,6 @@ fn settle(game: Game, brief: HuntBrief, log: HuntLog, outcome: HuntOutcome) {
 
 /// Leaves the hunt, and forgets it, so the next is fought afresh.
 pub fn leave(game: Game) {
-	crate::dev::camera_diag::record("hunt leave");
 	crate::hunt::view::clear();
 	stage().set(None);
 	game.play(Score::Sanctum);

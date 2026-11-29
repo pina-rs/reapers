@@ -59,7 +59,6 @@ use super::pose::Sensor;
 use super::pose::Tracking;
 use super::xr::Shared;
 use super::xr::follow;
-use crate::dev::camera_diag;
 use crate::dev::room_overlay::RoomOverlay;
 use crate::l10n::Messages;
 use crate::l10n::use_l10n;
@@ -264,7 +263,6 @@ thread_local! {
 /// immediately and the next hunt starts fresh.
 pub fn clear() {
 	if let Some(hunt) = CURRENT.with_borrow_mut(Option::take) {
-		camera_diag::record("view clear");
 		let mut state = hunt.borrow_mut();
 		state.shared.done.set(true);
 		state.mounted = 0;
@@ -471,7 +469,6 @@ impl HuntState {
 		if self.started {
 			return;
 		}
-		camera_diag::record("blade pressed");
 		if self.autoplay || self.camera.is_open() {
 			self.start_hunt();
 			return;
@@ -487,7 +484,6 @@ impl HuntState {
 			return;
 		}
 		self.started = true;
-		camera_diag::record("start hunt");
 		#[cfg(test)]
 		{
 			self.starts += 1;
@@ -542,15 +538,9 @@ impl HuntState {
 	fn ask_camera(&mut self, question: camera::Question) {
 		let weak = self.me.clone();
 		let Some(asked) = self.camera.ask(question, self.seconds) else {
-			camera_diag::record(format!(
-				"ask {} skipped at {:?}",
-				question.name(),
-				self.camera.stage()
-			));
 			return;
 		};
 		self.camera_asked = Some((asked, question));
-		camera_diag::record(format!("asked {} #{asked}", question.name()));
 		camera::ask(question, move |answer| {
 			if let Some(view) = weak.upgrade() {
 				view.borrow_mut().camera_answered(asked, answer);
@@ -565,7 +555,6 @@ impl HuntState {
 	/// `Unknown` for a permission it cannot classify, both need that.
 	fn camera_answered(&mut self, asked: u64, answer: Option<camera::Access>) {
 		if self.shared.done.get() {
-			camera_diag::record("answer dropped: hunt done");
 			return;
 		}
 		let question = self
@@ -573,15 +562,9 @@ impl HuntState {
 			.filter(|(generation, _)| *generation == asked)
 			.map(|(_, question)| question);
 		if !self.camera.answer(asked, answer) {
-			camera_diag::record(format!("answer {asked} stale"));
 			return;
 		}
 		self.camera_asked = None;
-		camera_diag::record(format!(
-			"answer #{asked}: {} -> {:?}",
-			camera::describe(answer),
-			self.camera.stage()
-		));
 		if question == Some(camera::Question::Check)
 			&& !self.camera.is_open()
 			&& camera::must_ask(answer)
@@ -623,7 +606,6 @@ impl HuntState {
 	/// The player chose the sensors and a finger: the hunt begins, and no
 	/// session asks for the camera's picture.
 	fn without_camera(&mut self) {
-		camera_diag::record("without camera");
 		self.camera_asked = None;
 		self.camera.without_camera();
 		self.start_hunt();
@@ -635,12 +617,9 @@ impl HuntState {
 	fn open_camera_settings(&mut self) {
 		let weak = self.me.clone();
 		platform::spawn(async move {
-			camera_diag::record("settings begin");
 			if !camera::open_settings().await {
-				camera_diag::record("settings unavailable");
 				return;
 			}
-			camera_diag::record("settings opened");
 			if let Some(view) = weak.upgrade() {
 				let mut view = view.borrow_mut();
 				let seconds = view.seconds;
@@ -1198,11 +1177,9 @@ impl HuntState {
 		(quantum(eye.x), quantum(eye.y), quantum(eye.z)).hash(&mut hasher);
 		// The room's picture and the camera's question change what is drawn
 		// without moving the phone: the picture replaces the veil, and each
-		// step of the question is its own panel. The developer's transition
-		// ring is part of the fingerprint so the overlay follows it too.
+		// step of the question is its own panel.
 		self.shared.live.borrow().camera.hash(&mut hasher);
 		std::mem::discriminant(&self.camera.stage()).hash(&mut hasher);
-		camera_diag::revision().hash(&mut hasher);
 		self.banner
 			.as_ref()
 			.map(|(banner, _)| banner.text.as_str())
@@ -1257,7 +1234,6 @@ fn mount(hunt: &Rc<RefCell<HuntState>>) {
 	let unmount = send_wrapper::SendWrapper::new(Rc::downgrade(hunt));
 	reactive_graph::owner::on_cleanup(move || {
 		if let Some(hunt) = unmount.take().upgrade() {
-			camera_diag::record("view unmounted");
 			let mut hunt = hunt.borrow_mut();
 			hunt.mounted = hunt.mounted.saturating_sub(1);
 		}
@@ -1588,9 +1564,6 @@ fn scan(state: &HuntState, trace: &SigilTrace) -> Element {
 			ASH,
 		));
 	}
-	if let Some(diag) = camera_diag_line() {
-		column = column.child(gap(6)).child(diag);
-	}
 	View().class("absolute inset-0").child(
 		View()
 			.class("absolute left-3 right-3 top-0 pt-2 pt-safe")
@@ -1717,51 +1690,37 @@ fn aligning(state: &HuntState) -> Element {
 	let practice = state.brief.is_practice();
 	let line = aligning_line(&*words, state);
 
-	let mut panel = View()
-		.class(format!("px-3 pt-2 pb-3 rounded-[8px] {SCRIM}"))
-		.test_id("hunt-aligning")
-		.child(
-			View()
-				.class("flex-row items-center gap-2")
-				.child(retreat_button(state.audio))
-				.child(
-					View()
-						.class("flex-1")
-						.child(label(words.scan_label(), 11, ASH))
-						.child(gap(4))
-						.child(display(
-							if practice {
-								words.practice_scan_title()
-							} else {
-								words.scan_title()
-							},
-							26,
-							BONE,
-						)),
-				),
-		)
-		.child(gap(8))
-		.child(body(line, 14, BONE).aria_live(leptoskit::native::Live::Polite));
-	if let Some(diag) = camera_diag_line() {
-		panel = panel.child(gap(8)).child(diag);
-	}
-
 	View().class("absolute inset-0").child(
 		View()
 			.class("absolute left-3 right-3 top-0 pt-2 pt-safe")
-			.child(panel),
+			.child(
+				View()
+					.class(format!("px-3 pt-2 pb-3 rounded-[8px] {SCRIM}"))
+					.test_id("hunt-aligning")
+					.child(
+						View()
+							.class("flex-row items-center gap-2")
+							.child(retreat_button(state.audio))
+							.child(
+								View()
+									.class("flex-1")
+									.child(label(words.scan_label(), 11, ASH))
+									.child(gap(4))
+									.child(display(
+										if practice {
+											words.practice_scan_title()
+										} else {
+											words.scan_title()
+										},
+										26,
+										BONE,
+									)),
+							),
+					)
+					.child(gap(8))
+					.child(body(line, 14, BONE).aria_live(leptoskit::native::Live::Polite)),
+			),
 	)
-}
-
-/// The developer's camera transitions, while a physical run is being read:
-/// never a word a player reads outside a debug build.
-fn camera_diag_line() -> Option<Element> {
-	let line = camera_diag::line();
-	(!line.is_empty()).then(|| {
-		body(line, 10, ASH)
-			.class("font-[var(--figures)]")
-			.test_id("camera-diag")
-	})
 }
 
 /// What stands between the player and the hunt: which husk it is, and the
