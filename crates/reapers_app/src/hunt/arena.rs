@@ -286,20 +286,18 @@ impl Arena {
 		{
 			return Vec3::ZERO;
 		}
-		if !self.camera_picture {
-			return Vec3::ZERO;
-		}
+		self.room_anchor
+			.or(self.world_origin)
+			.map_or(Vec3::ZERO, |anchor| self.eye_in_room(anchor))
+	}
 
-		match (self.room_anchor.or(self.world_origin), self.platform_eye) {
-			(Some(anchor), Some(eye)) => {
-				reapers_world::from_platform([
-					eye[0] - anchor[0],
-					eye[1] - anchor[1],
-					eye[2] - anchor[2],
-				])
-			}
-			_ => Vec3::ZERO,
-		}
+	/// Projects a proposed practice room from the current camera eye.
+	pub(super) fn eye_in_room(&self, anchor: [f64; 3]) -> Vec3 {
+		let Some(eye) = self.platform_eye.filter(|_| self.camera_picture) else {
+			return Vec3::ZERO;
+		};
+
+		reapers_world::from_platform([eye[0] - anchor[0], eye[1] - anchor[1], eye[2] - anchor[2]])
 	}
 
 	/// Points the scene's camera along `pose`, sending it only when it moved.
