@@ -83,6 +83,7 @@ pub use hunt::hunt_input::Eye;
 pub use hunt::hunt_input::HuntInput;
 pub use hunt::hunt_input::HuntLog;
 pub use hunt::hunt_input::HuntLogError;
+pub use hunt::hunt_input::HuntLogRules;
 pub use hunt::hunt_plan::HuntPlan;
 pub use hunt::hunt_sim::HuntSim;
 pub use hunt::hunt_sim::IllFormedPlan;

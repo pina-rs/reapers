@@ -130,6 +130,7 @@ pub fn autoplay_log(brief: &HuntBrief, difficulty: Difficulty) -> Option<(HuntLo
 			inputs: bot.recorded,
 			plan: HuntPlan::OPEN,
 			difficulty,
+			rules: reapers_rules::HuntLogRules::Current,
 		},
 		outcome,
 	))
