@@ -9,6 +9,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::rc::Weak;
 use std::sync::Arc;
 
 use leptoskit::prelude::*;
@@ -30,6 +31,8 @@ use reapers_world::RoomSurvey;
 use reapers_world::sigil_plan;
 
 use super::arena::Arena;
+use super::camera;
+use super::camera::Gate;
 use super::controller::Fight;
 use super::controller::HuntController;
 use super::controller::PauseStatus;
@@ -118,6 +121,10 @@ pub enum Stage {
 }
 
 /// Everything a hunt keeps between renders.
+#[allow(
+	clippy::struct_excessive_bools,
+	reason = "each is one thing the hunt is doing"
+)]
 pub struct HuntState {
 	pub brief: HuntBrief,
 	pub difficulty: Difficulty,
@@ -159,6 +166,18 @@ pub struct HuntState {
 	teacher: Option<Teacher>,
 	/// Where what was learned is kept.
 	prefs: Option<Rc<dyn Prefs>>,
+	/// The camera's permission, settled before the platform is followed.
+	camera: Gate,
+	/// Whether `follow` has been called: the platform is followed once, and
+	/// a second press of the blade starts nothing.
+	started: bool,
+	/// The hunt as the tasks it starts find it, so an answer that arrives
+	/// after it has gone is dropped.
+	me: Weak<RefCell<HuntState>>,
+	/// How many hunts this state has started: a duplicate would follow the
+	/// platform twice and hold the camera behind itself.
+	#[cfg(test)]
+	starts: u32,
 }
 
 thread_local! {
@@ -303,6 +322,11 @@ impl HuntState {
 			overlay: None,
 			teacher,
 			prefs,
+			camera: Gate::new(camera::asks()),
+			started: false,
+			me: Weak::new(),
+			#[cfg(test)]
+			starts: 0,
 		}
 	}
 
@@ -356,11 +380,36 @@ impl HuntState {
 		}
 	}
 
-	/// The threshold is crossed: the platform is asked for (this is a
-	/// press, which browsers ask for), and the sigil waits for the pose of
-	/// the source actually in use. A hunt that plays itself has no sigil to
-	/// trace.
+	/// The threshold is crossed. The camera's permission is settled first,
+	/// because a session that opens without its picture stays that way for
+	/// the whole hunt; a hunt that plays itself, and a host with nothing to
+	/// ask, go straight on.
 	fn begin(&mut self) {
+		if self.started {
+			return;
+		}
+		if self.autoplay || self.camera.is_open() {
+			self.start_hunt();
+			return;
+		}
+		self.ask_camera(camera::Question::Request);
+	}
+
+	/// The platform is asked for (this is a press, which browsers ask for),
+	/// and the sigil waits for the pose of the source actually in use. A hunt
+	/// that plays itself has no sigil to trace.
+	fn start_hunt(&mut self) {
+		if self.started {
+			return;
+		}
+		self.started = true;
+		#[cfg(test)]
+		{
+			self.starts += 1;
+		}
+		// A hunt without the camera's picture never asks a session for it,
+		// and never opens it behind the player's back when a grant arrives.
+		self.shared.camera_declined.set(self.camera.without());
 		follow(&self.shared);
 		let vessel = self.brief.nft.collection.vessel();
 		// A new reading starts its own frame: the first picture it accepts
@@ -401,6 +450,83 @@ impl HuntState {
 		}
 		self.stage = Stage::Aligning;
 		self.aligning_for = 0.0;
+	}
+
+	/// Asks the platform `question` about the camera, if the gate wants one,
+	/// and takes its answer on the task that asked.
+	fn ask_camera(&mut self, question: camera::Question) {
+		let weak = self.me.clone();
+		let Some(asked) = self.camera.ask(question, self.seconds) else {
+			return;
+		};
+		camera::ask(question, move |answer| {
+			if let Some(view) = weak.upgrade() {
+				view.borrow_mut().camera_answered(asked, answer);
+			}
+		});
+		self.drawn.update(|drawn| *drawn += 1);
+	}
+
+	/// What the platform said, if it was the answer to the question still
+	/// being waited on.
+	fn camera_answered(&mut self, asked: u64, answer: Option<camera::Access>) {
+		if self.shared.done.get() || !self.camera.answer(asked, answer) {
+			return;
+		}
+		// A grant that arrives while a session is already running without
+		// the picture asks that session for it again, rather than needing a
+		// hunt that starts after it.
+		if self.camera.granted()
+			&& self.shared.active.get()
+			&& !self.shared.live.borrow().camera
+			&& !self.camera.without()
+		{
+			self.shared.reopen_camera.set(true);
+		}
+		if self.camera.is_open() {
+			self.start_hunt();
+		}
+		self.drawn.update(|drawn| *drawn += 1);
+	}
+
+	/// Looks at the camera again while the player is in the settings, or
+	/// while a running session has no picture to show.
+	fn poll_camera(&mut self, delta: f64) {
+		if self.autoplay {
+			return;
+		}
+		let live_without_picture = {
+			let live = self.shared.live.borrow();
+			self.started && self.shared.active.get() && !live.camera
+		};
+		if let Some(question) = self.camera.due(delta, self.seconds, live_without_picture) {
+			self.ask_camera(question);
+		}
+	}
+
+	/// The player chose the sensors and a finger: the hunt begins, and no
+	/// session asks for the camera's picture.
+	fn without_camera(&mut self) {
+		self.camera.without_camera();
+		self.start_hunt();
+		self.drawn.update(|drawn| *drawn += 1);
+	}
+
+	/// Opens this app's page in the phone's settings, and watches for the
+	/// grant once the player comes back.
+	fn open_camera_settings(&mut self) {
+		let weak = self.me.clone();
+		platform::spawn(async move {
+			if !camera::open_settings().await {
+				return;
+			}
+			if let Some(view) = weak.upgrade() {
+				let mut view = view.borrow_mut();
+				let seconds = view.seconds;
+				view.camera.settings_opened(seconds);
+				view.drawn.update(|drawn| *drawn += 1);
+			}
+		});
 	}
 
 	/// Hangs the sigil around the first pose of the source in use, with its
@@ -503,6 +629,7 @@ impl HuntState {
 		self.arena.aspect = self.size.0 / self.size.1;
 		self.arena.height = self.size.1;
 		self.seconds += delta;
+		self.poll_camera(delta);
 		let live_pose = {
 			let mut live = self.shared.live.borrow_mut();
 			live.advance(delta);
@@ -728,6 +855,11 @@ impl HuntState {
 		}
 		let eye = self.arena.eye();
 		(quantum(eye.x), quantum(eye.y), quantum(eye.z)).hash(&mut hasher);
+		// The room's picture and the camera's question change what is drawn
+		// without moving the phone: the picture replaces the veil, and each
+		// step of the question is its own panel.
+		self.shared.live.borrow().camera.hash(&mut hasher);
+		std::mem::discriminant(&self.camera.stage()).hash(&mut hasher);
 		self.banner
 			.as_ref()
 			.map(|(banner, _)| banner.text.as_str())
@@ -808,6 +940,7 @@ fn hunt_for(props: &HuntViewProps) -> Rc<RefCell<HuntState>> {
 		hunt.borrow().shared.done.set(true);
 	}
 	let hunt = Rc::new(RefCell::new(HuntState::new(props)));
+	hunt.borrow_mut().me = Rc::downgrade(&hunt);
 	CURRENT.with_borrow_mut(|current| *current = Some(hunt.clone()));
 	hunt
 }
@@ -816,6 +949,7 @@ fn hunt_for(props: &HuntViewProps) -> Rc<RefCell<HuntState>> {
 pub fn hunt_view(props: &HuntViewProps) -> Element {
 	let hunt = hunt_for(props);
 	mount(&hunt);
+	let words = use_l10n();
 	let state = hunt.borrow();
 	// Drawn again whenever the hunt says something changed.
 	let _ = state.drawn.get();
@@ -897,6 +1031,22 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 		root = root.child(viewmodel_marks());
 	}
 	root = match &state.stage {
+		// The camera's question stands in the blade's way: until it is
+		// answered, the briefing's own button is not the next press.
+		Stage::Briefing if state.camera.blocks() => {
+			root.child(camera::panel(
+				&*words,
+				state.camera.stage(),
+				"hunt",
+				&camera::Actions::new(
+					camera_allow,
+					camera_settings,
+					camera_check,
+					camera_without,
+					camera_back,
+				),
+			))
+		}
 		Stage::Briefing => root.child(briefing(&state, props)),
 		Stage::Aligning => root.child(aligning(state.audio)),
 		Stage::Tracing(trace) => root.child(scan(&state, trace)),
@@ -904,6 +1054,31 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 		Stage::Finished => root,
 	};
 	root
+}
+
+/// Asks the OS once more, on the player's own press.
+fn camera_allow() {
+	with_hunt(|hunt| hunt.ask_camera(camera::Question::Request));
+}
+
+/// Looks at the OS without asking anything of the player.
+fn camera_check() {
+	with_hunt(|hunt| hunt.ask_camera(camera::Question::Status));
+}
+
+fn camera_settings() {
+	with_hunt(HuntState::open_camera_settings);
+}
+
+fn camera_without() {
+	with_hunt(HuntState::without_camera);
+}
+
+fn camera_back() {
+	// `retreat` tears the hunt down through `clear`, which borrows the state
+	// again: the audio is copied out first.
+	let audio = current().and_then(|hunt| hunt.borrow().audio);
+	retreat(audio);
 }
 
 fn retreat_button(audio: Option<crate::state::Game>) -> Element {
@@ -1270,6 +1445,94 @@ mod tests {
 			on_finished: Arc::new(|_, _| {}),
 			on_difficulty: None,
 		})
+	}
+
+	/// A hunt whose host asks about the camera, as a phone does.
+	fn gated() -> Rc<RefCell<HuntState>> {
+		let hunt = Rc::new(RefCell::new(hunt()));
+		{
+			let mut state = hunt.borrow_mut();
+			state.camera = Gate::new(true);
+			state.me = Rc::downgrade(&hunt);
+		}
+		hunt
+	}
+
+	#[test]
+	fn a_blocked_camera_holds_the_hunt_at_the_threshold() {
+		let hunt = gated();
+		let mut state = hunt.borrow_mut();
+		state.begin();
+
+		assert_eq!(state.camera.stage(), camera::Stage::Asking);
+		assert_eq!(state.stage, Stage::Briefing);
+		assert!(!state.started);
+
+		let asked = state.camera.asked();
+		state.camera_answered(asked, Some(camera::Access::CannotAsk));
+
+		assert_eq!(state.camera.stage(), camera::Stage::Blocked);
+		assert_eq!(state.stage, Stage::Briefing);
+		assert!(!state.started, "no session starts behind the panel");
+		assert!(!state.shared.camera_declined.get());
+	}
+
+	#[test]
+	fn a_granted_camera_starts_the_hunt_once_and_a_refusal_can_still_hunt_without_it() {
+		let hunt = gated();
+		{
+			let mut state = hunt.borrow_mut();
+			state.begin();
+			let asked = state.camera.asked();
+			state.camera_answered(asked, Some(camera::Access::Granted));
+
+			assert!(state.started);
+			assert_eq!(state.stage, Stage::Aligning);
+			assert_eq!(state.starts, 1);
+			assert!(!state.shared.camera_declined.get());
+
+			state.begin();
+			assert_eq!(state.starts, 1, "a second press follows the platform once");
+		}
+
+		let hunt = gated();
+		let mut state = hunt.borrow_mut();
+		state.begin();
+		let asked = state.camera.asked();
+		state.camera_answered(asked, Some(camera::Access::CannotAsk));
+		state.without_camera();
+
+		assert!(state.started);
+		assert_eq!(state.stage, Stage::Aligning);
+		assert!(state.shared.camera_declined.get());
+	}
+
+	#[test]
+	fn an_answer_that_arrives_after_the_hunt_has_gone_starts_nothing() {
+		let hunt = gated();
+		let mut state = hunt.borrow_mut();
+		state.begin();
+		let asked = state.camera.asked();
+
+		state.shared.done.set(true);
+		state.camera_answered(asked, Some(camera::Access::Granted));
+
+		assert!(!state.started);
+		assert_eq!(state.camera.stage(), camera::Stage::Asking);
+	}
+
+	#[test]
+	fn the_camera_and_its_question_change_what_the_hunt_draws_at_rest() {
+		let mut hunt = hunt();
+		let before = hunt.fingerprint();
+		hunt.shared.live.borrow_mut().camera = true;
+		let picture = hunt.fingerprint();
+		assert_ne!(before, picture, "the room's picture replaces the veil");
+
+		hunt.camera = Gate::new(true);
+		hunt.begin();
+		let asking = hunt.fingerprint();
+		assert_ne!(picture, asking, "the question is a panel of its own");
 	}
 
 	#[test]

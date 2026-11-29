@@ -617,6 +617,23 @@ fn a_hunt_for_an_unknown_husk_says_so() {
 }
 
 #[test]
+fn a_hunt_asks_nothing_of_a_host_with_no_camera_permission() {
+	// The browser, a desktop and this test host have no camera permission
+	// to ask about: the blade's press starts the hunt exactly as before.
+	let mut harness = Harness::offline();
+	harness.open(Route::Practice);
+	assert!(harness.has("hunt-begin"), "{}", harness.tester.tree());
+	assert!(!harness.has("hunt-camera"), "{}", harness.tester.tree());
+	harness.tap("hunt-begin");
+	assert!(!harness.has("hunt-camera"), "{}", harness.tester.tree());
+	assert!(
+		harness.has("hunt-aligning"),
+		"the hunt follows the finger at once\n{}",
+		harness.tester.tree()
+	);
+}
+
+#[test]
 fn a_practice_hunt_fought_by_the_rules_own_player_ends_in_a_verdict() {
 	let mut harness = Harness::autoplay();
 	harness.open(Route::Practice);

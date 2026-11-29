@@ -69,6 +69,15 @@ pub struct Shared {
 	pub room_frame: Rc<Cell<Option<[f64; 3]>>>,
 	/// Set when the hunt is over and the platform can be let go.
 	pub done: Rc<Cell<bool>>,
+	/// The player chose to hunt without the camera's picture: no session asks
+	/// for it, and a grant made later never opens it behind their back.
+	pub camera_declined: Rc<Cell<bool>>,
+	/// Set when the camera's permission arrives after a session opened
+	/// without its picture: the task asks the running session for it again.
+	pub reopen_camera: Rc<Cell<bool>>,
+	/// Whether a session is running: the view watches one that opened
+	/// without the picture.
+	pub active: Rc<Cell<bool>>,
 	/// The scene a headset draws into its own frames: the hunt's `Scene3d`.
 	pub scene: Option<u32>,
 }
@@ -87,7 +96,6 @@ pub fn follow(shared: &Shared) {
 
 #[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
 mod platform {
-	use std::cell::Cell;
 	use std::rc::Rc;
 	use std::time::Duration;
 
@@ -138,6 +146,12 @@ mod platform {
 	/// How long a finger rests on the screen before it is holding the art
 	/// ready rather than striking, in seconds.
 	const HOLD_SECONDS: f64 = 0.35;
+
+	/// How long the session may go without a frame before the task looks at
+	/// its own clock again. A session whose platform stopped delivering
+	/// frames (a backgrounded app, a session the host paused) must never
+	/// hold the next hunt behind the camera lock.
+	const FRAME_WAIT: Duration = Duration::from_millis(500);
 
 	/// How far apart, in seconds, the room is looked at while it is read.
 	const LOOK_EVERY: f64 = 0.8;
@@ -190,59 +204,50 @@ mod platform {
 		Some(eye - floor)
 	}
 
-	async fn start(xr: Xr, done: &Cell<bool>) -> Option<(leptoskit_xr::Session, Tracking)> {
-		if done.get() {
+	/// The features a session asks for: the room's planes, depth and hits,
+	/// and the camera's picture unless the player chose to hunt without it.
+	fn features(shared: &Shared) -> Features {
+		let mut features = Features::PLANES | Features::DEPTH | Features::HIT_TEST;
+		if !shared.camera_declined.get() {
+			features = features | Features::CAMERA_IMAGE;
+		}
+		features
+	}
+
+	async fn start(
+		xr: Xr,
+		shared: &Shared,
+	) -> Option<(leptoskit_xr::Session, Tracking, SessionConfig)> {
+		if shared.done.get() {
 			return None;
 		}
 		let capabilities = xr.capabilities().await.ok()?;
 		for mode in MODES {
-			if done.get() {
+			if shared.done.get() {
 				return None;
 			}
 			if !capabilities.supports(mode) {
 				continue;
 			}
-			#[cfg_attr(not(feature = "native"), allow(unused_mut))]
-			let Ok(mut ready) = xr.prepare(mode, false).await else {
+			// The camera's permission was settled before this task began (it
+			// is the gate's job, and its prompt belongs to the player's
+			// press). Asking here again is what used to keep a denied phone
+			// in a pictureless session: a `NeedsPermission` now only means
+			// this mode cannot start.
+			let Ok(ready) = xr.prepare(mode, false).await else {
 				continue;
 			};
-			if done.get() {
-				return None;
-			}
-			// The rotation sensor answers ready without the camera, which a
-			// phone without AR (the Seeker) still shows behind the hunt: ask
-			// for it first there too.
-			#[cfg(feature = "native")]
-			if (ready == Availability::NeedsPermission || mode == Mode::Orientation)
-				&& let Ok(permissions) = leptoskit_plugin_permissions::guest::Permissions::new()
-			{
-				let _ = permissions
-					.request(leptoskit_plugin_permissions::Permission::Camera)
-					.await;
-				if done.get() {
-					return None;
-				}
-				let Ok(prepared) = xr.prepare(mode, false).await else {
-					continue;
-				};
-				ready = prepared;
-			}
-			if done.get() {
+			if shared.done.get() {
 				return None;
 			}
 			if ready != Availability::Ready {
 				continue;
 			}
 			let config = SessionConfig::new(mode)
-				.prefer(
-					Features::PLANES
-						| Features::DEPTH
-						| Features::HIT_TEST
-						| Features::CAMERA_IMAGE,
-				)
+				.prefer(features(shared))
 				.frame_rate(30);
 			if let Ok(session) = xr.start(config).await {
-				if done.get() {
+				if shared.done.get() {
 					let _ = session.stop().await;
 					return None;
 				}
@@ -251,10 +256,48 @@ mod platform {
 				} else {
 					Tracking::World
 				};
-				return Some((session, tracking));
+				return Some((session, tracking, config));
 			}
 		}
 		None
+	}
+
+	/// Waits for the session's next frame, but no longer than [`FRAME_WAIT`]:
+	/// a session whose platform stopped drawing frames must not keep the
+	/// next hunt waiting behind the camera lock.
+	async fn frame_or_wait(session: &mut leptoskit_xr::Session) -> Option<Frame> {
+		use futures::future::Either;
+		use futures::future::select;
+
+		if !crate::platform::has_timer() {
+			return session.next_frame().await.ok();
+		}
+		let next = std::pin::pin!(session.next_frame());
+		let wait = std::pin::pin!(crate::platform::sleep(FRAME_WAIT));
+		match select(next, wait).await {
+			Either::Left((frame, _)) => frame.ok(),
+			Either::Right(_) => None,
+		}
+	}
+
+	/// Asks a running session for the camera's picture again, after the
+	/// permission it opened without arrived: a grant made in the phone's
+	/// settings must not need a relaunch. Only a native session can be
+	/// reconfigured at this revision; the browser's has no `configure`.
+	#[cfg(feature = "native")]
+	async fn reopen(session: &mut leptoskit_xr::Session, config: SessionConfig, shared: &Shared) {
+		if !shared.reopen_camera.replace(false) || shared.camera_declined.get() {
+			return;
+		}
+		if session.info().features.contains(Features::CAMERA_IMAGE) {
+			return;
+		}
+		let wanted = SessionConfig::new(config.mode)
+			.prefer(features(shared))
+			.frame_rate(config.frame_rate);
+		if let Ok(info) = session.configure(wanted).await {
+			shared.live.borrow_mut().camera = info.features.contains(Features::CAMERA_IMAGE);
+		}
 	}
 
 	pub async fn run(shared: Shared) {
@@ -267,7 +310,9 @@ mod platform {
 			shared.live.borrow_mut().no_sensor();
 			return;
 		};
-		let Some((mut session, tracking)) = start(xr, &shared.done).await else {
+		// The browser's session has no `configure` to take the config again.
+		#[cfg_attr(not(feature = "native"), allow(unused_variables))]
+		let Some((mut session, tracking, config)) = start(xr, &shared).await else {
 			shared.live.borrow_mut().no_sensor();
 			return;
 		};
@@ -278,13 +323,19 @@ mod platform {
 		// it in the hunt's own view and ignores this.
 		let _ = session.present(shared.scene).await;
 		shared.live.borrow_mut().camera = session.info().features.contains(Features::CAMERA_IMAGE);
+		shared.active.set(true);
 		let mut planes = Vec::new();
 		let mut planes_revision = u64::MAX;
 		let mut touches: Vec<(u32, f64, bool)> = Vec::new();
 		let mut last_look = f64::NEG_INFINITY;
 		while !shared.done.get() {
-			let Ok(frame) = session.next_frame().await else {
-				break;
+			#[cfg(feature = "native")]
+			reopen(&mut session, config, &shared).await;
+			let Some(frame) = frame_or_wait(&mut session).await else {
+				// A frame that did not come is not a session that ended. The
+				// hunt may have let go, or the platform may be paused; either
+				// way the next pass looks again.
+				continue;
 			};
 			if shared.done.get() {
 				break;
@@ -352,6 +403,7 @@ mod platform {
 				impacts(&shared, &session).await;
 			}
 		}
+		shared.active.set(false);
 		shared.live.borrow_mut().lose_device();
 		let _ = session.stop().await;
 	}

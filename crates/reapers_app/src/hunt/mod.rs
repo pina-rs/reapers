@@ -8,6 +8,7 @@
 pub mod arena;
 pub mod arms;
 pub mod blow;
+pub mod camera;
 pub mod controller;
 pub mod controls;
 pub mod environment;

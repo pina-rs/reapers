@@ -235,6 +235,38 @@ pub trait Messages: Send + Sync {
 	fn art_rime(&self) -> &'static str;
 	/// `Ice, thrown straight. It freezes a husk where it stands with every seal in view open, and your next blow shatters it. It breaks on anything in the way.`
 	fn art_rime_line(&self) -> &'static str;
+	/// `Allow the camera`
+	fn camera_allow(&self) -> &'static str;
+	/// `Allow the camera in the prompt. Reapers reads your room through it, and the husk hides in what you see.`
+	fn camera_asking_body(&self) -> &'static str;
+	/// `The camera is being asked for`
+	fn camera_asking_title(&self) -> &'static str;
+	/// `The phone will not ask again. Open Settings, allow Camera for Reapers, then come back. The hunt keeps looking for it.`
+	fn camera_blocked_body(&self) -> &'static str;
+	/// `The camera is blocked`
+	fn camera_blocked_title(&self) -> &'static str;
+	/// `Check again`
+	fn camera_check(&self) -> &'static str;
+	/// `The hunt reads your room through the camera. Allow it, or go on without the room's picture.`
+	fn camera_denied_body(&self) -> &'static str;
+	/// `The camera is off`
+	fn camera_denied_title(&self) -> &'static str;
+	/// `Camera`
+	fn camera_label(&self) -> &'static str;
+	/// `This device does not allow the camera, and its settings cannot lift that. You can still hunt without the room's picture.`
+	fn camera_restricted_body(&self) -> &'static str;
+	/// `The camera is not allowed`
+	fn camera_restricted_title(&self) -> &'static str;
+	/// `Open Settings`
+	fn camera_settings(&self) -> &'static str;
+	/// `Allow the camera in Settings, then come back. The hunt keeps looking for it.`
+	fn camera_waiting_body(&self) -> &'static str;
+	/// `Waiting for the camera`
+	fn camera_waiting_title(&self) -> &'static str;
+	/// `Continue without the camera`
+	fn camera_without(&self) -> &'static str;
+	/// `The room stays dark. The phone's turning and a finger still steer you.`
+	fn camera_without_detail(&self) -> &'static str;
 	/// `The keeper's receipt could not be read, so the husk was not burned.`
 	fn chain_bad_receipt(&self) -> &'static str;
 	/// `Your wallet did not sign. Nothing was sent.`
@@ -2395,6 +2427,70 @@ impl Messages for En {
 
 	fn art_rime_line(&self) -> &'static str {
 		"Ice, thrown straight. It freezes a husk where it stands with every seal in view open, and your next blow shatters it. It breaks on anything in the way."
+	}
+
+	fn camera_allow(&self) -> &'static str {
+		"Allow the camera"
+	}
+
+	fn camera_asking_body(&self) -> &'static str {
+		"Allow the camera in the prompt. Reapers reads your room through it, and the husk hides in what you see."
+	}
+
+	fn camera_asking_title(&self) -> &'static str {
+		"The camera is being asked for"
+	}
+
+	fn camera_blocked_body(&self) -> &'static str {
+		"The phone will not ask again. Open Settings, allow Camera for Reapers, then come back. The hunt keeps looking for it."
+	}
+
+	fn camera_blocked_title(&self) -> &'static str {
+		"The camera is blocked"
+	}
+
+	fn camera_check(&self) -> &'static str {
+		"Check again"
+	}
+
+	fn camera_denied_body(&self) -> &'static str {
+		"The hunt reads your room through the camera. Allow it, or go on without the room's picture."
+	}
+
+	fn camera_denied_title(&self) -> &'static str {
+		"The camera is off"
+	}
+
+	fn camera_label(&self) -> &'static str {
+		"Camera"
+	}
+
+	fn camera_restricted_body(&self) -> &'static str {
+		"This device does not allow the camera, and its settings cannot lift that. You can still hunt without the room's picture."
+	}
+
+	fn camera_restricted_title(&self) -> &'static str {
+		"The camera is not allowed"
+	}
+
+	fn camera_settings(&self) -> &'static str {
+		"Open Settings"
+	}
+
+	fn camera_waiting_body(&self) -> &'static str {
+		"Allow the camera in Settings, then come back. The hunt keeps looking for it."
+	}
+
+	fn camera_waiting_title(&self) -> &'static str {
+		"Waiting for the camera"
+	}
+
+	fn camera_without(&self) -> &'static str {
+		"Continue without the camera"
+	}
+
+	fn camera_without_detail(&self) -> &'static str {
+		"The room stays dark. The phone's turning and a finger still steer you."
 	}
 
 	fn chain_bad_receipt(&self) -> &'static str {
