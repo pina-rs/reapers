@@ -683,6 +683,8 @@ pub trait Messages: Send + Sync {
 	fn hunt_practice_done(&self) -> &'static str;
 	/// `Unbroken holds`
 	fn hunt_practice_holds(&self) -> &'static str;
+	/// `A stray is close. A single light marks the way: hold the phone on it, and the stray will show itself.`
+	fn hunt_practice_how(&self) -> &'static str;
 	/// `A stray, for practice`
 	fn hunt_practice_label(&self) -> &'static str;
 	/// `Charges turned aside`
@@ -1307,6 +1309,22 @@ pub trait Messages: Send + Sync {
 	fn perk_toll(&self) -> &'static str;
 	/// `Each shriek you hold through keeps a broken husk down longer.`
 	fn perk_toll_line(&self) -> &'static str;
+	/// `Point the phone at the stray.`
+	fn practice_find_aim(&self) -> &'static str;
+	/// `Lower the phone until the stray is in view.`
+	fn practice_find_down(&self) -> &'static str;
+	/// `Turn the phone until the stray is in view.`
+	fn practice_find_turn(&self) -> &'static str;
+	/// `Raise the phone until the stray is in view.`
+	fn practice_find_up(&self) -> &'static str;
+	/// `Bring the ring onto the light.`
+	fn practice_scan_aim(&self) -> &'static str;
+	/// `Hold still. It is coming.`
+	fn practice_scan_hold(&self) -> &'static str;
+	/// `Finding where you face. Point the phone at the room ahead.`
+	fn practice_scan_starting(&self) -> &'static str;
+	/// `The stray is close.`
+	fn practice_scan_title(&self) -> &'static str;
 	/// `Depth`
 	fn probe_depth(&self) -> &'static str;
 	/// `measured`
@@ -3296,6 +3314,10 @@ impl Messages for En {
 		"Unbroken holds"
 	}
 
+	fn hunt_practice_how(&self) -> &'static str {
+		"A stray is close. A single light marks the way: hold the phone on it, and the stray will show itself."
+	}
+
 	fn hunt_practice_label(&self) -> &'static str {
 		"A stray, for practice"
 	}
@@ -4503,6 +4525,38 @@ impl Messages for En {
 
 	fn perk_toll_line(&self) -> &'static str {
 		"Each shriek you hold through keeps a broken husk down longer."
+	}
+
+	fn practice_find_aim(&self) -> &'static str {
+		"Point the phone at the stray."
+	}
+
+	fn practice_find_down(&self) -> &'static str {
+		"Lower the phone until the stray is in view."
+	}
+
+	fn practice_find_turn(&self) -> &'static str {
+		"Turn the phone until the stray is in view."
+	}
+
+	fn practice_find_up(&self) -> &'static str {
+		"Raise the phone until the stray is in view."
+	}
+
+	fn practice_scan_aim(&self) -> &'static str {
+		"Bring the ring onto the light."
+	}
+
+	fn practice_scan_hold(&self) -> &'static str {
+		"Hold still. It is coming."
+	}
+
+	fn practice_scan_starting(&self) -> &'static str {
+		"Finding where you face. Point the phone at the room ahead."
+	}
+
+	fn practice_scan_title(&self) -> &'static str {
+		"The stray is close."
 	}
 
 	fn probe_depth(&self) -> &'static str {
