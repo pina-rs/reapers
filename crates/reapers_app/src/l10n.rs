@@ -263,6 +263,8 @@ pub trait Messages: Send + Sync {
 	fn camera_restricted_title(&self) -> &'static str;
 	/// `Open Settings`
 	fn camera_settings(&self) -> &'static str;
+	/// `Reapers couldn't open Settings. Open your phone's Settings, allow Camera for Reapers, then return and check again.`
+	fn camera_settings_failed(&self) -> &'static str;
 	/// `Reapers couldn't confirm camera permission. Check again or continue without the room's picture.`
 	fn camera_unavailable_body(&self) -> &'static str;
 	/// `Camera status unavailable`
@@ -2513,6 +2515,10 @@ impl Messages for En {
 
 	fn camera_settings(&self) -> &'static str {
 		"Open Settings"
+	}
+
+	fn camera_settings_failed(&self) -> &'static str {
+		"Reapers couldn't open Settings. Open your phone's Settings, allow Camera for Reapers, then return and check again."
 	}
 
 	fn camera_unavailable_body(&self) -> &'static str {

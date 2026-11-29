@@ -72,6 +72,8 @@ pub enum Access {
 	/// Not allowed, and the OS will not ask again: only the settings can
 	/// lift it.
 	CannotAsk,
+	/// The OS cannot distinguish an unasked permission from a refusal.
+	Unknown,
 	/// A device policy forbids it, which the settings cannot lift.
 	Restricted,
 	/// This host asks nothing: a browser (`WebXR` asks for its own camera), a
@@ -112,6 +114,8 @@ pub enum Question {
 	Request,
 	/// Look at the OS's state without a prompt.
 	Status,
+	/// Look at the OS's state in the background, without a prompt.
+	Poll,
 	/// The blade's own press: look at the OS first, and ask only when the
 	/// grant is not already there. The screen says it is checking the
 	/// camera while it looks.
@@ -124,7 +128,7 @@ impl Question {
 	const fn patience(self) -> f64 {
 		match self {
 			Self::Request => PROMPT_SECONDS,
-			Self::Status | Self::Check => LOOK_SECONDS,
+			Self::Status | Self::Poll | Self::Check => LOOK_SECONDS,
 		}
 	}
 }
@@ -134,6 +138,19 @@ impl Question {
 pub struct Query {
 	pub generation: u64,
 	pub question: Question,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+	Stale,
+	Settled,
+	Request,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Notice {
+	StatusUnavailable,
+	SettingsFailed,
 }
 
 /// What a hunt or a rift knows about the camera's permission, and what it has
@@ -148,10 +165,11 @@ pub struct Gate {
 	/// The question in flight, if any.
 	pending: Option<Question>,
 	without: bool,
-	/// Seconds on the view's clock when the gate last looked.
+	/// When the gate last looked.
 	checked: f64,
-	/// Seconds the gate has spent watching a running session for the picture.
-	watching: f64,
+	/// When the pictureless session's permission watch ends.
+	watch_until: Option<f64>,
+	notice: Option<Notice>,
 }
 
 impl Default for Gate {
@@ -170,7 +188,8 @@ impl Gate {
 			pending: None,
 			without: false,
 			checked: 0.0,
-			watching: 0.0,
+			watch_until: None,
+			notice: None,
 		}
 	}
 
@@ -194,15 +213,13 @@ impl Gate {
 		self.without
 	}
 
-	pub const fn access(&self) -> Option<Access> {
-		self.access
-	}
-
+	#[cfg(test)]
 	pub const fn granted(&self) -> bool {
 		matches!(self.access, Some(Access::Granted))
 	}
 
-	/// The question in flight, for a test to answer it.
+	/// The latest question's generation, for a test to answer it.
+	#[cfg(test)]
 	pub const fn asked(&self) -> u64 {
 		self.asked
 	}
@@ -217,11 +234,14 @@ impl Gate {
 		if self.pending == Some(Question::Request) {
 			return None;
 		}
-		if self.stage == Stage::Open && question != Question::Status {
+		if self.stage == Stage::Open && (question != Question::Poll || self.without) {
 			return None;
 		}
 		self.pending = Some(question);
 		self.checked = seconds;
+		if question != Question::Poll {
+			self.notice = None;
+		}
 		match question {
 			Question::Request => self.stage = Stage::Asking,
 			// A look at the OS is not its prompt. Say it is being checked
@@ -231,22 +251,31 @@ impl Gate {
 			Question::Status if matches!(self.stage, Stage::Unavailable | Stage::Blocked) => {
 				self.stage = Stage::Checking;
 			}
-			Question::Status => {}
+			Question::Status | Question::Poll => {}
 		}
 		self.asked += 1;
 		Some(self.asked)
 	}
 
-	/// Takes the platform's answer to `asked`, answering whether it was the
-	/// newest question. `None` means a bridge failure.
-	pub fn answer(&mut self, asked: u64, access: Option<Access>) -> bool {
-		if asked != self.asked || self.pending.is_none() {
-			return false;
+	/// Accepts only the current answer. Only the initial press can follow
+	/// a status reading with a permission request.
+	pub fn answer(&mut self, asked: u64, access: Option<Access>) -> Answer {
+		if asked != self.asked {
+			return Answer::Stale;
 		}
-		self.pending = None;
+
+		let Some(question) = self.pending.take() else {
+			return Answer::Stale;
+		};
 		let Some(access) = access else {
-			self.question_failed();
-			return true;
+			self.question_failed(question);
+			return Answer::Settled;
+		};
+		// Android can report the same unknown after a verified refusal.
+		// Keep the Settings path until the OS gives us a definite change.
+		let access = match (access, self.access) {
+			(Access::Unknown, Some(Access::CannotAsk)) => Access::CannotAsk,
+			_ => access,
 		};
 		self.access = Some(access);
 		// A session already running while the gate was open is watched, not
@@ -255,13 +284,19 @@ impl Gate {
 		if self.stage != Stage::Open {
 			self.stage = match access {
 				Access::Granted | Access::Unsupported => Stage::Open,
-				Access::CanAsk => Stage::Denied,
+				Access::CanAsk | Access::Unknown => Stage::Denied,
 				Access::CannotAsk if self.stage == Stage::Waiting => Stage::Waiting,
 				Access::CannotAsk => Stage::Blocked,
 				Access::Restricted => Stage::Restricted,
 			};
 		}
-		true
+		if self.stage != Stage::Waiting {
+			self.notice = None;
+		}
+		if question == Question::Check && matches!(access, Access::CanAsk | Access::Unknown) {
+			return Answer::Request;
+		}
+		Answer::Settled
 	}
 
 	/// Abandons a question the platform has not answered within its
@@ -274,18 +309,22 @@ impl Gate {
 		let Some(question) = self.pending else {
 			return false;
 		};
-		if seconds - self.checked < question.patience() {
+		let watch_ended =
+			question == Question::Poll && self.stage == Stage::Open && self.watch_ended(seconds);
+		if !watch_ended && seconds - self.checked < question.patience() {
 			return false;
 		}
 		self.unask();
-		self.question_failed();
+		self.question_failed(question);
 		true
 	}
 
 	/// Offers a fresh status check when a foreground question fails.
-	fn question_failed(&mut self) {
+	fn question_failed(&mut self, question: Question) {
 		if matches!(self.stage, Stage::Asking | Stage::Checking) {
 			self.stage = Stage::Unavailable;
+		} else if self.stage == Stage::Waiting && question == Question::Status {
+			self.notice = Some(Notice::StatusUnavailable);
 		}
 	}
 
@@ -309,59 +348,59 @@ impl Gate {
 		self.unask();
 	}
 
-	/// The player went to the phone's settings: watch for the grant.
-	pub fn settings_opened(&mut self, seconds: f64) {
-		self.stage = Stage::Waiting;
-		self.checked = seconds;
-		self.watching = 0.0;
+	/// Start watching after a successful Settings launch, or give the
+	/// player the manual route if the phone could not open it.
+	pub fn settings_result(&mut self, opened: bool, seconds: f64) {
+		if !matches!(self.stage, Stage::Blocked | Stage::Waiting) {
+			return;
+		}
+
+		if opened {
+			self.unask();
+			self.stage = Stage::Waiting;
+			self.checked = seconds;
+			self.notice = None;
+		} else {
+			self.notice = Some(Notice::SettingsFailed);
+		}
 	}
 
 	/// The question the gate wants asked now, if any.
-	pub fn due(
-		&mut self,
-		delta: f64,
-		seconds: f64,
-		live_without_picture: bool,
-	) -> Option<Question> {
-		if self.pending.is_some() {
-			return None;
-		}
-		if self.stage == Stage::Waiting {
-			if seconds - self.checked < WAIT_SECONDS {
+	pub fn due(&mut self, seconds: f64, live_without_picture: bool) -> Option<Question> {
+		let interval = if self.stage == Stage::Waiting {
+			WAIT_SECONDS
+		} else if self.stage == Stage::Open
+			&& live_without_picture
+			&& !self.without
+			&& self
+				.access
+				.is_some_and(|access| access != Access::Unsupported)
+		{
+			self.watch_until.get_or_insert(seconds + WATCH_SECONDS);
+			if self.watch_ended(seconds) {
 				return None;
 			}
-			self.checked = seconds;
-			return Some(Question::Status);
-		}
-		// A session that opened without the picture gets a while to recover
-		// it: a grant made elsewhere, or a camera that was briefly busy.
-		let watching = live_without_picture
-			&& !self.without
-			&& matches!(
-				self.access,
-				Some(Access::Granted | Access::CanAsk | Access::CannotAsk | Access::Restricted)
-			);
-		if !watching {
+			WATCH_EVERY
+		} else {
 			return None;
-		}
-		self.watching += delta;
-		if self.watching > WATCH_SECONDS || seconds - self.checked < WATCH_EVERY {
-			return None;
-		}
-		self.checked = seconds;
-		Some(Question::Status)
+		};
+
+		(self.pending.is_none() && seconds - self.checked >= interval).then_some(Question::Poll)
+	}
+
+	fn watch_ended(&self, seconds: f64) -> bool {
+		self.watch_until.is_some_and(|until| seconds >= until)
 	}
 }
 
-/// Whether the first look at the OS leaves the question to be asked: a grant
-/// needs no prompt, an unsupported host has none to put up, and a restriction
-/// cannot be lifted by one. A failed check leaves permission unconfirmed.
-/// A reply without a grant — including Android's `Unknown`,
-/// which its status APIs answer for a permission that was never requested as
-/// well as for one refused for good — must be put to the OS, because only its
-/// answer says which it is.
-pub const fn must_ask(access: Option<Access>) -> bool {
-	matches!(access, Some(Access::CanAsk | Access::CannotAsk))
+/// Permission deadlines use the host clock so time between display frames
+/// also counts. Headless views supply a simulated clock.
+pub fn clock(view_seconds: f64) -> f64 {
+	if asks() {
+		platform::now().millis() as f64 / 1000.0
+	} else {
+		view_seconds
+	}
 }
 
 /// Whether this host has a camera permission to ask about. A browser's `WebXR`
@@ -401,8 +440,8 @@ fn ask(question: Question, answered: impl FnOnce(Option<Access>) + 'static) {
 	}
 	platform::spawn(async move {
 		let access = match question {
-			Question::Request => request().await,
-			Question::Status | Question::Check => status().await,
+			Question::Request => device::request().await,
+			Question::Status | Question::Poll | Question::Check => device::status().await,
 		};
 		answered(access);
 	});
@@ -427,6 +466,7 @@ mod device {
 	use leptoskit_plugin_permissions::Permission;
 	use leptoskit_plugin_permissions::Status;
 	use leptoskit_plugin_permissions::guest::Permissions;
+	use leptoskit_xr::Error;
 	use leptoskit_xr::Mode;
 	use leptoskit_xr::Xr;
 
@@ -440,69 +480,63 @@ mod device {
 	/// The answer cannot change while the app runs, so a phone that has
 	/// already given it is not asked again before another permission
 	/// question.
-	async fn phone() -> bool {
+	async fn phone() -> Option<bool> {
 		thread_local! {
 			static KNOWN: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 		}
 		if let Some(known) = KNOWN.with(std::cell::Cell::get) {
-			return known;
+			return Some(known);
 		}
-		let Ok(xr) = Xr::new() else {
-			return false;
+		let xr = match Xr::new() {
+			Ok(xr) => xr,
+			Err(Error::Unavailable) => return Some(false),
+			Err(_) => return None,
 		};
-		let Ok(capabilities) = xr.capabilities().await else {
-			return false;
-		};
+		let capabilities = xr.capabilities().await.ok()?;
 		let phone = capabilities.supports(Mode::PhoneAr)
 			|| (capabilities.supports(Mode::Orientation)
 				&& !capabilities.supports(Mode::ImmersiveAr));
 		// Only a successful look is kept: a host that failed to answer is
 		// asked again rather than remembered as no phone at all.
 		KNOWN.with(|known| known.set(Some(phone)));
-		phone
+		Some(phone)
 	}
 
 	/// Maps an OS authorization onto what the gate can offer.
 	fn access(authorization: leptoskit_plugin_permissions::Authorization) -> Access {
-		match authorization.status {
-			Status::Granted => Access::Granted,
-			Status::Restricted => Access::Restricted,
-			// Not asked yet: the OS can still put its prompt up.
-			Status::NotDetermined => Access::CanAsk,
-			// Android's status APIs cannot tell a never-requested permission
-			// from a permanently refused one, so `Unknown` answers with the
-			// same can-prompt flag a denial does: only a prompt coming back
-			// says which it is.
-			Status::Denied | Status::Unknown => {
-				if authorization.can_prompt == Some(true) {
-					Access::CanAsk
-				} else {
-					Access::CannotAsk
-				}
+		match (authorization.status, authorization.can_prompt) {
+			(Status::Granted, _) => Access::Granted,
+			(Status::Restricted, _) => Access::Restricted,
+			(Status::NotDetermined, _) | (Status::Denied | Status::Unknown, Some(true)) => {
+				Access::CanAsk
 			}
+			(Status::Denied, Some(false)) => Access::CannotAsk,
+			(Status::Denied | Status::Unknown, _) => Access::Unknown,
 		}
 	}
 
 	pub async fn request() -> Option<Access> {
-		if !phone().await {
+		if !phone().await? {
 			return Some(Access::Unsupported);
 		}
 		let permissions = Permissions::new().ok()?;
-		match permissions.request(Permission::Camera).await {
-			Ok(authorization) => Some(access(authorization)),
-			// The host has no camera to ask about, or the question could not
-			// be put up: the gate keeps its place rather than assuming a
-			// grant or a refusal.
-			Err(_) => None,
-		}
+		permissions
+			.request(Permission::Camera)
+			.await
+			.ok()
+			.map(access)
 	}
 
 	pub async fn status() -> Option<Access> {
-		let permissions = Permissions::new().ok()?;
-		match permissions.status(Permission::Camera).await {
-			Ok(authorization) => Some(access(authorization)),
-			Err(_) => None,
+		if !phone().await? {
+			return Some(Access::Unsupported);
 		}
+		let permissions = Permissions::new().ok()?;
+		permissions
+			.status(Permission::Camera)
+			.await
+			.ok()
+			.map(access)
 	}
 
 	/// Opens this application's page in the phone's settings. Only the
@@ -535,16 +569,18 @@ mod device {
 	}
 }
 
-pub async fn request() -> Option<Access> {
-	device::request().await
-}
-
-pub async fn status() -> Option<Access> {
-	device::status().await
-}
-
-pub async fn open_settings() -> bool {
-	device::open_settings().await
+/// Opens the system settings without holding the view across the bridge call.
+pub fn launch_settings<S: 'static>(
+	view: &Rc<RefCell<S>>,
+	finished: impl FnOnce(&mut S, bool) + 'static,
+) {
+	let view = Rc::downgrade(view);
+	platform::spawn(async move {
+		let opened = device::open_settings().await;
+		if let Some(view) = view.upgrade() {
+			finished(&mut view.borrow_mut(), opened);
+		}
+	});
 }
 
 /// An action the panel's buttons take: the screen's own, so the panel never
@@ -588,7 +624,8 @@ fn press(action: Action) -> impl Fn() + Send + Sync + 'static {
 
 /// The panel that stands between the player and a hunt while the camera is
 /// sorted out. `prefix` names its test ids: `hunt` or `rift`.
-pub fn panel(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions) -> Element {
+pub fn panel(words: &dyn Messages, gate: &Gate, prefix: &str, actions: &Actions) -> Element {
+	let stage = gate.stage();
 	let (title, text) = match stage {
 		Stage::Checking => (words.camera_checking_title(), words.camera_checking_body()),
 		Stage::Asking => (words.camera_asking_title(), words.camera_asking_body()),
@@ -608,6 +645,11 @@ pub fn panel(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions
 		}
 		Stage::Waiting => (words.camera_waiting_title(), words.camera_waiting_body()),
 		Stage::Closed | Stage::Open => (words.camera_label(), ""),
+	};
+	let text = match gate.notice {
+		Some(Notice::StatusUnavailable) => words.camera_unavailable_body(),
+		Some(Notice::SettingsFailed) => words.camera_settings_failed(),
+		None => text,
 	};
 	View()
 		.class("absolute inset-0 pt-safe pb-safe bg-[#16121ad1]")
@@ -746,7 +788,7 @@ mod tests {
 			Stage::Checking,
 			"a look at the OS is not its prompt"
 		);
-		assert!(gate.answer(checked, Some(Access::Granted)));
+		assert_eq!(gate.answer(checked, Some(Access::Granted)), Answer::Settled);
 		assert_eq!(gate.stage(), Stage::Open);
 		assert!(gate.granted());
 		assert!(
@@ -756,25 +798,22 @@ mod tests {
 	}
 
 	#[test]
-	fn a_check_that_cannot_tell_a_grant_from_a_refusal_leaves_the_question_to_the_os() {
-		for access in [Some(Access::CanAsk), Some(Access::CannotAsk)] {
+	fn only_a_first_look_can_follow_an_unconfirmed_refusal_with_a_prompt() {
+		for access in [Access::CanAsk, Access::Unknown] {
 			let mut gate = asking();
 			let checked = gate.ask(Question::Check, 0.0).expect("checked");
-			assert!(gate.answer(checked, access));
-			assert!(
-				must_ask(access),
-				"{access:?} must go on to the OS's own question"
-			);
-			assert!(!gate.is_open());
-			assert_ne!(
-				gate.stage(),
-				Stage::Checking,
-				"the look has been answered, so nothing is still checked"
-			);
+			assert_eq!(gate.answer(checked, Some(access)), Answer::Request);
+			assert_eq!(gate.stage(), Stage::Denied);
+
+			let checked = gate.ask(Question::Status, 1.0).expect("checked again");
+			assert_eq!(gate.answer(checked, Some(access)), Answer::Settled);
+			assert_eq!(gate.stage(), Stage::Denied);
 		}
-		assert!(!must_ask(Some(Access::Granted)));
-		assert!(!must_ask(Some(Access::Unsupported)));
-		assert!(!must_ask(Some(Access::Restricted)));
+		for access in [Access::CannotAsk, Access::Restricted, Access::Unsupported] {
+			let mut gate = asking();
+			let checked = gate.ask(Question::Check, 0.0).expect("checked");
+			assert_eq!(gate.answer(checked, Some(access)), Answer::Settled);
+		}
 	}
 
 	#[test]
@@ -791,8 +830,9 @@ mod tests {
 		assert!(gate.expire(LOOK_SECONDS), "the look is given up on");
 		assert_eq!(gate.stage(), Stage::Unavailable);
 		assert!(gate.pending.is_none(), "nothing is still in flight");
-		assert!(
-			!gate.answer(checked, Some(Access::Granted)),
+		assert_eq!(
+			gate.answer(checked, Some(Access::Granted)),
+			Answer::Stale,
 			"the answer to the abandoned look is stale"
 		);
 		assert_eq!(
@@ -806,7 +846,7 @@ mod tests {
 			.ask(Question::Status, LOOK_SECONDS + 1.0)
 			.expect("checked again");
 		assert_eq!(gate.stage(), Stage::Checking);
-		assert!(gate.answer(asked, Some(Access::Granted)));
+		assert_eq!(gate.answer(asked, Some(Access::Granted)), Answer::Settled);
 		assert_eq!(gate.stage(), Stage::Open);
 	}
 
@@ -818,12 +858,13 @@ mod tests {
 		let first = gate.ask(Question::Check, 0.0).expect("first check");
 		let second = gate.ask(Question::Check, 0.2).expect("second check");
 		assert!(second > first);
-		assert!(
-			!gate.answer(first, Some(Access::Granted)),
+		assert_eq!(
+			gate.answer(first, Some(Access::Granted)),
+			Answer::Stale,
 			"the replaced look's answer is stale"
 		);
 		assert!(!gate.is_open());
-		assert!(gate.answer(second, Some(Access::Granted)));
+		assert_eq!(gate.answer(second, Some(Access::Granted)), Answer::Settled);
 		assert_eq!(gate.stage(), Stage::Open);
 	}
 
@@ -840,8 +881,9 @@ mod tests {
 		assert!(gate.expire(PROMPT_SECONDS));
 		assert_eq!(gate.stage(), Stage::Unavailable);
 		assert!(!gate.is_open());
-		assert!(
-			!gate.answer(asked, Some(Access::Granted)),
+		assert_eq!(
+			gate.answer(asked, Some(Access::Granted)),
+			Answer::Stale,
 			"the prompt's answer arrives for an abandoned question"
 		);
 		assert_eq!(gate.stage(), Stage::Unavailable);
@@ -856,15 +898,15 @@ mod tests {
 			gate.ask(Question::Status, 1.0).is_none(),
 			"a background look does not run behind the OS's own prompt"
 		);
-		assert!(gate.due(5.0, 5.0, true).is_none());
+		assert!(gate.due(5.0, true).is_none());
 	}
 
 	#[test]
 	fn a_background_look_does_not_raise_the_panel() {
 		let mut gate = asking();
-		let asked = gate.ask(Question::Status, 0.0).expect("asked");
+		let asked = gate.ask(Question::Poll, 0.0).expect("asked");
 		assert_eq!(gate.stage(), Stage::Closed);
-		assert!(gate.answer(asked, Some(Access::Granted)));
+		assert_eq!(gate.answer(asked, Some(Access::Granted)), Answer::Settled);
 		assert_eq!(gate.stage(), Stage::Open);
 	}
 
@@ -875,7 +917,7 @@ mod tests {
 		let asked = gate.ask(Question::Request, 0.0).expect("asked");
 		assert_eq!(gate.stage(), Stage::Asking);
 
-		assert!(gate.answer(asked, Some(Access::Granted)));
+		assert_eq!(gate.answer(asked, Some(Access::Granted)), Answer::Settled);
 		assert_eq!(gate.stage(), Stage::Open);
 		assert!(gate.granted());
 	}
@@ -897,12 +939,16 @@ mod tests {
 		gate.answer(asked, Some(Access::CannotAsk));
 		assert_eq!(gate.stage(), Stage::Blocked);
 
-		gate.settings_opened(2.0);
+		let checked = gate.ask(Question::Status, 1.0).expect("checked again");
+		assert_eq!(gate.answer(checked, Some(Access::Unknown)), Answer::Settled);
+		assert_eq!(gate.stage(), Stage::Blocked);
+
+		gate.settings_result(true, 2.0);
 		assert_eq!(gate.stage(), Stage::Waiting);
 
 		// Still off: the gate waits rather than pretending it was asked.
-		let asked = gate.ask(Question::Status, 3.0).expect("asked");
-		gate.answer(asked, Some(Access::CannotAsk));
+		let asked = gate.ask(Question::Poll, 3.0).expect("asked");
+		gate.answer(asked, Some(Access::Unknown));
 		assert_eq!(gate.stage(), Stage::Waiting);
 
 		// Granted in the settings: the hunt may begin.
@@ -940,7 +986,7 @@ mod tests {
 		let first = gate.ask(Question::Request, 0.0).expect("asked");
 		gate.without_camera();
 		assert_eq!(gate.stage(), Stage::Open);
-		assert!(!gate.answer(first, Some(Access::CannotAsk)));
+		assert_eq!(gate.answer(first, Some(Access::CannotAsk)), Answer::Stale);
 		assert_eq!(gate.stage(), Stage::Open);
 		assert!(gate.without());
 	}
@@ -949,66 +995,106 @@ mod tests {
 	fn a_prompt_that_could_not_be_put_up_offers_a_status_check() {
 		let mut gate = asking();
 		let asked = gate.ask(Question::Request, 0.0).expect("asked");
-		assert!(gate.answer(asked, None));
+		assert_eq!(gate.answer(asked, None), Answer::Settled);
 
 		assert_eq!(gate.stage(), Stage::Unavailable);
 		assert!(gate.pending.is_none());
 		let again = gate.ask(Question::Status, 1.0).expect("checked again");
 		assert!(again > asked);
+		assert_eq!(gate.answer(again, Some(Access::Unknown)), Answer::Settled);
+		assert_eq!(gate.stage(), Stage::Denied);
+		let retry = gate.ask(Question::Request, 2.0).expect("asked again");
+		assert_eq!(gate.answer(retry, Some(Access::Granted)), Answer::Settled);
+		assert_eq!(gate.stage(), Stage::Open);
 	}
 
 	#[test]
 	fn a_bridge_failure_leaves_permission_unconfirmed() {
 		let mut gate = asking();
 		let checked = gate.ask(Question::Check, 0.0).expect("checked");
-		assert!(gate.answer(checked, None));
+		assert_eq!(gate.answer(checked, None), Answer::Settled);
 		assert_eq!(gate.stage(), Stage::Unavailable);
 		assert!(gate.pending.is_none());
-		assert!(!must_ask(None), "a failed look does not trigger a prompt");
 	}
 
 	#[test]
-	fn the_gate_watches_the_settings_and_a_pictureless_session_on_its_own_clock() {
+	fn settings_poll_failures_are_quiet_and_manual_check_failures_are_visible() {
 		let mut gate = asking();
 		let asked = gate.ask(Question::Request, 0.0).expect("asked");
 		gate.answer(asked, Some(Access::CannotAsk));
-		gate.settings_opened(10.0);
+		gate.settings_result(true, 10.0);
 
-		// The settings are looked at once a second, not every frame.
-		assert_eq!(gate.due(0.5, 10.5, false), None);
-		assert_eq!(gate.due(0.5, 11.0, false), Some(Question::Status));
-		let asked = gate.ask(Question::Status, 11.0).expect("asked");
-		assert_eq!(gate.due(1.0, 12.0, false), None, "one question at a time");
-		gate.answer(asked, Some(Access::CannotAsk));
+		assert_eq!(gate.due(10.5, false), None);
+		let poll = gate.due(11.0, false).expect("first settings poll");
+		assert_eq!(poll, Question::Poll);
+		let asked = gate.ask(poll, 11.0).expect("asked");
+		assert_eq!(gate.due(12.0, false), None, "one question at a time");
+		assert_eq!(gate.answer(asked, None), Answer::Settled);
+		assert_eq!(gate.notice, None);
 
-		// A live session without the picture is watched every four seconds,
-		// and only for a minute.
-		let mut gate = asking();
-		let asked = gate.ask(Question::Request, 0.0).expect("asked");
-		gate.answer(asked, Some(Access::Granted));
-		assert_eq!(gate.due(3.0, 3.0, true), None);
-		assert_eq!(gate.due(1.0, 4.0, true), Some(Question::Status));
-		gate.answer(gate.asked(), Some(Access::Granted));
-		for second in 0..30 {
-			let at = 4.0 + f64::from(second) * 2.0;
-			gate.due(2.0, at, true);
-			if let Some(question) = gate.due(0.0, at, true) {
-				gate.ask(question, at);
-				gate.answer(gate.asked(), Some(Access::Granted));
+		let manual = gate.ask(Question::Status, 12.0).expect("manual check");
+		assert_eq!(gate.answer(manual, None), Answer::Settled);
+		assert_eq!(gate.stage(), Stage::Waiting);
+		assert_eq!(gate.notice, Some(Notice::StatusUnavailable));
+
+		let poll = gate.due(13.0, false).expect("settings watch continues");
+		let asked = gate.ask(poll, 13.0).expect("asked");
+		let manual = gate.ask(Question::Status, 14.0).expect("manual check");
+		assert_eq!(gate.answer(asked, Some(Access::Granted)), Answer::Stale);
+		assert!(gate.expire(14.0 + LOOK_SECONDS));
+		assert_eq!(gate.stage(), Stage::Waiting);
+		assert_eq!(gate.notice, Some(Notice::StatusUnavailable));
+		assert_eq!(gate.answer(manual, Some(Access::Granted)), Answer::Stale);
+
+		let poll = gate.due(20.0, false).expect("settings watch continues");
+		let asked = gate.ask(poll, 20.0).expect("asked");
+		assert_eq!(gate.answer(asked, Some(Access::Granted)), Answer::Settled);
+		assert!(gate.is_open());
+		assert_eq!(gate.notice, None);
+	}
+
+	#[test]
+	fn the_pictureless_watch_polls_for_sixty_seconds_even_with_stalls() {
+		for cadence in [4, 5] {
+			let mut gate = asking();
+			let asked = gate.ask(Question::Check, 0.0).expect("asked");
+			assert_eq!(gate.answer(asked, Some(Access::Granted)), Answer::Settled);
+			let mut polls = Vec::new();
+			let mut stalled = None;
+
+			for second in 0..=65 {
+				let at = f64::from(second);
+				if gate.expire(at) {
+					let asked = stalled.take().expect("a pending poll expired");
+					assert_eq!(gate.answer(asked, Some(Access::Granted)), Answer::Stale);
+				}
+				if let Some(question) = gate.due(at, true) {
+					assert_eq!(question, Question::Poll);
+					polls.push(second);
+					let asked = gate.ask(question, at).expect("asked");
+					if cadence == 4 {
+						assert_eq!(gate.answer(asked, Some(Access::Granted)), Answer::Settled);
+					} else {
+						assert!(stalled.replace(asked).is_none());
+					}
+				}
 			}
+			assert_eq!(polls, (4..60).step_by(cadence).collect::<Vec<_>>());
+			assert!(
+				stalled.is_none(),
+				"the deadline expires the last stalled poll"
+			);
 		}
-		assert_eq!(
-			gate.due(2.0, 70.0, true),
-			None,
-			"the watch gives up after a minute"
-		);
+	}
 
-		// A player who chose the sensors is never watched.
+	#[test]
+	fn a_deliberate_opt_out_disables_the_pictureless_watch() {
 		let mut gate = asking();
 		let asked = gate.ask(Question::Request, 0.0).expect("asked");
 		gate.answer(asked, Some(Access::CannotAsk));
 		gate.without_camera();
-		assert_eq!(gate.due(60.0, 60.0, true), None);
+		assert_eq!(gate.due(4.0, true), None);
+		assert!(gate.ask(Question::Poll, 4.0).is_none());
 	}
 
 	#[test]
@@ -1031,6 +1117,16 @@ mod tests {
 			mark("without"),
 			mark("back"),
 		);
+		let mut gate = asking();
+		let asked = gate.ask(Question::Request, 0.0).expect("asked");
+		gate.answer(asked, Some(Access::CannotAsk));
+		let mut waiting_gate = gate.clone();
+		waiting_gate.settings_result(true, 1.0);
+		let checked = waiting_gate.ask(Question::Status, 2.0).expect("checked");
+		waiting_gate.answer(checked, None);
+		gate.settings_result(false, 1.0);
+		assert_eq!(gate.stage(), Stage::Blocked);
+		assert_eq!(gate.due(2.0, false), None);
 		let owner = reactive_graph::owner::Owner::new();
 		let mut tester = WidgetTester::new(
 			move || {
@@ -1038,7 +1134,7 @@ mod tests {
 					crate::l10n::L10n::new(&[]).provide();
 					View().class("relative w-full h-screen").child(super::panel(
 						&crate::l10n::En,
-						Stage::Blocked,
+						&gate,
 						"hunt",
 						&actions,
 					))
@@ -1059,6 +1155,11 @@ mod tests {
 			assert!(tester.find(&Finder::test_id(id)).is_ok(), "{id}");
 		}
 		assert!(tester.find(&Finder::test_id("hunt-camera-allow")).is_err());
+		assert!(
+			tester
+				.find(&Finder::text(crate::l10n::En.camera_settings_failed()))
+				.is_ok()
+		);
 		tester
 			.tap(&Finder::test_id("hunt-camera-settings"))
 			.expect("the settings button presses");
@@ -1080,7 +1181,7 @@ mod tests {
 					crate::l10n::L10n::new(&[]).provide();
 					View().class("relative w-full h-screen").child(super::panel(
 						&crate::l10n::En,
-						Stage::Waiting,
+						&waiting_gate,
 						"rift",
 						&waiting,
 					))
@@ -1090,6 +1191,11 @@ mod tests {
 			844.0,
 		)
 		.expect("the waiting panel mounts");
+		assert!(
+			tester
+				.find(&Finder::text(crate::l10n::En.camera_unavailable_body()))
+				.is_ok()
+		);
 		tester
 			.tap(&Finder::test_id("rift-camera-check"))
 			.expect("the check button presses");
@@ -1125,7 +1231,10 @@ mod tests {
 					crate::l10n::L10n::new(&[]).provide();
 					View().class("relative w-full h-screen").child(super::panel(
 						&crate::l10n::En,
-						Stage::Asking,
+						&Gate {
+							stage: Stage::Asking,
+							..asking()
+						},
 						"hunt",
 						&actions,
 					))
@@ -1176,7 +1285,10 @@ mod tests {
 					crate::l10n::L10n::new(&[]).provide();
 					View().class("relative w-full h-screen").child(super::panel(
 						&crate::l10n::En,
-						Stage::Checking,
+						&Gate {
+							stage: Stage::Checking,
+							..asking()
+						},
 						"hunt",
 						&actions,
 					))

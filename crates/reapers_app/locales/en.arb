@@ -573,6 +573,7 @@
   "cameraBlockedBody": "The phone will not ask again. Open Settings, allow Camera for Reapers, then come back. The hunt keeps looking for it.",
   "cameraWaitingTitle": "Waiting for the camera",
   "cameraWaitingBody": "Allow the camera in Settings, then come back. The hunt keeps looking for it.",
+  "cameraSettingsFailed": "Reapers couldn't open Settings. Open your phone's Settings, allow Camera for Reapers, then return and check again.",
   "cameraRestrictedTitle": "The camera is not allowed",
   "cameraRestrictedBody": "This device does not allow the camera, and its settings cannot lift that. You can still hunt without the room's picture.",
   "cameraAllow": "Allow the camera",

@@ -106,9 +106,6 @@ pub struct RiftState {
 	following: bool,
 	/// The camera's permission, settled before the seat follows the phone.
 	camera: Gate,
-	/// The camera question in flight, and the generation it was asked as, so
-	/// a readiness check can be followed by the OS's own question.
-	camera_asked: Option<camera::Query>,
 	/// The player pressed to stand ready, and the camera's answer is still
 	/// on its way: readiness goes up once it arrives.
 	pending_ready: bool,
@@ -208,7 +205,6 @@ impl RiftState {
 			rested: false,
 			following: false,
 			camera: Gate::new(camera::asks()),
-			camera_asked: None,
 			pending_ready: false,
 			last_report_tick: -REPORT_EVERY_TICKS,
 			last_report: None,
@@ -230,7 +226,6 @@ impl RiftState {
 	fn retire(&mut self) {
 		self.shared.done.set(true);
 		self.camera.abandon();
-		self.camera_asked = None;
 	}
 
 	/// Starts following the platform's pose: from a press, which browsers
@@ -273,14 +268,12 @@ impl RiftState {
 
 	/// Records the question for dispatch after releasing the rift's borrow.
 	fn ask_camera(&mut self, question: camera::Question) -> Option<camera::Query> {
-		let generation = self.camera.ask(question, self.seconds)?;
-		let query = camera::Query {
+		let generation = self.camera.ask(question, camera::clock(self.seconds))?;
+		self.drawn.update(|drawn| *drawn += 1);
+		Some(camera::Query {
 			generation,
 			question,
-		};
-		self.camera_asked = Some(query);
-		self.drawn.update(|drawn| *drawn += 1);
-		Some(query)
+		})
 	}
 
 	fn camera_answered(
@@ -291,26 +284,15 @@ impl RiftState {
 		if self.shared.done.get() {
 			return None;
 		}
-		let question = self
-			.camera_asked
-			.filter(|query| query.generation == asked)
-			.map(|query| query.question);
-		if !self.camera.answer(asked, answer) {
-			// Forget only this answer's own record: a newer question may be
-			// the one still being waited on.
-			if question.is_some() {
-				self.camera_asked = None;
-			}
-			return None;
+		if self.camera.expire(camera::clock(self.seconds)) {
+			self.drawn.update(|drawn| *drawn += 1);
 		}
-		self.camera_asked = None;
-		if question == Some(camera::Question::Check)
-			&& !self.camera.is_open()
-			&& camera::must_ask(answer)
-		{
-			return self.ask_camera(camera::Question::Request);
+		match self.camera.answer(asked, answer) {
+			camera::Answer::Stale => return None,
+			camera::Answer::Request => return self.ask_camera(camera::Question::Request),
+			camera::Answer::Settled => {}
 		}
-		if self.camera.granted()
+		if answer == Some(camera::Access::Granted)
 			&& self.following
 			&& self.shared.active.get()
 			&& !self.shared.live.borrow().camera
@@ -325,9 +307,9 @@ impl RiftState {
 		None
 	}
 
-	fn poll_camera(&mut self, delta: f64) -> Option<camera::Query> {
-		if self.camera.expire(self.seconds) {
-			self.camera_asked = None;
+	fn poll_camera(&mut self) -> Option<camera::Query> {
+		let seconds = camera::clock(self.seconds);
+		if self.camera.expire(seconds) {
 			self.drawn.update(|drawn| *drawn += 1);
 		}
 		if self.autoplay {
@@ -337,12 +319,11 @@ impl RiftState {
 			let live = self.shared.live.borrow();
 			self.following && self.shared.active.get() && !live.camera
 		};
-		let question = self.camera.due(delta, self.seconds, live_without_picture)?;
+		let question = self.camera.due(seconds, live_without_picture)?;
 		self.ask_camera(question)
 	}
 
 	fn without_camera(&mut self) {
-		self.camera_asked = None;
 		self.camera.without_camera();
 		self.open_ready();
 		self.drawn.update(|drawn| *drawn += 1);
@@ -417,7 +398,7 @@ impl RiftState {
 		self.arena.aspect = self.size.0 / self.size.1;
 		self.arena.height = self.size.1;
 		self.seconds += delta;
-		let camera_query = self.poll_camera(delta);
+		let camera_query = self.poll_camera();
 		let live_pose = {
 			let mut live = self.shared.live.borrow_mut();
 			live.advance(delta);
@@ -755,7 +736,7 @@ pub fn rift_view(props: &RiftViewProps) -> Element {
 				let leave = props.on_leave.clone();
 				root = root.child(camera::panel(
 					&*words,
-					state.camera.stage(),
+					&state.camera,
 					"rift",
 					&camera::Actions::new(
 						camera_allow,
@@ -781,19 +762,15 @@ fn camera_check() {
 }
 
 fn camera_settings() {
-	let Some(rift) = current().as_ref().map(Rc::downgrade) else {
+	let Some(rift) = current() else {
 		return;
 	};
-	platform::spawn(async move {
-		if camera::open_settings().await
-			&& let Some(rift) = rift.upgrade()
-		{
-			let mut state = rift.borrow_mut();
-			if !state.shared.done.get() && !state.camera.is_open() {
-				let seconds = state.seconds;
-				state.camera.settings_opened(seconds);
-				state.drawn.update(|drawn| *drawn += 1);
-			}
+	camera::launch_settings(&rift, |state, opened| {
+		if !state.shared.done.get() {
+			state
+				.camera
+				.settings_result(opened, camera::clock(state.seconds));
+			state.drawn.update(|drawn| *drawn += 1);
 		}
 	});
 }
@@ -1088,9 +1065,22 @@ mod tests {
 		assert!(!state.following, "the abandoned look's answer is stale");
 		assert_eq!(reports.load(Ordering::SeqCst), 0);
 
-		state.ask_camera(camera::Question::Status);
-		let asked = state.camera.asked();
-		state.camera_answered(asked, Some(camera::Access::Granted));
+		let checked = state
+			.ask_camera(camera::Question::Status)
+			.expect("check again");
+		assert!(
+			state
+				.camera_answered(checked.generation, Some(camera::Access::Unknown))
+				.is_none(),
+			"a status retry never queues a prompt"
+		);
+		assert_eq!(state.camera.stage(), camera::Stage::Denied);
+		assert_eq!(reports.load(Ordering::SeqCst), 0);
+
+		let asked = state
+			.ask_camera(camera::Question::Request)
+			.expect("explicit Allow");
+		state.camera_answered(asked.generation, Some(camera::Access::Granted));
 		assert!(state.following);
 		assert_eq!(reports.load(Ordering::SeqCst), 1, "ready goes up once");
 	}
