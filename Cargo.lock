@@ -3569,7 +3569,7 @@ dependencies = [
 [[package]]
 name = "leptoskit"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_3d",
  "leptoskit_android",
@@ -3600,7 +3600,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_3d"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "bytemuck",
  "glam",
@@ -3624,7 +3624,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_android"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "jni 0.21.1",
  "leptoskit_native",
@@ -3636,7 +3636,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_animation"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "serde",
 ]
@@ -3644,7 +3644,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_appkit"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_native",
  "leptoskit_yoga",
@@ -3661,7 +3661,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_aria"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_native",
  "leptoskit_yoga",
@@ -3670,7 +3670,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_auth"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "aes-gcm-siv",
  "axum",
@@ -3708,7 +3708,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_axum"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "any_spawner",
  "axum",
@@ -3727,7 +3727,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_bridge"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "bytes",
  "leptoskit_log",
@@ -3739,7 +3739,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_bridge_ffi"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_appkit",
  "leptoskit_bridge",
@@ -3757,12 +3757,12 @@ dependencies = [
 [[package]]
 name = "leptoskit_build"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 
 [[package]]
 name = "leptoskit_codepush"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3786,7 +3786,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_config"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "semver",
  "serde",
@@ -3799,7 +3799,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_db"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "bytes",
  "chrono",
@@ -3824,7 +3824,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_db_macros"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "convert_case 0.11.0",
  "proc-macro-crate",
@@ -3839,7 +3839,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_db_schema"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "serde",
  "serde_json",
@@ -3850,7 +3850,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_depth"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
@@ -3860,7 +3860,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_devtools"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "gloo-net",
  "gloo-timers",
@@ -3881,7 +3881,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_devtools_protocol"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "serde",
  "serde_json",
@@ -3891,7 +3891,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_form"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_aria",
  "leptoskit_native",
@@ -3901,7 +3901,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_idp"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "chrono",
  "leptoskit_auth",
@@ -3915,7 +3915,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_l10n"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "intl_pluralrules",
  "js-sys",
@@ -3928,7 +3928,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_log"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "cc",
  "log",
@@ -3939,7 +3939,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_macros"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "proc-macro2",
  "proc-macro2-diagnostics",
@@ -3951,7 +3951,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_native"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "futures",
  "leptos",
@@ -3973,7 +3973,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_config",
  "serde",
@@ -3985,7 +3985,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_android_intent"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_bridge",
 ]
@@ -3993,7 +3993,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_app_shortcuts"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_bridge",
 ]
@@ -4001,7 +4001,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_audio"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "block2",
  "cpal",
@@ -4022,7 +4022,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_crypto"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "getrandom 0.4.3",
  "leptoskit_bridge",
@@ -4032,7 +4032,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_devtools"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_bridge",
  "leptoskit_devtools_protocol",
@@ -4043,7 +4043,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_filesystem"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "cap-std",
  "fs4",
@@ -4059,7 +4059,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_haptics"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "jni 0.21.1",
  "js-sys",
@@ -4074,7 +4074,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_home_widgets"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_bridge",
 ]
@@ -4082,7 +4082,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_http"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "futures",
  "gloo-timers",
@@ -4100,7 +4100,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_linking"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_bridge",
  "objc2-app-kit",
@@ -4113,7 +4113,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_live_activities"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_bridge",
 ]
@@ -4121,7 +4121,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_passkeys"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_bridge",
  "serde",
@@ -4131,7 +4131,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_permissions"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "js-sys",
  "leptoskit_bridge",
@@ -4143,7 +4143,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_secure_store"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "dirs",
  "fs4",
@@ -4155,7 +4155,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_store"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "cap-std",
  "leptoskit_bridge",
@@ -4169,7 +4169,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_updater"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_bridge",
  "thiserror 2.0.21",
@@ -4178,7 +4178,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_web_auth"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_bridge",
  "open",
@@ -4188,7 +4188,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_plugin_websocket"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "futures",
  "gloo-timers",
@@ -4207,7 +4207,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_query"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "any_spawner",
  "futures",
@@ -4226,7 +4226,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_rive"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "base64 0.22.1",
  "cc",
@@ -4243,7 +4243,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_rive_runtime"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "cc",
  "flate2",
@@ -4254,7 +4254,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_router"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_native",
  "leptoskit_router_macros",
@@ -4269,7 +4269,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_router_macros"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4279,7 +4279,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_rpc"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "any_spawner",
  "axum",
@@ -4319,7 +4319,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_rpc_codegen"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "indexmap",
  "serde",
@@ -4330,7 +4330,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_rpc_macros"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "convert_case 0.11.0",
  "proc-macro2",
@@ -4342,7 +4342,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_skribble"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit",
  "skribble_core",
@@ -4351,7 +4351,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_testing"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_native",
  "leptoskit_yoga",
@@ -4362,7 +4362,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_uikit"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_native",
  "leptoskit_yoga",
@@ -4378,7 +4378,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_wasm"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "leptoskit_bridge",
  "leptoskit_log",
@@ -4397,7 +4397,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_xr"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "ash",
  "glam",
@@ -4427,7 +4427,7 @@ dependencies = [
 [[package]]
 name = "leptoskit_yoga"
 version = "0.3.0"
-source = "git+https://github.com/leptoskit/leptoskit?rev=4653fcfdc2d617e2201aa1cecf59b02367b60ea9#4653fcfdc2d617e2201aa1cecf59b02367b60ea9"
+source = "git+https://github.com/leptoskit/leptoskit?rev=8382c91aa1546dfe2344f16206048e14f774ae5c#8382c91aa1546dfe2344f16206048e14f774ae5c"
 dependencies = [
  "serde",
 ]
@@ -7460,16 +7460,18 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "skribble_core"
-version = "0.1.0"
-source = "git+https://github.com/openbudgetfun/skribble?rev=20af15049b3af35885dac03d546306b7a3e33c3a#20af15049b3af35885dac03d546306b7a3e33c3a"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d262f06b4b9030dbff6913ff5e0e56de3307f9ae4d58d2a1ae4781cf5e0b87d1"
 dependencies = [
  "skribble_rough",
 ]
 
 [[package]]
 name = "skribble_rough"
-version = "0.1.0"
-source = "git+https://github.com/openbudgetfun/skribble?rev=20af15049b3af35885dac03d546306b7a3e33c3a#20af15049b3af35885dac03d546306b7a3e33c3a"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f450e46eecf05d9f7c1dc4c672b8e6ed27f3f9d4877e225c2aff31883020e8b"
 
 [[package]]
 name = "slab"

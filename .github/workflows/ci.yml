@@ -29,7 +29,7 @@ env:
   # accepts a Cargo-managed target directory that is a symlink.
   PINA_VERSION: 0.25.1
   # The leptoskit CLI, at the revision the workspace patches leptoskit to.
-  LEPTOSKIT_REV: 4653fcfdc2d617e2201aa1cecf59b02367b60ea9
+  LEPTOSKIT_REV: 8382c91aa1546dfe2344f16206048e14f774ae5c
   # The server's tests start their own cluster with these.
   POSTGRES_MAJOR: 17
 

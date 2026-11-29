@@ -9,7 +9,7 @@ Every rule is `reapers_rules`'; this crate keeps the books, draws the ledger, an
 You need the leptoskit CLI at the revision the workspace pins:
 
 ```sh
-cargo install --locked --git https://github.com/leptoskit/leptoskit --rev 4653fcfdc2d617e2201aa1cecf59b02367b60ea9 leptoskit_cli
+cargo install --locked --git https://github.com/leptoskit/leptoskit --rev 8382c91aa1546dfe2344f16206048e14f774ae5c leptoskit_cli
 cd crates/reapers_app
 leptoskit dev --platform web             # the browser, live
 leptoskit build --platform web           # dist/, for any static host
