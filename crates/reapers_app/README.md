@@ -10,6 +10,7 @@ You need the leptoskit CLI at the revision the workspace pins:
 
 ```sh
 cargo install --locked --git https://github.com/leptoskit/leptoskit --rev 8382c91aa1546dfe2344f16206048e14f774ae5c leptoskit_cli
+cargo xtask fetch-depth-model            # for room scanning on phones such as the Saga
 cd crates/reapers_app
 leptoskit dev --platform web             # the browser, live
 leptoskit build --platform web           # dist/, for any static host
@@ -20,20 +21,12 @@ leptoskit build --platform quest         # the Meta Quest app, as a panel (the A
 
 `build.rs` mirrors the repository's `assets/{nfts,music,sfx,models,fonts,branding}` (and `assets/depth`, when fetched) into `assets/` before leptoskit bundles it; those mirrors are git-ignored. The models' copies leave out the vertex colours: the art build paints mask channels into them for a custom shader, and `leptoskit_3d` would draw them as colours. leptoskit serves `assets/` to the browser at `/assets/` and bundles it into the native apps.
 
-A phone that measures no depth, like the Saga, needs the depth model to estimate the floor and walls a husk walks between: its camera feed works without the model, but that phone then reads no room. Fetch it once from the repository root before the first build:
-
-```sh
-cargo xtask fetch-depth-model            # 27 MB, not committed; checks the model and its licence
-```
-
-The model is bundled into the APK, not sent with the guest `leptoskit dev` swaps in, so fetch it before the build or reinstall after. A build without it still runs — a phone with platform depth reads the room, one without reads none — and `build.rs` leaves the mirror out rather than failing. To check an Android build has it, from `crates/reapers_app`:
+The Saga can display its camera feed without the depth model. To estimate floors and walls, it needs the model in the installed APK. After fetching the model, rebuild and reinstall the native app. From `crates/reapers_app`, check the debug package with
 
 ```sh
 unzip -l android/app/build/outputs/apk/debug/app-debug.apk \
-  | grep assets/assets/depth/depth_anything_v2_metric_indoor_small.onnx
+  assets/assets/depth/depth_anything_v2_metric_indoor_small.onnx
 ```
-
-A release build writes the same entry to `android/app/build/outputs/apk/release/app-release.apk`.
 
 `leptoskit dev --platform ios` runs the app in every booted iOS Simulator, and `--platform android` on every attached Android phone or emulator, swapping each rebuilt guest in without reinstalling.
 
