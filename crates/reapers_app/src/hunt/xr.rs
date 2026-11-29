@@ -87,6 +87,7 @@ pub struct Shared {
 pub fn follow(shared: &Shared) {
 	#[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
 	{
+		crate::dev::camera_diag::record("follow");
 		shared.live.borrow_mut().expect_platform();
 		crate::platform::spawn(platform::run(shared.clone()));
 	}
@@ -123,6 +124,7 @@ mod platform {
 	use reapers_world::to_platform;
 
 	use super::Shared;
+	use crate::dev::camera_diag;
 	use crate::hunt::pose::Tracking;
 
 	thread_local! {
@@ -221,7 +223,12 @@ mod platform {
 		if shared.done.get() {
 			return None;
 		}
-		let capabilities = xr.capabilities().await.ok()?;
+		camera_diag::record("xr capabilities begin");
+		let Ok(capabilities) = xr.capabilities().await else {
+			camera_diag::record("xr capabilities failed");
+			return None;
+		};
+		camera_diag::record("xr capabilities ok");
 		for mode in MODES {
 			if shared.done.get() {
 				return None;
@@ -234,7 +241,9 @@ mod platform {
 			// press). Asking here again is what used to keep a denied phone
 			// in a pictureless session: a `NeedsPermission` now only means
 			// this mode cannot start.
-			let Ok(ready) = xr.prepare(mode, false).await else {
+			let prepared = xr.prepare(mode, false).await;
+			camera_diag::record(format!("xr prepare {mode:?} {prepared:?}"));
+			let Ok(ready) = prepared else {
 				continue;
 			};
 			if shared.done.get() {
@@ -246,17 +255,29 @@ mod platform {
 			let config = SessionConfig::new(mode)
 				.prefer(features(shared))
 				.frame_rate(30);
-			if let Ok(session) = xr.start(config).await {
-				if shared.done.get() {
-					let _ = session.stop().await;
-					return None;
+			camera_diag::record(format!("xr start {mode:?} begin"));
+			match xr.start(config).await {
+				Ok(session) => {
+					camera_diag::record(format!(
+						"xr start {mode:?} camera {} depth {}",
+						session.info().features.contains(Features::CAMERA_IMAGE),
+						session.info().features.contains(Features::DEPTH)
+					));
+					if shared.done.get() {
+						let _ = session.stop().await;
+						camera_diag::record("xr start abandoned: stop");
+						return None;
+					}
+					let tracking = if mode == Mode::Orientation {
+						Tracking::Turning
+					} else {
+						Tracking::World
+					};
+					return Some((session, tracking, config));
 				}
-				let tracking = if mode == Mode::Orientation {
-					Tracking::Turning
-				} else {
-					Tracking::World
-				};
-				return Some((session, tracking, config));
+				Err(error) => {
+					camera_diag::record(format!("xr start {mode:?} failed {error:?}"));
+				}
 			}
 		}
 		None
@@ -291,29 +312,45 @@ mod platform {
 			return;
 		}
 		if session.info().features.contains(Features::CAMERA_IMAGE) {
+			camera_diag::record("reopen skipped: camera already");
 			return;
 		}
+		camera_diag::record("reopen begin");
 		let wanted = SessionConfig::new(config.mode)
 			.prefer(features(shared))
 			.frame_rate(config.frame_rate);
-		if let Ok(info) = session.configure(wanted).await {
-			shared.live.borrow_mut().camera = info.features.contains(Features::CAMERA_IMAGE);
+		match session.configure(wanted).await {
+			Ok(info) => {
+				let camera = info.features.contains(Features::CAMERA_IMAGE);
+				shared.live.borrow_mut().camera = camera;
+				camera_diag::record(format!("reopen camera {camera}"));
+			}
+			Err(error) => camera_diag::record(format!("reopen failed {error:?}")),
 		}
 	}
 
+	#[allow(
+		clippy::too_many_lines,
+		reason = "one session's life reads top to bottom"
+	)]
 	pub async fn run(shared: Shared) {
 		let lock = SESSION_LOCK.with(Rc::clone);
+		camera_diag::record("run waiting for lock");
 		let _session_guard = lock.lock().await;
+		camera_diag::record("run lock acquired");
 		if shared.done.get() {
+			camera_diag::record("run left before xr");
 			return;
 		}
 		let Ok(xr) = Xr::new() else {
+			camera_diag::record("run without xr plugin");
 			shared.live.borrow_mut().no_sensor();
 			return;
 		};
 		// The browser's session has no `configure` to take the config again.
 		#[cfg_attr(not(feature = "native"), allow(unused_variables))]
 		let Some((mut session, tracking, config)) = start(xr, &shared).await else {
+			camera_diag::record("run without a session");
 			shared.live.borrow_mut().no_sensor();
 			return;
 		};
@@ -325,16 +362,26 @@ mod platform {
 		let _ = session.present(shared.scene).await;
 		shared.live.borrow_mut().camera = session.info().features.contains(Features::CAMERA_IMAGE);
 		shared.active.set(true);
+		camera_diag::record(format!(
+			"session active camera {}",
+			shared.live.borrow().camera
+		));
 		let mut planes = Vec::new();
 		let mut planes_revision = u64::MAX;
 		let mut touches: Vec<(u32, f64, bool)> = Vec::new();
 		let mut last_look = f64::NEG_INFINITY;
+		let mut first_frame = true;
 		while !shared.done.get() {
 			#[cfg(feature = "native")]
 			reopen(&mut session, config, &shared).await;
 			let Some(frame) = frame_or_wait(&mut session, &shared).await else {
+				camera_diag::record("frame wait ended");
 				break;
 			};
+			if first_frame {
+				first_frame = false;
+				camera_diag::record("first frame");
+			}
 			if shared.done.get() {
 				break;
 			}
@@ -402,8 +449,15 @@ mod platform {
 			}
 		}
 		shared.active.set(false);
+		camera_diag::record("session inactive");
 		shared.live.borrow_mut().lose_device();
-		let _ = session.stop().await;
+		camera_diag::record("stop begin");
+		let stopped = session.stop().await;
+		camera_diag::record(format!(
+			"stop {}",
+			if stopped.is_ok() { "done" } else { "failed" }
+		));
+		camera_diag::record("run exit");
 	}
 
 	async fn impacts(shared: &Shared, session: &leptoskit_xr::Session) {
