@@ -43,8 +43,13 @@ struct Harness {
 
 impl Harness {
 	fn new(flags: BuildFlags) -> Self {
+		Self::starting_at(Route::Index, flags)
+	}
+
+	/// The game in `flags`, its router at `route`, and a tester on its screen.
+	fn starting_at(route: Route, flags: BuildFlags) -> Self {
 		let owner = Owner::new();
-		let navigation = Navigation::new(Route::Index);
+		let navigation = Navigation::new(route);
 		let game = owner.with(|| {
 			L10n::new(&[]).provide();
 			reapers_app::screens::install_navigation(navigation.clone());
@@ -126,6 +131,14 @@ impl Harness {
 
 	fn has(&self, id: &str) -> bool {
 		self.tester.find(&Finder::test_id(id)).is_ok()
+	}
+
+	/// Gives the game Android's system Back, as the host does, and answers
+	/// whether the game consumed it rather than leaving the app.
+	fn system_back(&mut self) -> bool {
+		let went_back = reapers_app::screens::handle_system_back(self.game);
+		self.settle();
+		went_back
 	}
 
 	/// Binds a reaper through the oath screen, as a player would.
@@ -857,4 +870,96 @@ fn the_arms_bench_plays_every_weapon_motion_and_orb_ending() {
 		harness.tap(button);
 	}
 	assert!(harness.has("arms-bench"), "{}", harness.tester.tree());
+}
+
+#[test]
+fn system_back_pops_one_screen_at_a_time_and_stays_at_the_root() {
+	let mut harness = Harness::offline();
+	harness.take_oath();
+	harness.open(Route::Vault);
+	harness.open(Route::Codex);
+	assert_eq!(harness.navigation.current(), Route::Codex);
+
+	assert!(harness.system_back());
+	assert_eq!(
+		harness.navigation.current(),
+		Route::Vault,
+		"the screen the player came from"
+	);
+	assert!(harness.system_back());
+	assert_eq!(harness.navigation.current(), Route::Index);
+	assert!(
+		harness.system_back(),
+		"Back at the root is consumed instead of quitting Reapers"
+	);
+	assert_eq!(harness.navigation.current(), Route::Index);
+
+	// A screen that returns home with `replace` makes home the root: Back
+	// does not resurrect the screen that was under it.
+	harness.open(Route::Vault);
+	harness.open(Route::Codex);
+	reapers_app::screens::home();
+	assert_eq!(harness.navigation.current(), Route::Index);
+	assert!(harness.system_back());
+	assert_eq!(harness.navigation.current(), Route::Index);
+}
+
+#[test]
+fn system_back_puts_a_sheet_away_before_the_screen() {
+	let mut harness = Harness::offline();
+	harness.take_oath();
+	harness.open(Route::Vault);
+	harness.tap(&format!("vault-nft-{}", SAINT.id()));
+	assert!(harness.has("sheet"));
+
+	assert!(harness.system_back());
+	assert!(!harness.has("sheet"));
+	assert_eq!(harness.game.overlay.get_untracked(), None);
+	assert_eq!(
+		harness.navigation.current(),
+		Route::Vault,
+		"the sheet goes first, the screen stays"
+	);
+
+	assert!(harness.system_back());
+	assert_eq!(harness.navigation.current(), Route::Index);
+}
+
+#[test]
+fn system_back_returns_home_when_a_screen_has_no_history() {
+	let mut harness = Harness::starting_at(Route::Colophon, BuildFlags::default());
+	assert_eq!(harness.navigation.current(), Route::Colophon);
+	assert!(harness.system_back());
+	assert_eq!(
+		harness.navigation.current(),
+		Route::Index,
+		"a screen opened without a route beneath it goes home, not out of the app"
+	);
+	assert!(harness.system_back());
+	assert_eq!(harness.navigation.current(), Route::Index);
+}
+
+#[test]
+fn system_back_leaves_practice_cleanly_and_the_next_starts_fresh() {
+	// Practice opened without a route beneath it, as a deep link would: Back
+	// goes home rather than quitting, and the fight is torn down.
+	let mut harness = Harness::starting_at(Route::Practice, BuildFlags::default());
+	harness.tap("hunt-begin");
+	assert!(!harness.has("hunt-begin"), "the practice fight is on");
+
+	assert!(harness.system_back());
+	assert_eq!(harness.navigation.current(), Route::Index);
+	assert!(!harness.has("hunt-view"), "the practice view is torn down");
+	assert_eq!(
+		reapers_app::hunt::view::drawn_count(),
+		0,
+		"the fight's view is forgotten, so it cannot tick on"
+	);
+
+	harness.open(Route::Practice);
+	assert!(
+		harness.has("hunt-begin"),
+		"a second practice starts at its threshold\n{}",
+		harness.tester.tree()
+	);
 }
