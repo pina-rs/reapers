@@ -55,7 +55,7 @@ You need the leptoskit CLI, at the revision the workspace pins:
 
 ```sh
 cargo install --locked --git https://github.com/leptoskit/leptoskit \
-  --rev b9c76a4937b0f0f53535f81f31951a1f8dcdb493 leptoskit_cli
+  --rev 49ba0922a6259cde76dd5f05121b24f5eff63f89 leptoskit_cli
 ```
 
 ### In the browser

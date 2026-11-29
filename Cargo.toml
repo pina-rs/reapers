@@ -114,7 +114,7 @@ leptoskit_testing = { version = "=0.3.0" }
 leptoskit_xr = { version = "=0.3.0" }
 # Hand-drawn lines, boxes and type. `cargo xtask leptoskit` moves this
 # dependency together with the crates in the patch table below.
-leptoskit_skribble = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
+leptoskit_skribble = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
 
 # Solana Kit, at the revision that depends on leptoskit 0.3.0.
 solana_kit_leptoskit = { git = "https://github.com/pina-rs/solana_kit", rev = "17912ee644d2898c9de3ecded026274ada8761e7" }
@@ -192,50 +192,50 @@ opt-level = 3
 
 # Every leptoskit crate in the graph, from the one revision.
 [patch.crates-io]
-leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_android = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_animation = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_appkit = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_aria = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_auth = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_bridge = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_bridge_ffi = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_build = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_codepush = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_config = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_devtools = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_devtools_protocol = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_l10n = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_macros = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_plugin = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_plugin_crypto = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_plugin_filesystem = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_plugin_haptics = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_plugin_http = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_plugin_linking = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_plugin_secure_store = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_plugin_websocket = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_plugin_store = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_query = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_rive = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_rive_runtime = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_router_macros = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_rpc = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_rpc_macros = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_testing = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_uikit = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_wasm = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_yoga = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_axum = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_db = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_db_macros = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_db_schema = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_3d = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_xr = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_plugin_audio = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
-leptoskit_plugin_permissions = { git = "https://github.com/leptoskit/leptoskit", rev = "b9c76a4937b0f0f53535f81f31951a1f8dcdb493" }
+leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_android = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_animation = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_appkit = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_aria = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_auth = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_bridge = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_bridge_ffi = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_build = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_codepush = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_config = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_devtools = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_devtools_protocol = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_l10n = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_macros = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_native = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_plugin = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_plugin_crypto = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_plugin_filesystem = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_plugin_haptics = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_plugin_http = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_plugin_linking = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_plugin_secure_store = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_plugin_websocket = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_plugin_store = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_query = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_rive = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_rive_runtime = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_router = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_router_macros = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_rpc = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_rpc_macros = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_testing = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_uikit = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_wasm = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_yoga = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_axum = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_db = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_db_macros = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_db_schema = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_3d = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_xr = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_plugin_audio = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
+leptoskit_plugin_permissions = { git = "https://github.com/leptoskit/leptoskit", rev = "49ba0922a6259cde76dd5f05121b24f5eff63f89" }
 
 # wgpu-hal 30.0.1 asks for an alpha channel only when it has sRGB. Android
 # needs one for a transparent `Scene3d` too, or the surface composites opaque
