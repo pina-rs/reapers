@@ -100,6 +100,10 @@ const PRACTICE_WAIT_SECONDS: f64 = 1.5;
 /// enough that a player who does not know the ritual sees the stray almost
 /// at once, long enough that a still phone fills it rather than flickering.
 const PRACTICE_HOLD_SECONDS: f64 = 0.35;
+/// A cold device can correct its heading after the first light starts filling.
+const PRACTICE_REHANG_SECONDS: f64 = 0.6;
+/// Ignore ordinary aiming corrections during the startup window.
+const PRACTICE_REHANG_DEGREES: f64 = 35.0;
 /// How near the ring must come to a practice's light, before difficulty
 /// widens it, in degrees. Much wider than any sigil's: the one light is a
 /// welcome, not a test.
@@ -167,21 +171,19 @@ pub enum Stage {
 /// it is where the player is looking. The light is put on that bearing,
 /// tipped towards the middle of the view, so resting on it brings the
 /// creature out rather than asking a level phone to aim at the floor.
-#[derive(Clone, Debug)]
 struct PracticeCue {
-	/// The bearing the plan's arc is centred on. The seeded stray comes out
-	/// to the right of it, where the phone pointed when the light was hung.
-	centre: f64,
-	/// Half the width of the arc the stray keeps to.
-	half_width: f64,
-	/// Where the stray will appear, from the player's eye, when the light
-	/// catches. This is the place the holding phone must be able to see.
+	/// The device heading the light was placed for.
+	heading: f64,
+	/// The actual spawn in the plan's frame.
+	position: Vec3,
+	/// The bearing to the spawn from the eye that placed the light.
 	direction: Vec3,
 	/// The light being traced, near `direction` and on the same bearing.
 	sigil: Sigil,
-	/// The plan the light was hung over, if the room's later reading cannot
-	/// make a plan at all.
-	fallback: HuntPlan,
+	/// The plan, including any compatible walking grid, that placed the stray.
+	plan: HuntPlan,
+	/// The platform origin in which the plan and walking grid were read.
+	room_frame: Option<[f64; 3]>,
 }
 
 /// Everything a hunt keeps between renders.
@@ -208,9 +210,10 @@ pub struct HuntState {
 	/// not answered. If it answers before a light has begun to fill, the
 	/// first light is hung again where the player now faces.
 	sigil_on_drag: bool,
-	/// A practice's one light, once the first pose that can see it has
-	/// said where the stray will come out.
+	/// The practice's candidate, frozen when the light hangs.
 	practice: Option<PracticeCue>,
+	/// An early correction can replace the admitted practice cue once.
+	practice_rehung: bool,
 	/// A size the tests play the hunt at, instead of the platform's: a
 	/// phone held in landscape reports a different viewport.
 	#[cfg(test)]
@@ -387,6 +390,7 @@ impl HuntState {
 			aligning_for: 0.0,
 			sigil_on_drag: false,
 			practice: None,
+			practice_rehung: false,
 			#[cfg(test)]
 			size_override: None,
 			over_for: 0.0,
@@ -613,58 +617,63 @@ impl HuntState {
 
 	/// The plan a practice's stray is drawn out inside: the room so far,
 	/// around `centre`, with the platform's own floor when it has one.
-	fn practice_plan(&self, centre: f64, half_width: f64) -> HuntPlan {
-		let (mut plan, surveyed) = {
-			let survey = self.shared.survey.borrow();
+	fn practice_plan(&self, centre: f64, half_width: f64) -> (HuntPlan, Option<[f64; 3]>) {
+		let survey = self.shared.survey.borrow();
+		if let Some(survey) = survey.as_ref().filter(|survey| survey.pictures() > 0) {
+			let mut plan = survey.plan_within(centre, half_width);
+			plan.room = self
+				.shared
+				.grid
+				.borrow()
+				.as_ref()
+				.filter(|grid| grid.frames() > 0)
+				.cloned()
+				.map(RoomGridBuilder::finish)
+				.filter(|grid| i32::from(grid.eye_height_centimetres) == plan.eye_centimetres);
+			return (plan, self.shared.room_frame.get());
+		}
 
-			match survey.as_ref().filter(|survey| survey.pictures() > 0) {
-				Some(survey) => (survey.plan_within(centre, half_width), true),
-				None => {
-					(
-						HuntPlan::between(centre - half_width, centre + half_width),
-						false,
-					)
-				}
-			}
-		};
-		// Before the room has been read, the platform's own floor is the
-		// best there is. Once it has, the survey's floor is the one the grid
-		// is measured from, and the two must agree for the husk to walk it.
-		if !surveyed && let Some(height) = self.shared.live.borrow().eye_height {
+		let live = self.shared.live.borrow();
+		let mut plan = HuntPlan::between(centre - half_width, centre + half_width);
+		if let Some(height) = live.eye_height {
 			plan.eye_centimetres = (height * 100.0).round().clamp(
 				f64::from(HuntPlan::MIN_EYE_CENTIMETRES),
 				f64::from(HuntPlan::MAX_EYE_CENTIMETRES),
 			) as i32;
 		}
-		plan
+		(plan, live.position)
 	}
 
 	/// Where a practice's one light hangs: near the stray's own first place.
 	/// The plan's arc is turned by the seeded offset so the stray comes out
 	/// where the phone points now, and the light is put on that bearing,
 	/// tipped towards the middle of the view.
-	fn practice_cue(&self, pose: ArPose, half_width: f64) -> Option<PracticeCue> {
-		let ahead = pose.forward.yaw();
-		let planned = self.practice_plan(ahead, half_width);
-		let plain = HuntPlan::between(ahead - half_width, ahead + half_width);
-		let (plan, first) = match self.sim(planned.clone()) {
-			Some(sim) => (planned, sim),
-			None => (plain.clone(), self.sim(plain)?),
-		};
-		let offset = wrap_angle(first.pose().yaw() - plan.centre());
+	fn practice_cue(&self, pose: ArPose) -> Option<PracticeCue> {
+		if !practice_heading_usable(pose.forward) {
+			return None;
+		}
 
-		// The same seeded stray, with the arc turned so that offset lands
-		// on the heading the phone has now.
+		let half_width = radians(PRACTICE_HALF_WIDTH_DEGREES);
+		let ahead = pose.forward.yaw();
+		let plain = self.sim(HuntPlan::between(ahead - half_width, ahead + half_width))?;
+		let offset = wrap_angle(plain.pose().yaw() - plain.plan().centre());
+
+		// A measured floor can move the walker to a nearby cell, so aim
+		// the cue from the actual simulation after the grid is attached.
 		let turned = wrap_angle(ahead - offset);
-		let planned = self.practice_plan(turned, half_width);
-		let plain = HuntPlan::between(turned - half_width, turned + half_width);
-		let (plan, sim) = match self.sim(planned.clone()) {
-			Some(sim) => (planned, sim),
-			None => (plain.clone(), self.sim(plain)?),
+		let (plan, room_frame) = self.practice_plan(turned, half_width);
+		let (sim, room_frame) = if let Some(sim) = self.sim(plan.clone()) {
+			(sim, room_frame)
+		} else if let Some(sim) = self.sim(HuntPlan { room: None, ..plan }) {
+			(sim, room_frame)
+		} else {
+			let open = HuntPlan::between(turned - half_width, turned + half_width);
+			(self.sim(open)?, self.shared.live.borrow().position)
 		};
-		let direction = sim.pose().position.normalized();
-		let centre = plan.centre();
-		let offset = wrap_angle(direction.yaw() - centre);
+		let position = sim.pose().position;
+		let eye = room_frame.map_or(Vec3::ZERO, |frame| self.arena.eye_in_room(frame));
+		let direction = (position - eye).normalized();
+		let offset = wrap_angle(direction.yaw() - sim.plan().centre());
 		let lead = radians(PRACTICE_CUE_LEAD_DEGREES);
 		let pitch = direction
 			.pitch()
@@ -677,11 +686,12 @@ impl HuntState {
 		};
 
 		Some(PracticeCue {
-			centre,
-			half_width,
+			heading: ahead,
+			position,
 			direction,
 			sigil,
-			fallback: plan,
+			plan: sim.plan().clone(),
+			room_frame,
 		})
 	}
 
@@ -784,69 +794,82 @@ impl HuntState {
 		true
 	}
 
-	/// Hangs a practice's one light, once the pose in use can see the place
-	/// the stray will come out.
-	///
-	/// The place follows the phone until the light is hung. A cold session
-	/// often answers with a heading it corrects a moment later — the first
-	/// normal frame of `ARCore`, or the rotation sensor while the display
-	/// settles on landscape — and a place hung on the wrong one leaves the
-	/// player turning at nothing behind them. Nothing has been drawn or
-	/// caught yet, so moving it costs nothing. Once the light is hung it is
-	/// in the room and never moves again.
+	/// Hangs the light once the actual spawn projects inside the picture.
 	fn hang_practice(&mut self, pose: ArPose, follows: bool) -> bool {
-		if practice_heading_usable(pose.forward) {
-			let Some(cue) = self.practice_cue(pose, radians(PRACTICE_HALF_WIDTH_DEGREES)) else {
-				return false;
-			};
-			self.practice = Some(cue);
-		}
-		if let Some(cue) = self.practice.as_mut()
-			&& let Some(light) = cue.sigil.lights.first_mut()
-		{
-			// Until the light is hung, it follows the middle of the view: a
-			// player tilting the phone toward a floor or ceiling husk still
-			// has the light in front of them when the creature's place comes
-			// into view.
-			let lead = radians(PRACTICE_CUE_LEAD_DEGREES);
-			light.pitch = cue
-				.direction
-				.pitch()
-				.clamp(pose.forward.pitch() - lead, pose.forward.pitch() + lead);
-		}
-		let Some(cue) = self.practice.clone() else {
+		let Some(cue) = self.practice_cue(pose) else {
 			return false;
 		};
 
-		if !practice_heading_usable(pose.forward) || !self.sees_place(cue.direction) {
+		if !self.sees_place(cue.direction) {
+			self.practice = Some(cue);
 			return false;
 		}
 
+		self.admit_practice(cue, follows);
+		true
+	}
+
+	fn admit_practice(&mut self, cue: PracticeCue, follows: bool) {
 		self.sigil_on_drag = !follows;
-		self.stage = Stage::Tracing(SigilTrace::new(cue.sigil, cue.centre));
+		self.stage = Stage::Tracing(SigilTrace::new(cue.sigil.clone(), cue.plan.centre()));
+		self.practice = Some(cue);
+	}
+
+	/// A cold device can correct a level first pose while the light is
+	/// already filling. Give it one early rehang if the old spawn is lost.
+	fn rehang_practice(&mut self, pose: ArPose) -> bool {
+		let (Stage::Tracing(trace), Some(old)) = (&self.stage, &self.practice) else {
+			return false;
+		};
+		if self.practice_rehung
+			|| trace.caught() != 0
+			|| trace.seconds() >= PRACTICE_REHANG_SECONDS
+			|| !self.shared.live.borrow().follows_device()
+		{
+			return false;
+		}
+
+		let eye = old
+			.room_frame
+			.map_or(Vec3::ZERO, |frame| self.arena.eye_in_room(frame));
+		let yaw_change = wrap_angle(pose.forward.yaw() - old.heading).abs();
+		let lost_place = !self.sees_place(old.position - eye);
+		if !self.sigil_on_drag && (yaw_change < radians(PRACTICE_REHANG_DEGREES) || !lost_place) {
+			return false;
+		}
+
+		let Some(cue) = self
+			.practice_cue(pose)
+			.filter(|cue| self.sees_place(cue.direction))
+		else {
+			return false;
+		};
+		self.admit_practice(cue, true);
+		self.practice_rehung = true;
 		true
 	}
 
 	/// Starts the fight inside `plan`. The room stops being read; what it
 	/// showed stays, to hide the husk behind.
 	fn engage(&mut self, mut plan: HuntPlan) {
-		if plan.room.is_none() {
-			plan.room = self.room_grid();
-		}
-		let without_room = HuntPlan {
-			room: None,
-			..plan.clone()
+		let (sim, room_frame) = if let Some(cue) = &self.practice {
+			self.shared.grid.borrow_mut().take();
+			(self.sim(plan), cue.room_frame)
+		} else {
+			if plan.room.is_none() {
+				plan.room = self.room_grid();
+			}
+			let without_room = HuntPlan {
+				room: None,
+				..plan.clone()
+			};
+			let sim = self
+				.sim(plan)
+				.or_else(|| self.sim(without_room))
+				.or_else(|| self.sim(HuntPlan::OPEN));
+			(sim, self.shared.room_frame.get())
 		};
-		let practice_fallback = self
-			.practice
-			.as_ref()
-			.map(|practice| practice.fallback.clone());
-		let Some(sim) = self
-			.sim(plan)
-			.or_else(|| self.sim(without_room))
-			.or_else(|| practice_fallback.and_then(|plan| self.sim(plan)))
-			.or_else(|| self.sim(HuntPlan::OPEN))
-		else {
+		let Some(sim) = sim else {
 			return;
 		};
 		self.overlay = sim
@@ -859,7 +882,7 @@ impl HuntState {
 		// The room's pictures were charted in the frame of the first one. The
 		// fight is drawn there too, so the husk and the furniture it hides
 		// behind stay in one room.
-		if let Some(frame) = self.shared.room_frame.get() {
+		if let Some(frame) = room_frame {
 			self.arena.ground_in_room(frame);
 		}
 		let controller = if self.autoplay {
@@ -890,10 +913,7 @@ impl HuntState {
 	/// The plan the traced sigil and the room read so far come to.
 	fn plan_of(&self, trace: &SigilTrace) -> HuntPlan {
 		if let Some(practice) = &self.practice {
-			// A practice's one light has already said where its stray will
-			// come out. The room read while it was held fills the same arc
-			// in, so the fight is drawn in the room the light looked at.
-			return self.practice_plan(practice.centre, practice.half_width);
+			return practice.plan.clone();
 		}
 		let survey = self.shared.survey.borrow();
 
@@ -948,7 +968,9 @@ impl HuntState {
 
 			hung = self.hang_sigil();
 		}
-		if !hung && self.sigil_on_drag {
+		if !hung && self.brief.is_practice() {
+			hung = self.rehang_practice(live_pose);
+		} else if !hung && self.sigil_on_drag {
 			// The platform answered after the drag had to stand in. Nothing
 			// has caught yet, so the first light is hung again where the
 			// player now faces; after the first catch the lights stay fixed.
@@ -1078,9 +1100,7 @@ impl HuntState {
 		)
 			.hash(&mut hasher);
 		std::mem::discriminant(&self.stage).hash(&mut hasher);
-		// A practice's place follows the phone until it is hung, and the
-		// panel's line follows the place. A still phone whose first frame
-		// was corrected must be drawn again with the new line.
+		// The practice panel must be drawn again when the candidate moves.
 		let practice_direction = self.practice.as_ref().map(|cue| {
 			let direction = cue.direction;
 			[direction.x, direction.y, direction.z].map(quantum)
@@ -1550,12 +1570,16 @@ fn scan(state: &HuntState, trace: &SigilTrace) -> Element {
 				.test_id("hunt-scan-guidance")
 				.aria_live(leptoskit::native::Live::Polite),
 		);
-	let floor = state
-		.shared
-		.survey
-		.borrow()
-		.as_ref()
-		.and_then(|survey| survey.map().floor_depth());
+	let floor = if let Some(cue) = &state.practice {
+		cue.plan.is_surveyed().then(|| cue.plan.eye_height())
+	} else {
+		state
+			.shared
+			.survey
+			.borrow()
+			.as_ref()
+			.and_then(|survey| survey.map().floor_depth())
+	};
 	if let Some(floor) = floor {
 		column = column.child(gap(6)).child(body(
 			words.scan_floor_found(&format!("{floor:.1}")),
@@ -2446,10 +2470,14 @@ mod tests {
 
 	/// Feeds `pose` as `ARCore` or `ARKit` would, with a valid position.
 	fn hold(hunt: &HuntState, pose: ArPose, time: f64) {
+		hold_at(hunt, pose, [0.0; 3], time);
+	}
+
+	fn hold_at(hunt: &HuntState, pose: ArPose, position: [f64; 3], time: f64) {
 		hunt.shared
 			.live
 			.borrow_mut()
-			.world_frame(rotation_of(pose), [0.0; 3], time, true);
+			.world_frame(rotation_of(pose), position, time, true);
 	}
 
 	/// Feeds `pose` as the rotation sensor would, with no position.
@@ -2529,6 +2557,68 @@ mod tests {
 						"the first AR frame"
 					}
 				);
+			}
+		});
+	}
+
+	#[test]
+	fn a_practice_recovers_from_a_level_first_heading_during_the_hold() {
+		let owner = Owner::new();
+		owner.with(|| {
+			for size in [(390.0, 844.0), LANDSCAPE] {
+				for nft in one_of_each_gait() {
+					let mut hunt = practice_hunt(nft, 7);
+					hunt.size_override = Some(size);
+					let first = tilted(2.7, 0.0, 0.0);
+					hold(&hunt, first, 0.0);
+					hunt.begin();
+					hunt.tick(0.1);
+					hold(&hunt, first, 0.1);
+					hunt.tick(0.1);
+					let Stage::Tracing(trace) = &hunt.stage else {
+						panic!("the first level pose should see and start filling the light");
+					};
+					assert!(trace.fill() > 0.0 && trace.caught() == 0);
+					let stale = hunt.practice.as_ref().unwrap().direction;
+
+					let corrected = tilted(-0.4, -0.02, radians(6.0));
+					hold(&hunt, corrected, 0.2);
+					assert!(
+						!on_screen(&hunt, stale),
+						"the stale place is behind the phone"
+					);
+					hunt.tick(0.1);
+					let acquired = hunt.practice.as_ref().unwrap().direction;
+					assert!(
+						on_screen(&hunt, acquired),
+						"the corrected pose sees the stray"
+					);
+
+					// A second large turn during the hold leaves the accepted
+					// place fixed. Return to the light and use the live controls.
+					hold(&hunt, first, 0.3);
+					hunt.tick(0.1);
+					assert_eq!(hunt.practice.as_ref().unwrap().direction, acquired);
+					let mut real = 0.5;
+					let mut at = 0.3;
+					while hunt.stage != Stage::Fighting {
+						at += 0.1;
+						hold(&hunt, corrected, at);
+						hunt.tick(0.1);
+						real += 0.125;
+						assert!(real < 5.0, "still {:?} after {real:.2}s", hunt.stage);
+					}
+					let controller = hunt.arena.controller.as_mut().unwrap();
+					assert!(!controller.plays_itself());
+					let spawn = controller.sim().pose().position;
+					controller.press();
+					assert!(on_screen(&hunt, spawn));
+					hold(&hunt, corrected, at + 0.1);
+					hunt.tick(0.1);
+					let log = hunt.arena.controller.as_ref().unwrap().log();
+					assert!(log.inputs.iter().any(|input| input.fire));
+					eprintln!("corrected level heading in {size:?}: fight after {real:.2}s");
+				}
 			}
 		});
 	}
@@ -2869,14 +2959,18 @@ mod tests {
 			hunt.shared.live.borrow_mut().expect_platform();
 			// The platform has its say and says nothing: the drag takes
 			// over, from where the view stood.
-			hunt.tick(PRACTICE_WAIT_SECONDS + 0.1);
+			let mut real = 0.0;
+			while hunt.shared.live.borrow().sensor() == Sensor::Waiting {
+				hunt.tick(0.1);
+				real += 0.125;
+				assert!(real < 5.0, "the drag never took over");
+			}
 			assert_eq!(hunt.shared.live.borrow().sensor(), Sensor::Missing);
 			assert!(
 				matches!(hunt.stage, Stage::Tracing(_)),
 				"a level drag hangs the light at once: {:?}",
 				hunt.stage
 			);
-			let mut real = 0.125;
 			while hunt.stage != Stage::Fighting {
 				hunt.tick(0.1);
 				real += 0.125;
@@ -2887,6 +2981,13 @@ mod tests {
 				);
 			}
 			eprintln!("no platform, dragging: the fight after {real:.2} real s");
+			for _ in 0..12 {
+				hunt.tick(0.1);
+				real += 0.125;
+			}
+			let husk = hunt.arena.controller.as_ref().unwrap().sim().pose();
+			assert!(on_screen(&hunt, husk.position));
+			assert!(real < 5.0, "the whole stray took {real:.2} real s");
 		});
 	}
 
@@ -3150,11 +3251,11 @@ mod tests {
 			}
 			hunt.tick(0.1);
 			let cue = hunt.practice.as_ref().expect("a practice cue");
-			assert!(cue.fallback.is_surveyed(), "the plan uses the room read");
+			assert!(cue.plan.is_surveyed(), "the plan uses the room read");
 			assert!(
-				(cue.fallback.eye_height() - room.eye_height).abs() < 0.02,
+				(cue.plan.eye_height() - room.eye_height).abs() < 0.02,
 				"the cue uses the measured floor: {} against {}",
-				cue.fallback.eye_height(),
+				cue.plan.eye_height(),
 				room.eye_height
 			);
 			assert!(
@@ -3178,20 +3279,83 @@ mod tests {
 				);
 			}
 			let sim = hunt.arena.controller.as_ref().unwrap().sim();
+			let admitted = hunt.practice.as_ref().unwrap();
 			assert!(
 				sim.plan().knows_room(),
 				"the stray walks the room the phone read"
+			);
+			assert!(
+				sim.plan() == &admitted.plan,
+				"the cue admitted the walking grid"
 			);
 			assert!(
 				(sim.plan().eye_height() - room.eye_height).abs() < 0.02,
 				"the fight keeps the floor the cue stood on"
 			);
 			let husk = sim.pose();
+			assert_eq!(husk.position, admitted.position);
 			assert!(
 				(husk.position.y - (vessel.half_height() * husk.scale - room.eye_height)).abs()
 					< 0.05,
 				"the husk's middle is half a body above the floor"
 			);
+		});
+	}
+
+	#[test]
+	fn a_practice_keeps_the_spawn_its_light_admitted_when_depth_arrives_during_the_hold() {
+		let owner = Owner::new();
+		owner.with(|| {
+			let nft = one_of_each_gait()[0];
+			let mut hunt = practice_hunt(nft, 7);
+			hunt.size_override = Some(LANDSCAPE);
+			hunt.arena = Arena::new(HUNT, nft.collection.vessel(), &nft, 2.0, true);
+			let eye = [1.0, 1.4, -0.6];
+			let aim = tilted(0.0, -0.02, 0.0);
+			hold_at(&hunt, aim, eye, 0.0);
+			hunt.begin();
+			hunt.tick(0.1);
+			hold_at(&hunt, aim, eye, 0.1);
+			hunt.tick(0.1);
+			let Stage::Tracing(trace) = &hunt.stage else {
+				panic!("the unscanned room admits a stray");
+			};
+			assert!(trace.fill() > 0.0 && trace.caught() == 0);
+			let admitted = hunt.practice.as_ref().unwrap().plan.clone();
+			let spawn = hunt.sim(admitted.clone()).unwrap().pose();
+			assert!(!admitted.is_surveyed());
+
+			let mut room = crate::dev::drawn_room::kitchen();
+			room.eye_height = 2.1;
+			let picture = room.picture(0.0, -35.0);
+			let mut survey = hunt.shared.survey.borrow_mut();
+			let mut grid = hunt.shared.grid.borrow_mut();
+			assert!(
+				survey
+					.as_mut()
+					.unwrap()
+					.add_with_grid(&picture, grid.as_mut())
+			);
+			assert_eq!(grid.as_ref().unwrap().frames(), 1);
+			hunt.shared.room_frame.set(Some([0.5, 0.2, 0.3]));
+			drop(grid);
+			drop(survey);
+
+			for frame in 2..10 {
+				if hunt.stage == Stage::Fighting {
+					break;
+				}
+				hold_at(&hunt, aim, eye, f64::from(frame) * 0.1);
+				hunt.tick(0.1);
+			}
+			let controller = hunt.arena.controller.as_ref().expect("the light caught");
+			assert!(
+				controller.log().plan == admitted,
+				"the late scan changed the logged plan"
+			);
+			assert_eq!(controller.sim().pose(), spawn);
+			assert_eq!(hunt.lens().eye, Vec3::ZERO);
+			assert!(on_screen(&hunt, spawn.position));
 		});
 	}
 
@@ -3220,7 +3384,11 @@ mod tests {
 		for _ in 0..2 {
 			renderer.advance(1.0 / 60.0);
 		}
-		renderer.render_to_rgba(size.0, size.1).ok()
+		Some(
+			renderer
+				.render_to_rgba(size.0, size.1)
+				.expect("the acquired GPU renders the practice scene"),
+		)
 	}
 
 	#[cfg(not(target_arch = "wasm32"))]

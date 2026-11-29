@@ -725,7 +725,7 @@ pub trait Messages: Send + Sync {
 	fn hunt_practice_done(&self) -> &'static str;
 	/// `Unbroken holds`
 	fn hunt_practice_holds(&self) -> &'static str;
-	/// `A stray is close. A single light marks the way: hold the phone on it, and the stray will show itself.`
+	/// `A stray is close. Rest the ring on the light and the stray will show itself.`
 	fn hunt_practice_how(&self) -> &'static str;
 	/// `A stray, for practice`
 	fn hunt_practice_label(&self) -> &'static str;
@@ -3445,7 +3445,7 @@ impl Messages for En {
 	}
 
 	fn hunt_practice_how(&self) -> &'static str {
-		"A stray is close. A single light marks the way: hold the phone on it, and the stray will show itself."
+		"A stray is close. Rest the ring on the light and the stray will show itself."
 	}
 
 	fn hunt_practice_label(&self) -> &'static str {
