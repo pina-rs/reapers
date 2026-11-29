@@ -10,6 +10,8 @@
 //!   `Orientation`, the rotation sensor, so the view turns as the phone
 //!   does. The browser's `immersive-ar` would take the page away from the
 //!   game's own canvas, so it is not asked for.
+//! - **After an explicit camera opt-out**: `Orientation` with only the
+//!   rotation sensor, then drag if rotation tracking is unavailable.
 //! - **Anything else**: nothing, and [`super::pose::LivePose`] follows a
 //!   finger. The hunt is told when there is no platform at all, or when a
 //!   frame's pose cannot be trusted, so it never assumes a source it does
@@ -25,6 +27,41 @@ use reapers_world::RoomGridBuilder;
 use reapers_world::RoomSurvey;
 
 use super::pose::LivePose;
+
+/// The supported XR sessions to try, in order, before falling back to drag.
+/// Native headsets have priority over phone AR. The web only uses rotation.
+#[cfg(any(
+	test,
+	all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+))]
+fn session_configs(
+	native: bool,
+	camera_declined: bool,
+	capabilities: leptoskit_xr::Capabilities,
+) -> impl Iterator<Item = leptoskit_xr::SessionConfig> {
+	use leptoskit_xr::Features;
+	use leptoskit_xr::Mode;
+	use leptoskit_xr::SessionConfig;
+
+	// ARKit and ARCore use the camera for PhoneAr itself. Even Orientation
+	// can open Camera2 when the host turns on the camera to estimate DEPTH.
+	let modes: &[Mode] = if native && !camera_declined {
+		&[Mode::ImmersiveAr, Mode::PhoneAr, Mode::Orientation]
+	} else {
+		&[Mode::Orientation]
+	};
+	let features = if camera_declined {
+		Features::NONE
+	} else {
+		Features::PLANES | Features::DEPTH | Features::HIT_TEST | Features::CAMERA_IMAGE
+	};
+
+	modes
+		.iter()
+		.copied()
+		.filter(move |mode| capabilities.supports(*mode))
+		.map(move |mode| SessionConfig::new(mode).prefer(features).frame_rate(30))
+}
 
 /// Whether a platform frame can safely supply a camera and room picture.
 #[cfg(any(
@@ -69,8 +106,8 @@ pub struct Shared {
 	pub room_frame: Rc<Cell<Option<[f64; 3]>>>,
 	/// Set when the hunt is over and the platform can be let go.
 	pub done: Rc<Cell<bool>>,
-	/// The player chose to hunt without the camera's picture: no session asks
-	/// for it, and a grant made later never opens it behind their back.
+	/// The player chose to hunt without the camera. This limits tracking to
+	/// rotation or drag for the whole hunt, even if permission arrives later.
 	pub camera_declined: Rc<Cell<bool>>,
 	/// Set when the camera's permission arrives after a session opened
 	/// without its picture: the task asks the running session for it again.
@@ -134,15 +171,6 @@ mod platform {
 			Rc::new(futures::lock::Mutex::new(()));
 	}
 
-	/// The modes asked for, best first. A Meta Quest, the only device here
-	/// that offers it, draws the hunt into the headset over its passthrough.
-	/// The browser's AR would cover the page with its own layer, so the
-	/// browser only turns.
-	#[cfg(feature = "native")]
-	const MODES: [Mode; 3] = [Mode::ImmersiveAr, Mode::PhoneAr, Mode::Orientation];
-	#[cfg(not(feature = "native"))]
-	const MODES: [Mode; 1] = [Mode::Orientation];
-
 	/// How long a finger rests on the screen before it is holding the art
 	/// ready rather than striking, in seconds.
 	const HOLD_SECONDS: f64 = 0.35;
@@ -204,16 +232,6 @@ mod platform {
 		Some(eye - floor)
 	}
 
-	/// The features a session asks for: the room's planes, depth and hits,
-	/// and the camera's picture unless the player chose to hunt without it.
-	fn features(shared: &Shared) -> Features {
-		let mut features = Features::PLANES | Features::DEPTH | Features::HIT_TEST;
-		if !shared.camera_declined.get() {
-			features = features | Features::CAMERA_IMAGE;
-		}
-		features
-	}
-
 	async fn start(
 		xr: Xr,
 		shared: &Shared,
@@ -222,13 +240,16 @@ mod platform {
 			return None;
 		}
 		let capabilities = xr.capabilities().await.ok()?;
-		for mode in MODES {
+		let configs = super::session_configs(
+			cfg!(feature = "native"),
+			shared.camera_declined.get(),
+			capabilities,
+		);
+		for config in configs {
 			if shared.done.get() {
 				return None;
 			}
-			if !capabilities.supports(mode) {
-				continue;
-			}
+			let mode = config.mode;
 			// The camera's permission was settled before this task began (it
 			// is the gate's job, and its prompt belongs to the player's
 			// press). Asking here again is what used to keep a denied phone
@@ -243,9 +264,6 @@ mod platform {
 			if ready != Availability::Ready {
 				continue;
 			}
-			let config = SessionConfig::new(mode)
-				.prefer(features(shared))
-				.frame_rate(30);
 			if let Ok(session) = xr.start(config).await {
 				if shared.done.get() {
 					let _ = session.stop().await;
@@ -293,10 +311,7 @@ mod platform {
 		if session.info().features.contains(Features::CAMERA_IMAGE) {
 			return;
 		}
-		let wanted = SessionConfig::new(config.mode)
-			.prefer(features(shared))
-			.frame_rate(config.frame_rate);
-		if let Ok(info) = session.configure(wanted).await {
+		if let Ok(info) = session.configure(config).await {
 			shared.live.borrow_mut().camera = info.features.contains(Features::CAMERA_IMAGE);
 		}
 	}
@@ -590,7 +605,69 @@ mod platform {
 
 #[cfg(test)]
 mod tests {
+	use leptoskit_xr::Capabilities;
+	use leptoskit_xr::Features;
+	use leptoskit_xr::Mode;
+	use leptoskit_xr::SessionConfig;
+
+	use super::session_configs;
 	use super::usable_frame;
+
+	#[test]
+	fn camera_enabled_tries_headset_then_phone_then_rotation_with_room_features() {
+		let modes = [Mode::ImmersiveAr, Mode::PhoneAr, Mode::Orientation];
+		let offered = modes.iter().fold(Capabilities::NONE, |offered, &mode| {
+			offered.with(mode, Features::ALL)
+		});
+		let features =
+			Features::PLANES | Features::DEPTH | Features::HIT_TEST | Features::CAMERA_IMAGE;
+
+		assert_eq!(
+			session_configs(true, false, offered).collect::<Vec<_>>(),
+			modes.map(|mode| SessionConfig::new(mode).prefer(features))
+		);
+		assert_eq!(
+			session_configs(false, false, offered).collect::<Vec<_>>(),
+			[SessionConfig::new(Mode::Orientation).prefer(features)]
+		);
+	}
+
+	#[test]
+	fn camera_opt_out_skips_native_ar_even_if_it_is_available() {
+		let offered = Capabilities::NONE
+			.with(Mode::ImmersiveAr, Features::ALL)
+			.with(Mode::PhoneAr, Features::ALL)
+			.with(Mode::Orientation, Features::ALL);
+		let modes = session_configs(true, true, offered)
+			.map(|config| config.mode)
+			.collect::<Vec<_>>();
+
+		assert_eq!(modes, [Mode::Orientation]);
+	}
+
+	#[test]
+	fn camera_opt_out_requests_rotation_without_depth_or_other_features() {
+		// Android can advertise estimated depth when it has a camera.
+		let offered = Capabilities::NONE.with(
+			Mode::Orientation,
+			Features::CAMERA_IMAGE | Features::DEPTH | Features::HIT_TEST,
+		);
+		let mut configs = session_configs(true, true, offered);
+		let config = configs.next().expect("rotation is supported");
+
+		assert_eq!(config.required, Features::NONE);
+		assert_eq!(config.optional, Features::NONE);
+		assert_eq!(configs.next(), None);
+	}
+
+	#[test]
+	fn camera_opt_out_leaves_only_drag_when_rotation_is_unavailable() {
+		let offered = Capabilities::NONE
+			.with(Mode::ImmersiveAr, Features::ALL)
+			.with(Mode::PhoneAr, Features::ALL);
+
+		assert_eq!(session_configs(true, true, offered).next(), None);
+	}
 
 	#[test]
 	fn room_capture_requires_a_normal_finite_frame() {
