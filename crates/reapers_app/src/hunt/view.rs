@@ -213,6 +213,10 @@ pub struct HuntState {
 	/// A practice's one light, once the first pose that can see it has
 	/// said where the stray will come out.
 	practice: Option<PracticeCue>,
+	/// A size the tests play the hunt at, instead of the platform's: a
+	/// phone held in landscape reports a different viewport.
+	#[cfg(test)]
+	pub size_override: Option<(f64, f64)>,
 	over_for: f64,
 	mounted: u32,
 	ticking: bool,
@@ -384,6 +388,8 @@ impl HuntState {
 			aligning_for: 0.0,
 			sigil_on_drag: false,
 			practice: None,
+			#[cfg(test)]
+			size_override: None,
 			over_for: 0.0,
 			mounted: 0,
 			ticking: false,
@@ -819,20 +825,28 @@ impl HuntState {
 
 	/// Hangs a practice's one light, once the pose in use can see the place
 	/// the stray will come out.
+	///
+	/// The place follows the phone until the light is hung. A cold session
+	/// often answers with a heading it corrects a moment later — the first
+	/// normal frame of `ARCore`, or the rotation sensor while the display
+	/// settles on landscape — and a place hung on the wrong one leaves the
+	/// player turning at nothing behind them. Nothing has been drawn or
+	/// caught yet, so moving it costs nothing. Once the light is hung it is
+	/// in the room and never moves again.
 	fn hang_practice(&mut self, pose: ArPose, follows: bool) -> bool {
-		if self.practice.is_none() {
+		if practice_heading_usable(pose.forward) {
 			let Some(cue) = self.practice_cue(pose, radians(PRACTICE_HALF_WIDTH_DEGREES)) else {
 				return false;
 			};
 			self.practice = Some(cue);
 		}
-		// Until the light is hung, it follows the middle of the view: a
-		// player tilting the phone toward a floor or ceiling husk still has
-		// the light in front of them when the creature's place comes into
-		// view.
 		if let Some(cue) = self.practice.as_mut()
 			&& let Some(light) = cue.sigil.lights.first_mut()
 		{
+			// Until the light is hung, it follows the middle of the view: a
+			// player tilting the phone toward a floor or ceiling husk still
+			// has the light in front of them when the creature's place comes
+			// into view.
 			let lead = radians(PRACTICE_CUE_LEAD_DEGREES);
 			light.pitch = cue
 				.direction
@@ -843,7 +857,7 @@ impl HuntState {
 			return false;
 		};
 
-		if !self.sees_place(cue.direction) {
+		if !practice_heading_usable(pose.forward) || !self.sees_place(cue.direction) {
 			return false;
 		}
 
@@ -936,7 +950,11 @@ impl HuntState {
 	}
 
 	fn tick(&mut self, delta: f64) {
-		self.size = platform::viewport();
+		#[cfg(test)]
+		let size = self.size_override.unwrap_or_else(platform::viewport);
+		#[cfg(not(test))]
+		let size = platform::viewport();
+		self.size = size;
 		self.arena.aspect = self.size.0 / self.size.1;
 		self.arena.height = self.size.1;
 		self.seconds += delta;
@@ -1098,6 +1116,18 @@ impl HuntState {
 		)
 			.hash(&mut hasher);
 		std::mem::discriminant(&self.stage).hash(&mut hasher);
+		// A practice's place follows the phone until it is hung, and the
+		// panel's line follows the place. A still phone whose first frame
+		// was corrected must be drawn again with the new line.
+		self.practice.is_some().hash(&mut hasher);
+		if let Some(cue) = &self.practice {
+			(
+				quantum(cue.direction.x),
+				quantum(cue.direction.y),
+				quantum(cue.direction.z),
+			)
+				.hash(&mut hasher);
+		}
 		if let Stage::Tracing(trace) = &self.stage {
 			(trace.caught(), quantum(trace.fill())).hash(&mut hasher);
 			// The offer to hunt without the sigil is drawn from this
@@ -1615,12 +1645,52 @@ fn next_light_words(
 /// Where a practice's stray will come out, before its place is in view
 /// enough to hang the light. The player is told which way to move rather
 /// than left at a still 0 / 1.
-fn practice_find_words(words: &dyn Messages, next: NextLight) -> &'static str {
-	match next {
-		NextLight::Up => words.practice_find_up(),
-		NextLight::Down => words.practice_find_down(),
-		NextLight::Left | NextLight::Right => words.practice_find_turn(),
-		NextLight::Aim | NextLight::Hold | NextLight::Slow => words.practice_find_aim(),
+fn practice_find_words(words: &dyn Messages, next: NextLight, drag: bool) -> &'static str {
+	match (next, drag) {
+		(NextLight::Left, false) => words.practice_find_left(),
+		(NextLight::Right, false) => words.practice_find_right(),
+		(NextLight::Up, false) => words.practice_find_up(),
+		(NextLight::Down, false) => words.practice_find_down(),
+		(NextLight::Left, true) => words.scan_drag_left(),
+		(NextLight::Right, true) => words.scan_drag_right(),
+		(NextLight::Up, true) => words.scan_drag_up(),
+		(NextLight::Down, true) => words.scan_drag_down(),
+		(NextLight::Aim | NextLight::Hold | NextLight::Slow, _) => words.practice_find_aim(),
+	}
+}
+
+/// How much of the phone's view must lie in the room's level plane before
+/// its heading is worth hanging a light on, as the cosine of the pitch: 0.26
+/// is about 75 degrees. Pointed nearer straight up or down, the heading is
+/// mostly hand tremor, and the place would be hung somewhere the player
+/// cannot hold. The screen says to level the phone instead.
+const PRACTICE_LEVEL_COS: f64 = 0.26;
+
+fn practice_heading_usable(forward: Vec3) -> bool {
+	forward.x.hypot(forward.z) >= PRACTICE_LEVEL_COS
+}
+
+/// The one line a practice says while the light is not yet hung: level the
+/// phone, or which way the stray's place lies. A vertical phone is told to
+/// level at once rather than to turn after a heading that is only tremor.
+fn aligning_line(words: &dyn Messages, state: &HuntState) -> &'static str {
+	let practice = state.brief.is_practice();
+	let drag = state.shared.live.borrow().tracking() == Tracking::Drag;
+	let lens = state.lens();
+
+	if practice && !drag && !practice_heading_usable(lens.pose.forward) {
+		return words.practice_find_level();
+	}
+	match &state.practice {
+		Some(cue) => {
+			practice_find_words(
+				words,
+				NextLight::of(&lens, &place_trace(cue.direction)),
+				drag,
+			)
+		}
+		None if practice => words.practice_scan_starting(),
+		None => words.scan_starting(),
 	}
 }
 
@@ -1649,15 +1719,7 @@ fn place_trace(direction: Vec3) -> SigilTrace {
 fn aligning(state: &HuntState) -> Element {
 	let words = use_l10n();
 	let practice = state.brief.is_practice();
-	let line = if let Some(cue) = &state.practice {
-		let trace = place_trace(cue.direction);
-
-		practice_find_words(&*words, NextLight::of(&state.lens(), &trace))
-	} else if practice {
-		words.practice_scan_starting()
-	} else {
-		words.scan_starting()
-	};
+	let line = aligning_line(&*words, state);
 
 	let mut panel = View()
 		.class(format!("px-3 pt-2 pb-3 rounded-[8px] {SCRIM}"))
@@ -2170,18 +2232,132 @@ mod tests {
 	/// Feeds a level phone pose through `LivePose`: the same coordinates as a
 	/// phone held upright, with its own up where the platform's is.
 	fn level(hunt: &HuntState, target: Vec3, time: f64) {
-		let pose = ArPose::looking(target, 0.0);
-		let rotation = look_at(
+		hold(hunt, tilted(target.yaw(), target.pitch(), 0.0), time);
+	}
+
+	/// The landscape screen measured on the Saga, in the app's layout
+	/// units: the camera picture is wider than it is tall, which is what
+	/// changes the lens and the margin a held stray must be inside.
+	const LANDSCAPE: (f64, f64) = (2280.0, 1080.0);
+
+	/// A phone pointed at `yaw` and `pitch`, rolled `roll` about its own
+	/// forward: a hand holding it in landscape, tilted either way.
+	fn tilted(yaw: f64, pitch: f64, roll: f64) -> ArPose {
+		let level = ArPose::from_angles(yaw, pitch, 0.0);
+
+		if roll == 0.0 {
+			return level;
+		}
+
+		let (sine, cosine) = roll.sin_cos();
+
+		ArPose {
+			forward: level.forward,
+			up: level.up * cosine + level.right * sine,
+			right: level.right * cosine - level.up * sine,
+			turn_speed: 0.0,
+		}
+	}
+
+	/// The platform's rotation for a held [`ArPose`]: the same axes the
+	/// camera's own view is built from, in the platform's space.
+	fn rotation_of(pose: ArPose) -> [f64; 4] {
+		look_at(
 			[0.0; 3],
-			to_platform(target).map(|x| x as f32),
-			to_platform(pose.up).map(|x| x as f32),
+			to_platform(pose.forward).map(|value| value as f32),
+			to_platform(pose.up).map(|value| value as f32),
 		)
 		.rotation
-		.map(f64::from);
+		.map(f64::from)
+	}
+
+	/// Feeds `pose` as `ARCore` or `ARKit` would, with a valid position.
+	fn hold(hunt: &HuntState, pose: ArPose, time: f64) {
 		hunt.shared
 			.live
 			.borrow_mut()
-			.world_frame(rotation, [0.0; 3], time, true);
+			.world_frame(rotation_of(pose), [0.0; 3], time, true);
+	}
+
+	/// Feeds `pose` as the rotation sensor would, with no position.
+	fn turn(hunt: &HuntState, pose: ArPose, time: f64) {
+		hunt.shared
+			.live
+			.borrow_mut()
+			.track(rotation_of(pose), time, Tracking::Turning);
+	}
+
+	#[test]
+	fn a_practice_re_hangs_a_corrected_first_heading_before_its_light() {
+		let owner = Owner::new();
+		owner.with(|| {
+			let nft = one_of_each_gait()
+				.into_iter()
+				.find(|nft| nft.collection.vessel().gait() == Gait::Ground)
+				.expect("a walker");
+			for (first, from_sensor) in [
+				// The first normal frame of a cold session, raised and
+				// rolled, before AR has settled on where the room is.
+				(tilted(2.7, radians(40.0), radians(22.0)), false),
+				// The rotation sensor's first answer, then AR's.
+				(tilted(2.2, radians(48.0), radians(-14.0)), true),
+			] {
+				let mut hunt = practice_hunt(nft, 7);
+				hunt.size_override = Some(LANDSCAPE);
+				if from_sensor {
+					turn(&hunt, first, 0.0);
+				} else {
+					hold(&hunt, first, 0.0);
+				}
+				hunt.begin();
+				hunt.tick(0.1);
+				assert_eq!(hunt.stage, Stage::Aligning, "the first pose cannot see it");
+
+				// The heading the session settles on is far from the first
+				// one: the stale place is behind the phone, which is the
+				// endless "turn the phone" the player saw.
+				let settled = tilted(-0.4, -0.02, radians(6.0));
+				hold(&hunt, settled, 0.6);
+				let cue = hunt.practice.as_ref().expect("the cue knew a place");
+				let stale = NextLight::of(&hunt.lens(), &place_trace(cue.direction));
+				assert!(
+					matches!(stale, NextLight::Left | NextLight::Right),
+					"the first heading put the place off the side: {stale:?}"
+				);
+
+				// A stationary phone keeps sending the settled pose. The
+				// stray, with its controls, must still be out in five
+				// wall-clock seconds.
+				let mut real = 0.0;
+				let mut at = 0.6;
+				while hunt.stage != Stage::Fighting {
+					at += 0.1;
+					hold(&hunt, settled, at);
+					hunt.tick(0.1);
+					real += 0.125;
+					assert!(
+						real < 5.0,
+						"a corrected heading never found the stray after {real:.2} s: {:?}",
+						hunt.stage
+					);
+				}
+				assert!(
+					hunt.arena
+						.controller
+						.as_ref()
+						.is_some_and(|controller| !controller.plays_itself()),
+					"the fight is here with the player's own controls"
+				);
+				eprintln!(
+					"corrected heading from {}: the stray and controls after {real:.2} real s",
+					if from_sensor {
+						"the rotation sensor"
+					} else {
+						"the first AR frame"
+					}
+				);
+			}
+		});
 	}
 
 	#[test]
@@ -2366,6 +2542,274 @@ mod tests {
 	}
 
 	#[test]
+	fn a_practice_shows_its_stray_and_controls_within_five_seconds_in_either_landscape_hold() {
+		let owner = Owner::new();
+		owner.with(|| {
+			// A hand holding the phone in landscape, tilted either way. The
+			// camera's own picture and the overlay share this pose.
+			for roll in [radians(-12.0), radians(12.0)] {
+				for nft in one_of_each_gait() {
+					for seed in [0_i64, 7, 23] {
+						for &(frame, real_frame) in &[
+							(0.1, 0.125),
+							(1.0 / 12.0, 1.0 / 12.0),
+							(1.0 / 30.0, 1.0 / 30.0),
+						] {
+							let mut hunt = practice_hunt(nft, seed);
+							hunt.size_override = Some(LANDSCAPE);
+							let aim = tilted(0.0, -0.03, roll);
+							hold(&hunt, aim, 0.0);
+							hunt.begin();
+							let mut real = 0.0;
+							let mut at = 0.0;
+							while hunt.stage != Stage::Fighting {
+								at += frame;
+								hold(&hunt, aim, at);
+								hunt.tick(frame);
+								real += real_frame;
+								assert!(
+									real < 5.0,
+									"{nft:?} seed {seed} rolled {:.0}° at {:.0} fps is still {:?} after {real:.2} s",
+									roll.to_degrees(),
+									1.0 / real_frame,
+									hunt.stage
+								);
+							}
+							let Some(controller) = hunt.arena.controller.as_ref() else {
+								panic!("{nft:?} seed {seed}: no fight with its controls");
+							};
+							assert!(
+								!controller.plays_itself(),
+								"{nft:?} seed {seed}: the player's controls, not the rules' player"
+							);
+							// The whole creature, not a gathering shimmer, in
+							// the same five wall-clock seconds.
+							for _ in 0..(1.2 / frame).ceil() as usize {
+								at += frame;
+								hold(&hunt, aim, at);
+								hunt.tick(frame);
+								real += real_frame;
+							}
+							assert!(
+								real < 5.0,
+								"{nft:?} seed {seed} rolled {:.0}°: the whole husk took {real:.2} s",
+								roll.to_degrees()
+							);
+							let lens = hunt.lens();
+							let controller = hunt
+								.arena
+								.controller
+								.as_ref()
+								.expect("the fight is still here");
+							let husk = controller.sim().pose();
+							let (x, y) = lens
+								.place_point(husk.position)
+								.expect("the whole husk is in front of the phone");
+							assert!(
+								x > 0.0 && x < lens.width && y > 0.0 && y < lens.height,
+								"{nft:?} seed {seed} rolled {:.0}°: the husk is off the {}x{} picture at ({x:.0}, {y:.0})",
+								roll.to_degrees(),
+								lens.width,
+								lens.height
+							);
+							assert!(
+								controller.sim().plan().eye_height() > 0.0,
+								"{nft:?} seed {seed}: the husk has a floor"
+							);
+							eprintln!(
+								"landscape {:.0}° roll, {nft:?} seed {seed} at {:.0} fps: whole after {real:.2} real s, husk at ({x:.0}, {y:.0}) of {:.0}x{:.0}",
+								roll.to_degrees(),
+								1.0 / real_frame,
+								lens.width,
+								lens.height
+							);
+						}
+					}
+				}
+			}
+		});
+	}
+
+	#[test]
+	fn a_vertical_practice_asks_for_level_and_recovers_at_once() {
+		let owner = Owner::new();
+		owner.with(|| {
+			let nft = one_of_each_gait()
+				.into_iter()
+				.find(|nft| nft.collection.vessel().gait() == Gait::Ground)
+				.expect("a walker");
+			let mut hunt = practice_hunt(nft, 7);
+			hunt.size_override = Some(LANDSCAPE);
+			let ceiling = tilted(0.4, radians(86.0), radians(8.0));
+			hold(&hunt, ceiling, 0.0);
+			hunt.begin();
+			hunt.tick(0.1);
+			assert_eq!(
+				hunt.stage,
+				Stage::Aligning,
+				"a phone pointed at the ceiling has no heading to hang a light on"
+			);
+			assert_eq!(
+				aligning_line(words(), &hunt),
+				words().practice_find_level(),
+				"the screen says to level the phone, not to turn at a tremor"
+			);
+
+			// Pointed back into the room, the place is in view on the very
+			// next frame, not after a search.
+			let room = tilted(0.4, -0.02, radians(8.0));
+			let mut at = 0.2;
+			let mut real = 0.125;
+			hold(&hunt, room, at);
+			hunt.tick(0.1);
+			assert!(
+				matches!(hunt.stage, Stage::Tracing(_)),
+				"a level hold hangs the light at once: {:?}",
+				hunt.stage
+			);
+			while hunt.stage != Stage::Fighting {
+				at += 0.1;
+				hold(&hunt, room, at);
+				hunt.tick(0.1);
+				real += 0.125;
+				assert!(
+					real < 5.0,
+					"the stray did not come out after {real:.2} s: {:?}",
+					hunt.stage
+				);
+			}
+			eprintln!("ceiling to a level hold: the fight after {real:.2} real s");
+		});
+	}
+
+	#[test]
+	fn a_practice_with_no_platform_draws_its_stray_out_from_the_drag() {
+		let owner = Owner::new();
+		owner.with(|| {
+			let nft = one_of_each_gait()
+				.into_iter()
+				.find(|nft| nft.collection.vessel().gait() == Gait::Ground)
+				.expect("a walker");
+			let mut hunt = practice_hunt(nft, 7);
+			hunt.size_override = Some(LANDSCAPE);
+			hunt.begin();
+			hunt.shared.live.borrow_mut().expect_platform();
+			// The platform has its say and says nothing: the drag takes
+			// over, from where the view stood.
+			hunt.tick(PRACTICE_WAIT_SECONDS + 0.1);
+			assert_eq!(hunt.shared.live.borrow().sensor(), Sensor::Missing);
+			assert!(
+				matches!(hunt.stage, Stage::Tracing(_)),
+				"a level drag hangs the light at once: {:?}",
+				hunt.stage
+			);
+			let mut real = 0.125;
+			while hunt.stage != Stage::Fighting {
+				hunt.tick(0.1);
+				real += 0.125;
+				assert!(
+					real < 5.0,
+					"the drag never drew the stray out after {real:.2} s: {:?}",
+					hunt.stage
+				);
+			}
+			eprintln!("no platform, dragging: the fight after {real:.2} real s");
+		});
+	}
+
+	#[test]
+	fn a_narrow_landscape_lens_names_the_way_and_shows_the_stray_once_there() {
+		let owner = Owner::new();
+		owner.with(|| {
+			let nft = one_of_each_gait()
+				.into_iter()
+				.find(|nft| nft.collection.vessel().gait() == Gait::Ground)
+				.expect("a walker");
+			let mut hunt = practice_hunt(nft, 7);
+			hunt.size_override = Some(LANDSCAPE);
+			// A landscape camera crop: 32 degrees tall, narrower than the
+			// 62-degree lens a hunt with no picture draws itself with.
+			hunt.shared.live.borrow_mut().fov = Some(radians(32.0));
+			let high = tilted(0.7, radians(14.0), radians(-9.0));
+			hold(&hunt, high, 0.0);
+			hunt.begin();
+			hunt.tick(0.1);
+			assert_eq!(hunt.stage, Stage::Aligning);
+			let lens = hunt.lens();
+			assert!(
+				(lens.fov - radians(32.0)).abs() < 1e-9,
+				"the hunt draws through the camera's own lens: {}",
+				lens.fov
+			);
+			let cue = hunt.practice.as_ref().expect("the cue knows its place");
+			let next = NextLight::of(&lens, &place_trace(cue.direction));
+			assert!(
+				matches!(next, NextLight::Down),
+				"a narrow landscape picture names the floor below it: {next:?}"
+			);
+			assert_eq!(
+				aligning_line(words(), &hunt),
+				words().practice_find_down(),
+				"the panel says to lower the phone"
+			);
+
+			// Lowered onto the place, the light hangs on the next frame and
+			// the stray is whole inside the same five seconds.
+			let aim = tilted(cue.direction.yaw(), cue.direction.pitch(), radians(-9.0));
+			let mut at = 0.2;
+			let mut real = 0.125;
+			hold(&hunt, aim, at);
+			hunt.tick(0.1);
+			assert!(
+				matches!(hunt.stage, Stage::Tracing(_)),
+				"the lowered phone hangs the light at once: {:?}",
+				hunt.stage
+			);
+			while hunt.stage != Stage::Fighting {
+				at += 0.1;
+				hold(&hunt, aim, at);
+				hunt.tick(0.1);
+				real += 0.125;
+				assert!(
+					real < 5.0,
+					"the narrow lens never showed the stray after {real:.2} s: {:?}",
+					hunt.stage
+				);
+			}
+			eprintln!("a 32° landscape lens: the fight after {real:.2} real s");
+		});
+	}
+
+	#[test]
+	fn the_platforms_heading_and_roll_are_read_in_the_games_own_axes() {
+		use crate::hunt::pose::pose_of;
+
+		for (yaw, pitch, roll) in [
+			(2.9, 0.3, -0.5),
+			(-2.7, -0.2, 1.2),
+			(0.0, 0.0, 0.0),
+			(1.1, radians(40.0), radians(-14.0)),
+		] {
+			let pose = tilted(yaw, pitch, roll);
+			let read = pose_of(rotation_of(pose)).expect("a finite unit rotation");
+			// The platform carries the rotation as `f32`: a millionth of a
+			// unit is the same direction.
+			assert!(
+				(read.forward - pose.forward).length() < 1e-6,
+				"forward {read:?} against {pose:?}"
+			);
+			assert!(
+				(read.up - pose.up).length() < 1e-6,
+				"up {read:?} against {pose:?}"
+			);
+			assert!(
+				(read.right - pose.right).length() < 1e-6,
+				"right {read:?} against {pose:?}"
+			);
+		}
+	}
+
+	#[test]
 	fn a_practice_waiting_for_a_usable_hold_points_the_way_then_draws_out() {
 		let owner = Owner::new();
 		owner.with(|| {
@@ -2391,7 +2835,7 @@ mod tests {
 				"the cue is below the upward phone"
 			);
 			assert_eq!(
-				practice_find_words(words(), NextLight::Down),
+				practice_find_words(words(), NextLight::Down, false),
 				words().practice_find_down(),
 				"the screen says to lower the phone"
 			);
@@ -2611,79 +3055,102 @@ mod tests {
 	fn a_practice_husk_is_a_creature_in_a_phones_picture() {
 		let owner = Owner::new();
 		owner.with(|| {
-			for nft in one_of_each_gait() {
-				let mut hunt = practice_hunt(nft, 7);
-				level(&hunt, Vec3::from_angles(0.0, 0.0), 0.0);
-				hunt.begin();
-				let mut frames = 0;
-				while hunt.stage != Stage::Fighting {
-					hunt.tick(0.1);
-					frames += 1;
-					assert!(frames < 40, "{nft:?} never drew its stray out");
-				}
-				// Whole, not a gathering shimmer. The phone keeps sending
-				// frames, as a held phone does.
-				let aim = Vec3::from_angles(0.0, -0.02);
-				let mut at = 2.0;
-				for _ in 0..12 {
-					level(&hunt, aim, at);
-					at += 0.1;
-					hunt.tick(0.1);
-				}
-				let size = (390_u32, 844_u32);
-				let lens = hunt.lens();
-				let husk = hunt.arena.controller.as_ref().unwrap().sim().pose();
-				let (x, y) = lens
-					.place_point(husk.position)
-					.expect("the husk is in front of the phone");
-				assert!(
-					x > 0.0 && x < lens.width && y > 0.0 && y < lens.height,
-					"{nft:?}: the husk is off the phone's picture at ({x:.0}, {y:.0})"
-				);
-				let Some(pixels) = shot(&hunt, size) else {
-					return;
-				};
-				let half_width = 110_i32;
-				let half_height = 150_i32;
-				let left = (x as i32 - half_width).max(0);
-				let right = (x as i32 + half_width).min(size.0 as i32);
-				let top = (y as i32 - half_height).max(0);
-				let bottom = (y as i32 + half_height).min(size.1 as i32);
-				let mut covered = 0_usize;
-				for across in left..right {
-					for down in top..bottom {
-						let pixel = ((down as u32 * size.0 + across as u32) * 4) as usize;
-						if pixels[pixel + 3] > 16 {
-							covered += 1;
+			// The portrait screen the app is laid out for, and the landscape
+			// screen measured on the Saga, tilted either way as a hand holds
+			// it.
+			for (name, size, viewport, roll) in [
+				("portrait", (390_u32, 844_u32), (390.0, 844.0), 0.0),
+				("landscape-left", (2280, 1080), LANDSCAPE, radians(-12.0)),
+				("landscape-right", (2280, 1080), LANDSCAPE, radians(12.0)),
+			] {
+				for nft in one_of_each_gait() {
+					let mut hunt = practice_hunt(nft, 7);
+					hunt.size_override = Some(viewport);
+					let aim = tilted(0.0, -0.02, roll);
+					hold(&hunt, aim, 0.0);
+					hunt.begin();
+					let mut at = 0.0;
+					let mut frames = 0;
+					while hunt.stage != Stage::Fighting {
+						at += 0.1;
+						hold(&hunt, aim, at);
+						hunt.tick(0.1);
+						frames += 1;
+						assert!(frames < 40, "{name} {nft:?} never drew its stray out");
+					}
+					// Whole, not a gathering shimmer. The phone keeps sending
+					// frames, as a held phone does.
+					for _ in 0..12 {
+						at += 0.1;
+						hold(&hunt, aim, at);
+						hunt.tick(0.1);
+					}
+					let lens = hunt.lens();
+					assert!(
+						(lens.width - f64::from(size.0)).abs() < 1.0
+							&& (lens.height - f64::from(size.1)).abs() < 1.0,
+						"{name}: the lens is {}x{}, not the picture's {}x{}",
+						lens.width,
+						lens.height,
+						size.0,
+						size.1
+					);
+					let husk = hunt.arena.controller.as_ref().unwrap().sim().pose();
+					let (x, y) = lens
+						.place_point(husk.position)
+						.expect("the husk is in front of the phone");
+					assert!(
+						x > 0.0 && x < lens.width && y > 0.0 && y < lens.height,
+						"{name} {nft:?}: the husk is off the phone's picture at ({x:.0}, {y:.0})"
+					);
+					let Some(pixels) = shot(&hunt, size) else {
+						return;
+					};
+					let half_width = (f64::from(size.0) * 0.28) as i32;
+					let half_height = (f64::from(size.1) * 0.28) as i32;
+					let left = (x as i32 - half_width).max(0);
+					let right = (x as i32 + half_width).min(size.0 as i32);
+					let top = (y as i32 - half_height).max(0);
+					let bottom = (y as i32 + half_height).min(size.1 as i32);
+					let mut covered = 0_usize;
+					for across in left..right {
+						for down in top..bottom {
+							let pixel = ((down as u32 * size.0 + across as u32) * 4) as usize;
+							if pixels[pixel + 3] > 16 {
+								covered += 1;
+							}
 						}
 					}
+					let dir = std::env::var("CARGO_TARGET_TMPDIR").unwrap_or_else(|_| {
+						format!("{}/../../target/tmp", env!("CARGO_MANIFEST_DIR"))
+					});
+					std::fs::create_dir_all(&dir).unwrap();
+					let path = format!(
+						"{dir}/practice_husk_{}_{}_{}.png",
+						name,
+						nft.collection.name(),
+						nft.serial
+					);
+					let file = std::fs::File::create(&path).unwrap();
+					let mut encoder =
+						png::Encoder::new(std::io::BufWriter::new(file), size.0, size.1);
+					encoder.set_color(png::ColorType::Rgba);
+					encoder.set_depth(png::BitDepth::Eight);
+					encoder
+						.write_header()
+						.unwrap()
+						.write_image_data(&pixels)
+						.unwrap();
+					eprintln!("wrote {path}");
+					eprintln!(
+						"pixel {name} {nft:?}: {covered} husk pixels at ({x:.0}, {y:.0}) of {}x{}",
+						size.0, size.1
+					);
+					assert!(
+						covered > 100,
+						"{name} {nft:?}: only {covered} pixels of the husk in its own place"
+					);
 				}
-				let dir = std::env::var("CARGO_TARGET_TMPDIR")
-					.unwrap_or_else(|_| format!("{}/../../target/tmp", env!("CARGO_MANIFEST_DIR")));
-				std::fs::create_dir_all(&dir).unwrap();
-				let path = format!(
-					"{dir}/practice_husk_{}_{}.png",
-					nft.collection.name(),
-					nft.serial
-				);
-				let file = std::fs::File::create(&path).unwrap();
-				let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), size.0, size.1);
-				encoder.set_color(png::ColorType::Rgba);
-				encoder.set_depth(png::BitDepth::Eight);
-				encoder
-					.write_header()
-					.unwrap()
-					.write_image_data(&pixels)
-					.unwrap();
-				eprintln!("wrote {path}");
-				eprintln!(
-					"pixel {nft:?}: {covered} husk pixels at ({x:.0}, {y:.0}) of {}x{}",
-					size.0, size.1
-				);
-				assert!(
-					covered > 100,
-					"{nft:?}: only {covered} pixels of the husk in its own place"
-				);
 			}
 		});
 	}
