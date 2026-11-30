@@ -1371,6 +1371,10 @@ pub trait Messages: Send + Sync {
 	fn practice_scan_starting(&self) -> &'static str;
 	/// `The stray is close.`
 	fn practice_scan_title(&self) -> &'static str;
+	/// `Allow the camera in the prompt so the depth bench can read the room.`
+	fn probe_camera_prompt(&self) -> &'static str;
+	/// `Allow Camera for Reapers in your phone's Settings, then return to the bench.`
+	fn probe_camera_settings(&self) -> &'static str;
 	/// `Depth`
 	fn probe_depth(&self) -> &'static str;
 	/// `measured`
@@ -1407,6 +1411,8 @@ pub trait Messages: Send + Sync {
 	fn probe_rays_label(&self, columns: i64, rows: i64) -> String;
 	/// `Start`
 	fn probe_start(&self) -> &'static str;
+	/// `Stop`
+	fn probe_stop(&self) -> &'static str;
 	/// `Depth bench`
 	fn probe_title(&self) -> &'static str;
 	/// `nothing: a finger would steer`
@@ -4697,6 +4703,14 @@ impl Messages for En {
 		"The stray is close."
 	}
 
+	fn probe_camera_prompt(&self) -> &'static str {
+		"Allow the camera in the prompt so the depth bench can read the room."
+	}
+
+	fn probe_camera_settings(&self) -> &'static str {
+		"Allow Camera for Reapers in your phone's Settings, then return to the bench."
+	}
+
 	fn probe_depth(&self) -> &'static str {
 		"Depth"
 	}
@@ -4767,6 +4781,10 @@ impl Messages for En {
 
 	fn probe_start(&self) -> &'static str {
 		"Start"
+	}
+
+	fn probe_stop(&self) -> &'static str {
+		"Stop"
 	}
 
 	fn probe_title(&self) -> &'static str {
