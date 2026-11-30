@@ -311,3 +311,297 @@ fn preview_birth_trait_edits_keep_names_valid_and_reject_out_of_range_parts() {
 	);
 	assert_eq!(original, ReaperGenome::shuffle(11));
 }
+
+#[test]
+fn traded_reaper_cannot_double_count_same_husk_or_clobber_earlier_signature() {
+	let target = husk();
+	// Previous owner absorbed `target` with `verified-asset` and got `sig-first`.
+	let traded = pair()
+		.select_reaper("verified-asset")
+		.unwrap()
+		.acquire(target)
+		.unwrap()
+		.release(target, 1, now())
+		.unwrap()
+		.settle_hunt(1, &CUT, now().plus_seconds(60), 5)
+		.unwrap()
+		.sign_absorption(target, "sig-first")
+		.active_reaper()
+		.unwrap()
+		.clone();
+	assert_eq!(traded.codex()[0].signature.as_deref(), Some("sig-first"));
+
+	// Buyer acquires `target` before importing `traded`, then switches to `traded`
+	// and hunts `target` again.
+	let buyer = PlayerState::initial()
+		.take_oath(9)
+		.unwrap()
+		.acquire(target)
+		.unwrap()
+		.reconcile_reapers(vec![traded])
+		.unwrap()
+		.select_reaper("verified-asset")
+		.unwrap();
+	let released = buyer.release(target, 2, now()).unwrap();
+	let settled = released
+		.settle_hunt(1, &CUT, now().plus_seconds(60), 6)
+		.unwrap()
+		.sign_absorption(target, "sig-second");
+	assert_eq!(
+		settled.absorbed_from(target.collection),
+		1,
+		"absorbing the same NFT twice must not double-count toward completed_sets"
+	);
+	assert_eq!(
+		settled.codex()[0].signature.as_deref(),
+		Some("sig-first"),
+		"signing the new absorption must not overwrite the previous entry's signature"
+	);
+	assert_eq!(
+		settled.codex()[1].signature.as_deref(),
+		Some("sig-second"),
+		"signing attaches the new signature to the newly settled absorption"
+	);
+	// Calling sign_absorption again once all entries are signed leaves them untouched.
+	let resigned = settled.sign_absorption(target, "sig-third");
+	assert_eq!(resigned.codex()[0].signature.as_deref(), Some("sig-first"));
+	assert_eq!(resigned.codex()[1].signature.as_deref(), Some("sig-second"));
+}
+
+#[test]
+fn one_husk_absorbed_four_times_counts_once_toward_its_art() {
+	let target = husk(); // DegenApes:1 (carries Art::Cinder)
+	let absorption = Absorption {
+		nft: target,
+		grade: CaptureGrade::Great,
+		feeding: Feeding::roll(1),
+		xp: 100,
+		anima: 10,
+		nonce: 1,
+		at: now(),
+		signature: None,
+	};
+	let player = pair();
+	let reaper = player.reapers().first().unwrap();
+	// Four absorptions of the same husk, as a reaper collects when it changes
+	// hands and every owner hunts the same NFT.
+	let reaper = ReaperState::new(
+		reaper.id().to_owned(),
+		*reaper.genome(),
+		reaper.xp(),
+		reaper.weapons().to_vec(),
+		reaper.outfits().to_vec(),
+		reaper.weapon(),
+		reaper.outfit(),
+		vec![absorption; 4],
+		reaper.hunts_lost(),
+		reaper.rifts_sealed(),
+		*reaper.memory(),
+		reaper.art(),
+	)
+	.unwrap();
+
+	assert_eq!(reaper.codex().len(), 4);
+	assert_eq!(reaper.art_absorbed_count(Art::Cinder), 1);
+	assert_eq!(reaper.art_rank(Art::Cinder), 1);
+	assert_eq!(reaper.art_absorbed_count(Art::Rime), 0);
+	assert_eq!(reaper.art_rank(Art::Rime), 0);
+}
+
+#[test]
+fn a_log_from_before_the_set_fix_is_scored_from_raw_codex_entries() {
+	let target = husk(); // DegenApes:1 (carries Art::Cinder)
+	let absorption = Absorption {
+		nft: target,
+		grade: CaptureGrade::Great,
+		feeding: Feeding::roll(1),
+		xp: 100,
+		anima: 10,
+		nonce: 1,
+		at: now(),
+		signature: None,
+	};
+	let player = pair();
+	let base = player
+		.reapers()
+		.iter()
+		.find(|reaper| reaper.id() == "verified-asset")
+		.unwrap();
+	// Three absorptions of the same husk fill a set by raw count, but only
+	// one distinct husk toward the deduplicated count.
+	let raw = ReaperState::new(
+		base.id().to_owned(),
+		*base.genome(),
+		base.xp(),
+		base.weapons().to_vec(),
+		base.outfits().to_vec(),
+		base.weapon(),
+		base.outfit(),
+		vec![absorption; 3],
+		base.hunts_lost(),
+		base.rifts_sealed(),
+		*base.memory(),
+		base.art(),
+	)
+	.unwrap();
+	let player = PlayerState::initial()
+		.take_oath(11)
+		.unwrap()
+		.bind_reaper(raw)
+		.unwrap()
+		.select_reaper("verified-asset")
+		.unwrap();
+
+	assert_eq!(player.codex().len(), 3);
+	assert_eq!(player.completed_sets(), 0);
+	assert_eq!(player.loadout().completed_sets, 0);
+	assert_eq!(
+		player
+			.loadout_for(HuntLogRules::BeforeSoulAndSetFixes)
+			.completed_sets,
+		1
+	);
+	assert_eq!(
+		player
+			.loadout_for(HuntLogRules::BeforeWallEscapes)
+			.completed_sets,
+		1
+	);
+
+	let current = HuntStats::derive(&player.loadout(), 1.0).unwrap();
+	let legacy = HuntStats::derive(
+		&player.loadout_for(HuntLogRules::BeforeSoulAndSetFixes),
+		1.0,
+	)
+	.unwrap();
+
+	assert!(
+		legacy.hit > current.hit,
+		"a legacy set bonus lands harder than a deduplicated one"
+	);
+}
+
+#[test]
+fn a_log_from_before_the_codex_dedupe_replays_the_art_rank_it_recorded() {
+	let target = husk(); // DegenApes:1 (carries Art::Cinder)
+	let absorption = Absorption {
+		nft: target,
+		grade: CaptureGrade::Great,
+		feeding: Feeding::roll(1),
+		xp: 100,
+		anima: 10,
+		nonce: 1,
+		at: now(),
+		signature: None,
+	};
+	let player = pair();
+	let base = player
+		.reapers()
+		.iter()
+		.find(|reaper| reaper.id() == "verified-asset")
+		.unwrap();
+	// Four absorptions of one husk reach rank 2 by raw count and rank 1 by
+	// distinct husk, so the rules a log was written under decide its depth.
+	let raw = ReaperState::new(
+		base.id().to_owned(),
+		*base.genome(),
+		base.xp(),
+		base.weapons().to_vec(),
+		base.outfits().to_vec(),
+		base.weapon(),
+		base.outfit(),
+		vec![absorption; 4],
+		base.hunts_lost(),
+		base.rifts_sealed(),
+		*base.memory(),
+		Some(Art::Cinder),
+	)
+	.unwrap();
+	let player = PlayerState::initial()
+		.take_oath(11)
+		.unwrap()
+		.bind_reaper(raw)
+		.unwrap()
+		.select_reaper("verified-asset")
+		.unwrap();
+
+	assert_eq!(player.loadout().art, ArtSkill::new(Art::Cinder, 1));
+	assert_eq!(
+		player.loadout_for(HuntLogRules::BeforeSoulAndSetFixes).art,
+		ArtSkill::new(Art::Cinder, 2)
+	);
+	assert_eq!(
+		player.loadout_for(HuntLogRules::BeforeWallEscapes).art,
+		ArtSkill::new(Art::Cinder, 2)
+	);
+
+	let current = HuntStats::derive(&player.loadout(), 1.0).unwrap();
+	let legacy = HuntStats::derive(
+		&player.loadout_for(HuntLogRules::BeforeSoulAndSetFixes),
+		1.0,
+	)
+	.unwrap();
+
+	assert_eq!(current.art.expect("the current art").rank, 1);
+	assert_eq!(legacy.art.expect("the legacy art").rank, 2);
+}
+
+#[test]
+fn repeated_absorptions_of_same_husk_never_stack_sets_or_art_rank() {
+	let target = husk(); // DegenApes:1 (carries Art::Cinder)
+	let mut traded = pair()
+		.select_reaper("verified-asset")
+		.unwrap()
+		.acquire(target)
+		.unwrap()
+		.release(target, 1, now())
+		.unwrap()
+		.settle_hunt(1, &CUT, now().plus_seconds(60), 10)
+		.unwrap()
+		.sign_absorption(target, "sig-1")
+		.active_reaper()
+		.unwrap()
+		.clone();
+
+	// Trade the reaper through three more owners who each acquired `target`
+	// before importing it, giving 4 codex entries for the exact same NFT.
+	for owner in 2..=4 {
+		let buyer = PlayerState::initial()
+			.take_oath(owner * 10)
+			.unwrap()
+			.acquire(target)
+			.unwrap()
+			.reconcile_reapers(vec![traded])
+			.unwrap()
+			.select_reaper("verified-asset")
+			.unwrap();
+		let settled = buyer
+			.release(target, owner, now())
+			.unwrap()
+			.settle_hunt(1, &CUT, now().plus_seconds(60), owner * 100)
+			.unwrap()
+			.sign_absorption(target, &format!("sig-{owner}"));
+
+		assert_eq!(settled.absorbed_from(target.collection), 1);
+		assert_eq!(settled.completed_sets(), 0);
+		assert_eq!(settled.loadout().completed_sets, 0);
+		assert_eq!(settled.active_reaper().unwrap().art_rank(Art::Cinder), 1);
+		assert_eq!(
+			settled
+				.active_reaper()
+				.unwrap()
+				.art_absorbed_count(Art::Cinder),
+			1
+		);
+
+		traded = settled.active_reaper().unwrap().clone();
+	}
+
+	assert_eq!(traded.codex().len(), 4);
+	for (index, entry) in traded.codex().iter().enumerate() {
+		assert_eq!(
+			entry.signature.as_deref(),
+			Some(format!("sig-{}", index + 1).as_str()),
+		);
+	}
+}

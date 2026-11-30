@@ -853,7 +853,7 @@ fn a_room_log_with_a_wall_escape_replays_to_the_same_outcome() {
 	let bytes = log.encode();
 	let decoded = reapers_rules::HuntLog::decode(&bytes).expect("a room log reads back");
 
-	assert_eq!(bytes[0], 14, "a room log is written as the current version");
+	assert_eq!(bytes[0], 18, "a room log is written as the current version");
 	assert_eq!(decoded, log);
 	assert_eq!(
 		reapers_rules::HuntSim::replay(
@@ -903,19 +903,21 @@ fn a_room_log_with_a_wall_escape_replays_to_the_same_outcome() {
 	};
 	let plain = without.encode();
 
-	assert_eq!(plain[0], 10);
+	assert_eq!(plain[0], 17);
 	assert_eq!(
 		reapers_rules::HuntLog::decode(&plain).expect("a plain log reads back"),
 		without
 	);
-	assert_eq!(without.encode_compact()[0], 16);
+	assert_eq!(without.encode_compact()[0], 20);
 	assert_eq!(
 		HuntLog::decode(&without.encode_compact()),
 		Ok(without.clone())
 	);
 
-	// A log with no room has no wall to plant on, so its generation is the
-	// current one whatever version it came from.
+	// `without` was built with the current rules, and a log with no room
+	// still writes version 17. A legacy no-room log has nothing for the wall
+	// rule to change, but keeps the pre-fix soul and codex rules its version
+	// named; the legacy no-room case below checks that.
 	assert_eq!(without.rules, HuntLogRules::Current);
 }
 
@@ -959,7 +961,7 @@ fn a_legacy_room_log_replays_without_wall_escapes() {
 	};
 	let bytes = current.encode();
 
-	assert_eq!(bytes[0], 14);
+	assert_eq!(bytes[0], 18);
 	assert_eq!(arena_replay(seed, &current), Some(outcome));
 
 	// The current rules take the wall: the first plant, and the escape it
@@ -1035,14 +1037,15 @@ fn a_legacy_room_log_replays_without_wall_escapes() {
 
 	current_eye.inputs[0] = first.with_eye(Eye::new(400, -100, 200));
 
-	assert_eq!(current.encode_compact()[0], 16);
-	assert_eq!(current_eye.encode()[0], 15);
-	assert_eq!(current_eye.encode_compact()[0], 16);
+	assert_eq!(current.encode_compact()[0], 20);
+	assert_eq!(current_eye.encode()[0], 19);
+	assert_eq!(current_eye.encode_compact()[0], 20);
 	assert_eq!(HuntLog::decode(&current_eye.encode()), Ok(current_eye));
 
-	// An old no-room eye log shared version 15's layout, and an old
-	// no-room compact log shared version 16's. Both still read, and have
-	// nothing for wall escapes to change, so they write as current.
+	// An old no-room eye log shared the pre-fix eye version's layout, and
+	// an old no-room compact log shared the pre-fix compact one. Both still
+	// read, keep the soul and set rules their generation had, and have
+	// nothing for wall escapes to change.
 	let mut plain_eye = current.clone();
 
 	plain_eye.plan.room = None;
@@ -1054,8 +1057,8 @@ fn a_legacy_room_log_replays_without_wall_escapes() {
 	let mut old_plain_eye = plain_eye.encode();
 	let mut old_plain_compact = plain_eye.encode_compact();
 
-	assert_eq!(old_plain_eye[0], 15);
-	assert_eq!(old_plain_compact[0], 16);
+	assert_eq!(old_plain_eye[0], 19);
+	assert_eq!(old_plain_compact[0], 20);
 	old_plain_eye[0] = 12;
 	old_plain_compact[0] = 13;
 
@@ -1064,8 +1067,8 @@ fn a_legacy_room_log_replays_without_wall_escapes() {
 
 	assert_eq!(read.inputs, plain_eye.inputs);
 	assert_eq!(compact.inputs, plain_eye.inputs);
-	assert_eq!(read.rules, HuntLogRules::Current);
-	assert_eq!(compact.rules, HuntLogRules::Current);
+	assert_eq!(read.rules, HuntLogRules::BeforeSoulAndSetFixes);
+	assert_eq!(compact.rules, HuntLogRules::BeforeSoulAndSetFixes);
 	assert_eq!(read.encode()[0], 15);
 	assert_eq!(compact.encode_compact()[0], 16);
 
@@ -1088,7 +1091,7 @@ fn a_legacy_room_log_replays_without_wall_escapes() {
 
 	let mut bad = old_bytes;
 
-	bad[0] = 17;
+	bad[0] = 21;
 	assert_eq!(HuntLog::decode(&bad), Err(HuntLogError::UnsupportedVersion));
 }
 

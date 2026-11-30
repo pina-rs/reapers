@@ -1,6 +1,8 @@
 //! Everything one player owns and has done, and every request they can
 //! make of the rules.
 
+use std::collections::BTreeSet;
+
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -15,6 +17,7 @@ use crate::hunt::capture::CaptureGrade;
 use crate::hunt::difficulty::Difficulty;
 use crate::hunt::hunt_event::HuntOutcome;
 use crate::hunt::hunt_input::HuntLog;
+use crate::hunt::hunt_input::HuntLogRules;
 use crate::hunt::hunt_sim::HuntSim;
 use crate::hunt::hunt_stats::HuntLoadout;
 use crate::hunt::hunt_stats::HuntStats;
@@ -735,29 +738,68 @@ impl PlayerState {
 			.count() as i64
 	}
 
-	/// How many of `collection` the reaper has absorbed.
-	pub fn absorbed_from(&self, collection: NftCollection) -> usize {
-		self.codex()
-			.iter()
-			.filter(|entry| entry.nft.collection == collection)
-			.count()
+	/// Collections whose codex holds a full set, counting every entry as a
+	/// husk. This is how a log written before completed sets were
+	/// deduplicated was scored.
+	fn completed_sets_raw(&self) -> i64 {
+		NftCollection::ALL
+			.into_iter()
+			.filter(|&collection| {
+				self.codex()
+					.iter()
+					.filter(|entry| entry.nft.collection == collection)
+					.count()
+					>= NftCollection::SET_SIZE
+			})
+			.count() as i64
 	}
 
-	/// What the reaper takes into a hunt.
-	pub fn loadout(&self) -> HuntLoadout {
+	/// How many distinct NFTs of `collection` the reaper has absorbed.
+	pub fn absorbed_from(&self, collection: NftCollection) -> usize {
+		let mut seen = BTreeSet::new();
+
+		for entry in self.codex() {
+			if entry.nft.collection == collection {
+				seen.insert(entry.nft);
+			}
+		}
+
+		seen.len()
+	}
+
+	/// What the reaper takes into a hunt under `rules`.
+	///
+	/// A log written before the codex was deduplicated is scored on every
+	/// entry, both for completed sets and for an art's rank, so its replay
+	/// is judged as it was then.
+	pub fn loadout_for(&self, rules: HuntLogRules) -> HuntLoadout {
 		let Some(reaper) = self.active_reaper() else {
 			return HuntLoadout::BORROWED;
 		};
+		let deduplicates_codex = rules.deduplicates_codex();
 
 		HuntLoadout {
 			reaper_class: reaper.genome().reaper_class,
 			level: reaper.level(),
 			weapon: reaper.weapon(),
-			completed_sets: self.completed_sets(),
+			completed_sets: if deduplicates_codex {
+				self.completed_sets()
+			} else {
+				self.completed_sets_raw()
+			},
 			soul: Some(reaper.soul()),
 			soul_rank: reaper.soul_rank(),
-			art: reaper.art_skill(),
+			art: if deduplicates_codex {
+				reaper.art_skill()
+			} else {
+				reaper.art_skill_raw()
+			},
 		}
+	}
+
+	/// What the reaper takes into a hunt under the current rules.
+	pub fn loadout(&self) -> HuntLoadout {
+		self.loadout_for(HuntLogRules::Current)
 	}
 
 	/// Whether the player holds `nft` in any form.
@@ -924,21 +966,20 @@ impl PlayerState {
 		Ok(next)
 	}
 
-	/// Attaches the keeper's `signature` to the absorption of `nft`.
+	/// Attaches the keeper's `signature` to the most recent unsigned absorption
+	/// of `nft`, leaving earlier signed entries untouched.
 	#[must_use]
 	pub fn sign_absorption(&self, nft: Nft, signature: &str) -> Self {
 		self.with_active(|reaper| {
-			let codex = reaper
-				.codex()
-				.iter()
-				.map(|entry| {
-					if entry.nft == nft {
-						entry.signed_with(signature)
-					} else {
-						entry.clone()
-					}
-				})
-				.collect();
+			let mut codex = reaper.codex().to_vec();
+
+			if let Some(entry) = codex
+				.iter_mut()
+				.rev()
+				.find(|entry| entry.nft == nft && entry.signature.is_none())
+			{
+				*entry = entry.signed_with(signature);
+			}
 
 			reaper.with_codex(codex)
 		})
@@ -967,7 +1008,7 @@ impl PlayerState {
 			return refuse(Refusal::HuntUnproven);
 		}
 
-		let Ok(stats) = HuntStats::derive(&self.loadout(), judging.leniency) else {
+		let Ok(stats) = HuntStats::derive(&self.loadout_for(log.rules), judging.leniency) else {
 			return refuse(Refusal::HuntUnproven);
 		};
 		let Some(outcome) = HuntSim::replay(

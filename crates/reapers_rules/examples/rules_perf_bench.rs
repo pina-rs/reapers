@@ -343,7 +343,7 @@ fn main() {
 	println!("M7_player_state_de_us:    {m7:.1} us");
 	println!("M8_rift_room_1s_us:       {m8:.1} us (60 ticks + 10 frames)");
 	println!(
-		"M29_hunt_log_90s_raw:     {} bytes (base64: {} bytes) | compact v13: {} bytes (base64: {} bytes)",
+		"M29_hunt_log_90s_raw:     {} bytes (base64: {} bytes) | compact v20: {} bytes (base64: {} bytes)",
 		long_raw.len(),
 		long_b64_len,
 		long_compact.len(),

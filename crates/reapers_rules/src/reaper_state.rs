@@ -1,5 +1,7 @@
 //! The progression that travels with one reaper.
 
+use std::collections::BTreeSet;
+
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
@@ -280,22 +282,51 @@ impl ReaperState {
 		SoulRules::rank(self.level(), &self.memory, self.soul().gift)
 	}
 
+	/// The codex entries carrying `art`, in the order they were absorbed.
+	fn art_entries(&self, art: Art) -> impl Iterator<Item = &Absorption> + '_ {
+		self.codex
+			.iter()
+			.filter(move |entry| art.carried_by_vessel(entry.nft.collection.vessel()))
+	}
+
+	/// How many distinct husks carrying `art` the reaper has absorbed.
+	///
+	/// The codex keeps every absorption, including the same NFT absorbed
+	/// again by a later owner, so the count is over distinct NFTs: absorbing
+	/// one husk twice still teaches the art once.
+	pub fn art_absorbed_count(&self, art: Art) -> usize {
+		self.art_entries(art)
+			.map(|entry| entry.nft)
+			.collect::<BTreeSet<_>>()
+			.len()
+	}
+
+	/// How many codex entries carry `art`, counting the same husk again.
+	///
+	/// A log written before the codex was deduplicated replays at this
+	/// count, so repeated absorptions still deepen the art it recorded.
+	pub fn art_absorbed_count_raw(&self, art: Art) -> usize {
+		self.art_entries(art).count()
+	}
+
 	/// How deep `art` runs in this reaper: 0 until it has absorbed a husk
-	/// that carries it. It is read from the codex, so it travels with the
-	/// reaper and cannot be bought.
+	/// that carries it. It is read from distinct husks in the codex, so it
+	/// travels with the reaper and cannot be bought.
 	pub fn art_rank(&self, art: Art) -> i64 {
-		Art::rank_for(
-			self.codex
-				.iter()
-				.filter(|entry| art.carried_by_vessel(entry.nft.collection.vessel()))
-				.count(),
-		)
+		Art::rank_for(self.art_absorbed_count(art))
 	}
 
 	/// The art the reaper throws, at the rank it knows it.
 	pub fn art_skill(&self) -> Option<ArtSkill> {
 		self.art
 			.and_then(|art| ArtSkill::new(art, self.art_rank(art)))
+	}
+
+	/// The art ready under the rules of a log written before the codex was
+	/// deduplicated, where every entry counted toward its rank.
+	pub(crate) fn art_skill_raw(&self) -> Option<ArtSkill> {
+		self.art
+			.and_then(|art| ArtSkill::new(art, Art::rank_for(self.art_absorbed_count_raw(art))))
 	}
 
 	pub(crate) fn with_xp(mut self, xp: i64) -> Self {
