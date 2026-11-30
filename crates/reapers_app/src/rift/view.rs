@@ -106,8 +106,8 @@ pub struct RiftState {
 	following: bool,
 	/// The camera's permission, settled before the seat follows the phone.
 	camera: Gate,
-	/// The player pressed to stand ready, and the camera's answer is still
-	/// on its way: readiness goes up once it arrives.
+	/// The player pressed to stand ready and is still settling the camera.
+	/// The choice starts tracking even if the circle has begun fighting.
 	pending_ready: bool,
 	last_report_tick: i64,
 	last_report: Option<RiftReport>,
@@ -145,10 +145,27 @@ fn with_rift(action: impl FnOnce(&mut RiftState)) {
 	}
 }
 
-fn with_rift_camera(action: impl FnOnce(&mut RiftState) -> Option<camera::Query>) {
-	if let Some(rift) = current() {
-		let query = action(&mut rift.borrow_mut());
-		camera::dispatch(&rift, query, RiftState::camera_answered);
+fn with_rift_camera(
+	rift: &Rc<RefCell<RiftState>>,
+	action: impl FnOnce(&mut RiftState) -> Option<camera::Query>,
+) {
+	let query = action(&mut rift.borrow_mut());
+	camera::dispatch(rift, query, RiftState::camera_answered);
+}
+
+fn camera_action(
+	rift: &Rc<RefCell<RiftState>>,
+	action: impl Fn(&Rc<RefCell<RiftState>>) + Send + Sync + 'static,
+) -> impl Fn() + Send + Sync + 'static {
+	let rift = send_wrapper::SendWrapper::new(Rc::downgrade(rift));
+	move || {
+		let Some(rift) = rift.upgrade() else {
+			return;
+		};
+
+		if !rift.borrow().is_closed() {
+			action(&rift);
+		}
 	}
 }
 
@@ -228,10 +245,22 @@ impl RiftState {
 		self.camera.abandon();
 	}
 
+	fn phase(&self) -> Option<RiftPhase> {
+		self.frame.as_ref().map(|frame| frame.phase)
+	}
+
+	fn is_closed(&self) -> bool {
+		self.shared.done.get() || self.phase().is_some_and(RiftPhase::is_over)
+	}
+
+	fn shows_camera_panel(&self) -> bool {
+		!self.is_closed() && self.pending_ready && self.camera.blocks()
+	}
+
 	/// Starts following the platform's pose: from a press, which browsers
 	/// ask for.
 	fn follow(&mut self) {
-		if !self.following {
+		if !self.following && !self.is_closed() {
 			self.following = true;
 			self.shared.camera_declined.set(self.camera.without());
 			follow(&self.shared);
@@ -244,24 +273,26 @@ impl RiftState {
 	/// first look is the OS's own state, never its prompt: a camera the
 	/// player already granted opens at once.
 	fn ready(&mut self) -> Option<camera::Query> {
-		if self.pending_ready {
+		if self.pending_ready || self.is_closed() || self.phase() != Some(RiftPhase::Gathering) {
 			return None;
 		}
 		self.pending_ready = true;
 		if self.following || self.autoplay || self.camera.is_open() {
-			self.open_ready();
+			self.finish_camera_choice();
 			return None;
 		}
 		self.ask_camera(camera::Question::Check)
 	}
 
-	/// Follows the phone and reports this seat ready, once.
-	fn open_ready(&mut self) {
-		if !self.following {
-			self.follow();
+	/// Follows the phone after the player's choice. Only the gathering
+	/// circle needs a readiness report.
+	fn finish_camera_choice(&mut self) {
+		if !std::mem::take(&mut self.pending_ready) {
+			return;
 		}
-		if self.pending_ready {
-			self.pending_ready = false;
+
+		self.follow();
+		if self.phase() == Some(RiftPhase::Gathering) {
 			(self.report)(RiftReport::readiness(true));
 		}
 	}
@@ -281,7 +312,7 @@ impl RiftState {
 		asked: u64,
 		answer: Option<camera::Access>,
 	) -> Option<camera::Query> {
-		if self.shared.done.get() {
+		if self.is_closed() {
 			return None;
 		}
 		if self.camera.expire(camera::clock(self.seconds)) {
@@ -289,8 +320,10 @@ impl RiftState {
 		}
 		match self.camera.answer(asked, answer) {
 			camera::Answer::Stale => return None,
-			camera::Answer::Request => return self.ask_camera(camera::Question::Request),
-			camera::Answer::Settled => {}
+			camera::Answer::Request if self.phase() == Some(RiftPhase::Gathering) => {
+				return self.ask_camera(camera::Question::Request);
+			}
+			camera::Answer::Request | camera::Answer::Settled => {}
 		}
 		if answer == Some(camera::Access::Granted)
 			&& self.following
@@ -301,13 +334,17 @@ impl RiftState {
 			self.shared.reopen_camera.set(true);
 		}
 		if self.camera.is_open() {
-			self.open_ready();
+			self.finish_camera_choice();
 		}
 		self.drawn.update(|drawn| *drawn += 1);
 		None
 	}
 
 	fn poll_camera(&mut self) -> Option<camera::Query> {
+		if self.is_closed() {
+			return None;
+		}
+
 		let seconds = camera::clock(self.seconds);
 		if self.camera.expire(seconds) {
 			self.drawn.update(|drawn| *drawn += 1);
@@ -324,13 +361,22 @@ impl RiftState {
 	}
 
 	fn without_camera(&mut self) {
+		if !self.shows_camera_panel() {
+			return;
+		}
+
 		self.camera.without_camera();
-		self.open_ready();
+		self.finish_camera_choice();
 		self.drawn.update(|drawn| *drawn += 1);
 	}
 
 	/// Takes in the rift's latest frame.
 	fn on_frame(&mut self, next: &RiftFrame) {
+		if next.phase.is_over() && self.pending_ready {
+			self.pending_ready = false;
+			self.camera.abandon();
+		}
+
 		let pose = self.shared.live.borrow().pose();
 		let fighting = matches!(next.phase, RiftPhase::Fight | RiftPhase::Reap);
 		let engaged = self.arena.controller.is_some();
@@ -559,7 +605,7 @@ fn mount(rift: &Rc<RefCell<RiftState>>) {
 				return false;
 			};
 			let mut state = rift.borrow_mut();
-			if state.mounted == 0 {
+			if state.mounted == 0 || state.shared.done.get() {
 				state.ticking = false;
 				state.retire();
 				return false;
@@ -729,54 +775,62 @@ pub fn rift_view(props: &RiftViewProps) -> Element {
 			);
 		}
 		_ => {
-			root = root.child(lobby(props, &state));
-			// Before the fight, the camera's question stands over the lobby:
-			// the seat is not ready until it is answered.
-			if state.camera.blocks() && state.arena.controller.is_none() {
-				let leave = props.on_leave.clone();
-				root = root.child(camera::panel(
-					&*words,
-					&state.camera,
-					"rift",
-					&camera::Actions::new(
-						camera_allow,
-						camera_settings,
-						camera_check,
-						camera_without,
-						move || leave(),
-					),
-				));
-			}
+			root = root.child(lobby(props, &state, &rift));
 		}
 	}
+	if state.shows_camera_panel() {
+		let leave = props.on_leave.clone();
+		root = root.child(camera::panel(
+			&*words,
+			&state.camera,
+			"rift",
+			&camera::Actions::new(
+				camera_action(&rift, |rift| {
+					camera_question(rift, camera::Question::Request);
+				}),
+				camera_action(&rift, camera_settings),
+				camera_action(&rift, |rift| {
+					camera_question(rift, camera::Question::Status);
+				}),
+				camera_action(&rift, |rift| rift.borrow_mut().without_camera()),
+				camera_action(&rift, move |rift| {
+					if rift.borrow().shows_camera_panel() {
+						leave();
+					}
+				}),
+			),
+		));
+	}
+
 	root
 }
 
-/// The panel's buttons, each reaching the rift on screen.
-fn camera_allow() {
-	with_rift_camera(|rift| rift.ask_camera(camera::Question::Request));
+fn camera_question(rift: &Rc<RefCell<RiftState>>, question: camera::Question) {
+	with_rift_camera(rift, |state| {
+		if state.shows_camera_panel() {
+			state.ask_camera(question)
+		} else {
+			None
+		}
+	});
 }
 
-fn camera_check() {
-	with_rift_camera(|rift| rift.ask_camera(camera::Question::Status));
-}
-
-fn camera_settings() {
-	let Some(rift) = current() else {
+fn camera_settings(rift: &Rc<RefCell<RiftState>>) {
+	if !matches!(
+		rift.borrow().camera.stage(),
+		camera::Stage::Blocked | camera::Stage::Waiting
+	) {
 		return;
-	};
-	camera::launch_settings(&rift, |state, opened| {
-		if !state.shared.done.get() {
+	}
+
+	camera::launch_settings(rift, |state, opened| {
+		if state.shows_camera_panel() {
 			state
 				.camera
 				.settings_result(opened, camera::clock(state.seconds));
 			state.drawn.update(|drawn| *drawn += 1);
 		}
 	});
-}
-
-fn camera_without() {
-	with_rift(RiftState::without_camera);
 }
 
 /// The room's marks and the fight's over it, seen through `lens`, for the
@@ -862,7 +916,7 @@ fn circle(words: &dyn Messages, frame: &RiftFrame, light: Rgb) -> Element {
 /// Before the fight, and after it: where this is, who has come, standing
 /// ready, and how it ended.
 #[allow(clippy::too_many_lines, reason = "one ledger, read top to bottom")]
-fn lobby(props: &RiftViewProps, state: &RiftState) -> Element {
+fn lobby(props: &RiftViewProps, state: &RiftState, rift: &Rc<RefCell<RiftState>>) -> Element {
 	let words = use_l10n();
 	let light = light();
 	let leave = props.on_leave.clone();
@@ -935,7 +989,9 @@ fn lobby(props: &RiftViewProps, state: &RiftState) -> Element {
 						// Standing ready is the press the browser needs to
 						// follow the phone's turning; the camera is settled
 						// first, and readiness follows it.
-						.on_press(|| with_rift_camera(RiftState::ready)),
+						.on_press(camera_action(rift, |rift| {
+							with_rift_camera(rift, RiftState::ready);
+						})),
 				);
 			}
 			if frame.phase.is_over() {
@@ -979,28 +1035,146 @@ mod tests {
 	use std::sync::atomic::AtomicUsize;
 	use std::sync::atomic::Ordering;
 
+	use leptoskit_testing::Finder;
+	use leptoskit_testing::WidgetTester;
+	use reactive_graph::owner::Owner;
 	use reapers_rules::ReaperClass;
+	use reapers_rules::RiftEntrant;
+	use reapers_rules::RiftRoom;
 
 	use super::*;
 
-	#[test]
-	fn an_inline_camera_grant_readies_a_rift_seat_once() {
+	fn gathering_circle() -> (RiftRoom, usize, RiftViewProps, Arc<AtomicUsize>) {
 		let reports = Arc::new(AtomicUsize::new(0));
 		let counted = Arc::clone(&reports);
+		let site = RiftSite::ALL[0];
+		let mut room = RiftRoom::new(site, 42);
+		let seat = room
+			.join(RiftEntrant {
+				name: "Reaper".to_owned(),
+				loadout: HuntLoadout::BORROWED,
+			})
+			.unwrap();
 		let props = RiftViewProps {
-			site: RiftSite::ALL[0],
-			frame: None,
+			site,
+			frame: room.frame_for(seat),
 			report: Arc::new(move |_| {
 				counted.fetch_add(1, Ordering::SeqCst);
 			}),
 			on_leave: Arc::new(|| {}),
 			autoplay: false,
 		};
-		let rift = rift_for(&props);
-		rift.borrow_mut().camera = Gate::new(true);
+		(room, seat, props, reports)
+	}
+
+	fn camera_rift(props: &RiftViewProps) -> Rc<RefCell<RiftState>> {
+		clear();
+		let rift = rift_for(props);
+		{
+			let mut state = rift.borrow_mut();
+			state.on_frame(props.frame.as_ref().unwrap());
+			state.camera = Gate::new(true);
+		}
+		rift
+	}
+
+	#[test]
+	fn the_camera_choice_survives_the_gather_timeout() {
+		let owner = Owner::new();
+		owner.with(|| crate::l10n::L10n::new(&[]).provide());
+
+		for without_camera in [false, true] {
+			let (mut room, seat, mut props, reports) = gathering_circle();
+			let rift = camera_rift(&props);
+			camera::answer_next_inline(camera::Question::Check, Some(camera::Access::CannotAsk));
+			with_rift_camera(&rift, RiftState::ready);
+			assert_eq!(rift.borrow().camera.stage(), camera::Stage::Blocked);
+			assert!(!rift.borrow().following);
+
+			room.advance(RiftRules::GATHER_LIMIT_TICKS + RiftRules::COUNTDOWN_TICKS);
+			assert_eq!(room.phase(), RiftPhase::Fight);
+			props.frame = room.frame_for(seat);
+			assert!(!props.frame.as_ref().unwrap().you().unwrap().ready);
+			let screen = owner.clone();
+			let mut tester =
+				WidgetTester::new(move || screen.with(|| rift_view(&props)), 390.0, 844.0).unwrap();
+			assert!(rift.borrow().arena.controller.is_some());
+			assert!(
+				tester
+					.find(&Finder::test_id("rift-camera-settings"))
+					.is_ok()
+			);
+
+			if without_camera {
+				tester.tap(&Finder::test_id("rift-camera-without")).unwrap();
+			} else {
+				camera::answer_next_inline(camera::Question::Status, Some(camera::Access::Granted));
+				tester.tap(&Finder::test_id("rift-camera-check")).unwrap();
+			}
+
+			assert!(tester.find(&Finder::test_id("rift-camera")).is_err());
+			let state = rift.borrow();
+			assert!(state.following);
+			assert_eq!(state.shared.camera_declined.get(), without_camera);
+			assert_eq!(reports.load(Ordering::SeqCst), 0);
+		}
+	}
+
+	#[test]
+	fn a_permission_check_returning_during_combat_leaves_allow_to_the_player() {
+		let (mut room, seat, props, reports) = gathering_circle();
+		let rift = camera_rift(&props);
+		let mut state = rift.borrow_mut();
+		let check = state.ready().unwrap();
+
+		room.advance(RiftRules::GATHER_LIMIT_TICKS + RiftRules::COUNTDOWN_TICKS);
+		state.on_frame(&room.frame_for(seat).unwrap());
+
+		assert!(
+			state
+				.camera_answered(check.generation, Some(camera::Access::CanAsk))
+				.is_none()
+		);
+		assert_eq!(state.camera.stage(), camera::Stage::Denied);
+		assert!(!state.following);
+		assert_eq!(reports.load(Ordering::SeqCst), 0);
+	}
+
+	#[test]
+	fn a_closed_rift_ignores_its_camera_actions_and_replies() {
+		for retired in [false, true] {
+			let (_, _, mut props, reports) = gathering_circle();
+			let rift = camera_rift(&props);
+			let check = rift.borrow_mut().ready().unwrap();
+			let without = camera_action(&rift, |rift| rift.borrow_mut().without_camera());
+
+			if retired {
+				props.frame.as_mut().unwrap().seed += 1;
+				assert!(!Rc::ptr_eq(&rift_for(&props), &rift));
+			} else {
+				let frame = props.frame.as_mut().unwrap();
+				frame.phase = RiftPhase::Failed;
+				rift.borrow_mut().on_frame(frame);
+			}
+
+			without();
+			let mut state = rift.borrow_mut();
+			state.camera_answered(check.generation, Some(camera::Access::Granted));
+			assert!(!state.shows_camera_panel());
+			assert!(!state.following);
+			assert!(!state.camera.without());
+			assert!(!state.camera.granted());
+			assert_eq!(reports.load(Ordering::SeqCst), 0);
+		}
+	}
+
+	#[test]
+	fn an_inline_camera_grant_readies_a_rift_seat_once() {
+		let (_, _, props, reports) = gathering_circle();
+		let rift = camera_rift(&props);
 		camera::answer_next_inline(camera::Question::Check, Some(camera::Access::Granted));
 
-		with_rift_camera(RiftState::ready);
+		with_rift_camera(&rift, RiftState::ready);
 
 		assert!(rift.borrow().following);
 		assert_eq!(reports.load(Ordering::SeqCst), 1);
@@ -1008,20 +1182,9 @@ mod tests {
 
 	#[test]
 	fn a_ready_seat_waits_for_the_camera_before_it_follows() {
-		let reports = Arc::new(AtomicUsize::new(0));
-		let counted = Arc::clone(&reports);
-		let props = RiftViewProps {
-			site: RiftSite::ALL[0],
-			frame: None,
-			report: Arc::new(move |_| {
-				counted.fetch_add(1, Ordering::SeqCst);
-			}),
-			on_leave: Arc::new(|| {}),
-			autoplay: false,
-		};
-		let rift = Rc::new(RefCell::new(RiftState::new(&props, HuntLoadout::BORROWED)));
+		let (_, _, props, reports) = gathering_circle();
+		let rift = camera_rift(&props);
 		let mut state = rift.borrow_mut();
-		state.camera = Gate::new(true);
 		state.ready();
 
 		assert_eq!(state.camera.stage(), camera::Stage::Checking);
@@ -1037,20 +1200,9 @@ mod tests {
 
 	#[test]
 	fn a_stalled_camera_look_does_not_hold_the_seat_in_a_question() {
-		let reports = Arc::new(AtomicUsize::new(0));
-		let counted = Arc::clone(&reports);
-		let props = RiftViewProps {
-			site: RiftSite::ALL[0],
-			frame: None,
-			report: Arc::new(move |_| {
-				counted.fetch_add(1, Ordering::SeqCst);
-			}),
-			on_leave: Arc::new(|| {}),
-			autoplay: false,
-		};
-		let rift = Rc::new(RefCell::new(RiftState::new(&props, HuntLoadout::BORROWED)));
+		let (_, _, props, reports) = gathering_circle();
+		let rift = camera_rift(&props);
 		let mut state = rift.borrow_mut();
-		state.camera = Gate::new(true);
 		state.ready();
 		let checked = state.camera.asked();
 		assert_eq!(state.camera.stage(), camera::Stage::Checking);
