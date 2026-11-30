@@ -197,6 +197,11 @@ impl Gate {
 		self.stage
 	}
 
+	/// Whether the screen should give the manual route to Settings.
+	pub(crate) fn settings_failed(&self) -> bool {
+		self.notice == Some(Notice::SettingsFailed)
+	}
+
 	/// Whether the player may go on: granted, not needed, or chosen without.
 	pub const fn is_open(&self) -> bool {
 		matches!(self.stage, Stage::Open)
