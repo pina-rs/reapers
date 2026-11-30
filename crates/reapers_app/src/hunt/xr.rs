@@ -119,6 +119,53 @@ pub struct Shared {
 	pub scene: Option<u32>,
 }
 
+/// Why the frame wait ended without a frame.
+#[cfg(any(
+	test,
+	all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+))]
+#[derive(Debug, PartialEq, Eq)]
+enum FrameWait {
+	ReopenCamera,
+	Ended,
+}
+
+/// Keeps one request pending across ordinary ticks. Returning for a camera grant
+/// drops the native bridge call before the session can be reconfigured.
+#[cfg(any(
+	test,
+	all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+))]
+async fn frame_or_wait<T: Future<Output = bool>>(
+	next: impl Future<Output = Result<leptoskit_xr::Frame, leptoskit_xr::Error>>,
+	timer: Option<impl Fn() -> T>,
+	shared: &Shared,
+	can_reopen_camera: bool,
+) -> Result<leptoskit_xr::Frame, FrameWait> {
+	use futures::future::Either;
+	use futures::future::select;
+
+	let Some(timer) = timer else {
+		return next.await.map_err(|_| FrameWait::Ended);
+	};
+	let mut next = std::pin::pin!(next);
+
+	loop {
+		let wait = std::pin::pin!(timer());
+
+		match select(next.as_mut(), wait).await {
+			Either::Left((frame, _)) => return frame.map_err(|_| FrameWait::Ended),
+			Either::Right((true, _)) if !shared.done.get() => {
+				if can_reopen_camera && shared.reopen_camera.get() && !shared.camera_declined.get()
+				{
+					return Err(FrameWait::ReopenCamera);
+				}
+			}
+			Either::Right(_) => return Err(FrameWait::Ended),
+		}
+	}
+}
+
 /// Starts following the platform for `shared`, from a press: browsers only
 /// start motion and AR from a gesture.
 pub fn follow(shared: &Shared) {
@@ -175,10 +222,7 @@ mod platform {
 	/// ready rather than striking, in seconds.
 	const HOLD_SECONDS: f64 = 0.35;
 
-	/// How long the session may go without a frame before the task looks at
-	/// its own clock again. A session whose platform stopped delivering
-	/// frames (a backgrounded app, a session the host paused) must never
-	/// hold the next hunt behind the camera lock.
+	/// How often to check for retreat or a camera grant while frames are stalled.
 	const FRAME_WAIT: Duration = Duration::from_millis(500);
 
 	/// How far apart, in seconds, the room is looked at while it is read.
@@ -280,25 +324,6 @@ mod platform {
 		None
 	}
 
-	/// Keep one frame request pending while checking for retreat on a stalled host.
-	async fn frame_or_wait(session: &mut leptoskit_xr::Session, shared: &Shared) -> Option<Frame> {
-		use futures::future::Either;
-		use futures::future::select;
-
-		if !crate::platform::has_timer() {
-			return session.next_frame().await.ok();
-		}
-		let mut next = std::pin::pin!(session.next_frame());
-		loop {
-			let wait = std::pin::pin!(crate::platform::sleep(FRAME_WAIT));
-			match select(next.as_mut(), wait).await {
-				Either::Left((frame, _)) => return frame.ok(),
-				Either::Right((true, _)) if !shared.done.get() => {}
-				Either::Right(_) => return None,
-			}
-		}
-	}
-
 	/// Asks a running session for the camera's picture again, after the
 	/// permission it opened without arrived: a grant made in the phone's
 	/// settings must not need a relaunch. Only a native session can be
@@ -344,12 +369,28 @@ mod platform {
 		let mut planes_revision = u64::MAX;
 		let mut touches: Vec<(u32, f64, bool)> = Vec::new();
 		let mut last_look = f64::NEG_INFINITY;
+		let timer = crate::platform::has_timer().then_some(|| crate::platform::sleep(FRAME_WAIT));
+
 		while !shared.done.get() {
 			#[cfg(feature = "native")]
-			reopen(&mut session, config, &shared).await;
-			let Some(frame) = frame_or_wait(&mut session, &shared).await else {
-				break;
-			};
+			{
+				reopen(&mut session, config, &shared).await;
+
+				if shared.done.get() {
+					break;
+				}
+			}
+
+			let can_reopen_camera = cfg!(feature = "native")
+				&& !session.info().features.contains(Features::CAMERA_IMAGE);
+			let frame =
+				match super::frame_or_wait(session.next_frame(), timer, &shared, can_reopen_camera)
+					.await
+				{
+					Ok(frame) => frame,
+					Err(super::FrameWait::ReopenCamera) => continue,
+					Err(super::FrameWait::Ended) => break,
+				};
 			if shared.done.get() {
 				break;
 			}
@@ -605,13 +646,87 @@ mod platform {
 
 #[cfg(test)]
 mod tests {
+	use std::cell::Cell;
+	use std::future::poll_fn;
+	use std::pin::pin;
+	use std::task::Context;
+	use std::task::Poll;
+	use std::task::Waker;
+
+	use futures::channel::oneshot;
 	use leptoskit_xr::Capabilities;
 	use leptoskit_xr::Features;
 	use leptoskit_xr::Mode;
 	use leptoskit_xr::SessionConfig;
 
+	use super::FrameWait;
+	use super::Shared;
+	use super::frame_or_wait;
 	use super::session_configs;
 	use super::usable_frame;
+
+	fn manual_timer(tick: &Cell<bool>) -> impl Future<Output = bool> + '_ {
+		poll_fn(|_| {
+			if tick.replace(false) {
+				Poll::Ready(true)
+			} else {
+				Poll::Pending
+			}
+		})
+	}
+
+	#[test]
+	fn late_camera_grant_interrupts_a_pending_frame() {
+		let shared = Shared::default();
+		let tick = Cell::new(false);
+		let timer = || manual_timer(&tick);
+		let (host, reply) = oneshot::channel();
+		let next = async { reply.await.expect("host still owns the reply") };
+		let mut frame = pin!(frame_or_wait(next, Some(timer), &shared, true));
+		let mut context = Context::from_waker(Waker::noop());
+
+		assert!(frame.as_mut().poll(&mut context).is_pending());
+		tick.set(true);
+		assert!(frame.as_mut().poll(&mut context).is_pending());
+		assert!(!host.is_canceled());
+
+		shared.reopen_camera.set(true);
+		tick.set(true);
+		assert_eq!(
+			frame.as_mut().poll(&mut context),
+			Poll::Ready(Err(FrameWait::ReopenCamera))
+		);
+		assert!(host.is_canceled());
+		assert!(shared.reopen_camera.get());
+	}
+
+	#[test]
+	fn pending_frame_keeps_camera_opt_out_and_retreat() {
+		for (can_reopen_camera, declined) in [(true, true), (false, false)] {
+			let shared = Shared::default();
+			shared.camera_declined.set(declined);
+			let tick = Cell::new(false);
+			let timer = || manual_timer(&tick);
+			let (host, reply) = oneshot::channel();
+			let next = async { reply.await.expect("host still owns the reply") };
+			let mut frame = pin!(frame_or_wait(next, Some(timer), &shared, can_reopen_camera));
+			let mut context = Context::from_waker(Waker::noop());
+
+			assert!(frame.as_mut().poll(&mut context).is_pending());
+			shared.reopen_camera.set(true);
+			tick.set(true);
+			assert!(frame.as_mut().poll(&mut context).is_pending());
+			assert!(!host.is_canceled());
+
+			shared.done.set(true);
+			tick.set(true);
+			assert_eq!(
+				frame.as_mut().poll(&mut context),
+				Poll::Ready(Err(FrameWait::Ended))
+			);
+			assert!(host.is_canceled());
+		}
+	}
 
 	#[test]
 	fn camera_enabled_tries_headset_then_phone_then_rotation_with_room_features() {
