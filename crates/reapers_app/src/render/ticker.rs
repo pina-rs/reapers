@@ -24,6 +24,20 @@ thread_local! {
 	static NEXT: Cell<u64> = const { Cell::new(1) };
 }
 
+#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+thread_local! {
+	static FRAME_TIMESTAMP_NS: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// The latest native display timestamp, before the animation delta is
+/// clamped. This advances across gaps in frame delivery.
+#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+pub fn native_frame_seconds() -> Option<f64> {
+	FRAME_TIMESTAMP_NS
+		.get()
+		.map(|timestamp| timestamp as f64 / 1e9)
+}
+
 /// How long a tick waits for the next where the host has no frame clock:
 /// about one frame of a sixty-hertz display.
 pub const INTERVAL: Duration = Duration::from_millis(16);
@@ -125,6 +139,7 @@ async fn run() {
 			Err(leptoskit::guest::Error::Unavailable) => return run_on_timer().await,
 			Err(_) => break,
 		};
+		FRAME_TIMESTAMP_NS.set(Some(frame.timestamp_ns));
 		let delta = match last.replace(frame.timestamp_ns) {
 			Some(previous) => {
 				frame_seconds(frame.timestamp_ns.saturating_sub(previous) as f64 / 1e6)

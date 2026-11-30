@@ -22,8 +22,12 @@
 //! after that is stale and starts nothing.
 
 use std::cell::RefCell;
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+use std::future::Future;
 use std::rc::Rc;
 
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+use futures::FutureExt as _;
 use leptoskit::native::Live;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
@@ -153,6 +157,62 @@ enum Notice {
 	SettingsFailed,
 }
 
+#[derive(Clone, Debug)]
+enum WatchDeadline {
+	#[cfg(not(all(target_arch = "wasm32", feature = "native")))]
+	Simulated(f64),
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	Host(Rc<HostWatch>),
+}
+
+impl WatchDeadline {
+	#[cfg(all(target_arch = "wasm32", feature = "native"))]
+	fn start(_seconds: f64) -> Self {
+		Self::host(platform::sleep(std::time::Duration::from_secs_f64(
+			WATCH_SECONDS,
+		)))
+	}
+
+	#[cfg(not(all(target_arch = "wasm32", feature = "native")))]
+	fn start(seconds: f64) -> Self {
+		Self::Simulated(seconds + WATCH_SECONDS)
+	}
+
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+	fn host(timer: impl Future<Output = bool> + 'static) -> Self {
+		let elapsed = Rc::new(std::cell::Cell::new(false));
+		let fired = Rc::clone(&elapsed);
+		let (task, timer) = async move {
+			// A failed timer also closes the watch: the host cannot bound it.
+			timer.await;
+			fired.set(true);
+		}
+		.remote_handle();
+		platform::spawn(task);
+		Self::Host(Rc::new(HostWatch {
+			elapsed,
+			_timer: timer,
+		}))
+	}
+
+	fn elapsed(&self, seconds: f64) -> bool {
+		match (self, seconds) {
+			#[cfg(not(all(target_arch = "wasm32", feature = "native")))]
+			(Self::Simulated(until), now) => now >= *until,
+			#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+			(Self::Host(watch), _) => watch.elapsed.get(),
+		}
+	}
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+#[derive(Debug)]
+struct HostWatch {
+	elapsed: Rc<std::cell::Cell<bool>>,
+	// Dropping the handle cancels a watch when the player leaves.
+	_timer: futures::future::RemoteHandle<()>,
+}
+
 /// What a hunt or a rift knows about the camera's permission, and what it has
 /// asked.
 #[derive(Clone, Debug)]
@@ -168,7 +228,7 @@ pub struct Gate {
 	/// When the gate last looked.
 	checked: f64,
 	/// When the pictureless session's permission watch ends.
-	watch_until: Option<f64>,
+	watch_until: Option<WatchDeadline>,
 	notice: Option<Notice>,
 }
 
@@ -299,19 +359,17 @@ impl Gate {
 		Answer::Settled
 	}
 
-	/// Abandons a question the platform has not answered within its
-	/// patience, so a stalled platform never holds the screen in a question
-	/// of its own. Answers whether one was abandoned: its answer, if it ever
-	/// comes, is stale. A prompt or a look that was still standing falls back
-	/// to the panel that offers the ways on; a background look just lets the
-	/// gate hear questions again.
+	/// Discards a poll when the pictureless watch ends. Headless views also
+	/// expire individual questions on their simulated clock; on native,
+	/// the request task delivers that timeout even between frames.
 	pub fn expire(&mut self, seconds: f64) -> bool {
 		let Some(question) = self.pending else {
 			return false;
 		};
 		let watch_ended =
 			question == Question::Poll && self.stage == Stage::Open && self.watch_ended(seconds);
-		if !watch_ended && seconds - self.checked < question.patience() {
+		let question_ended = !asks() && seconds - self.checked >= question.patience();
+		if !watch_ended && !question_ended {
 			return false;
 		}
 		self.unask();
@@ -319,12 +377,19 @@ impl Gate {
 		true
 	}
 
-	/// Offers a fresh status check when a foreground question fails.
+	/// Offers a fresh status check when a foreground question fails. A
+	/// failed look keeps the last confirmed block and its Settings route.
 	fn question_failed(&mut self, question: Question) {
-		if matches!(self.stage, Stage::Asking | Stage::Checking) {
-			self.stage = Stage::Unavailable;
-		} else if self.stage == Stage::Waiting && question == Question::Status {
-			self.notice = Some(Notice::StatusUnavailable);
+		match self.stage {
+			Stage::Checking if self.access == Some(Access::CannotAsk) => {
+				self.stage = Stage::Blocked;
+				self.notice = Some(Notice::StatusUnavailable);
+			}
+			Stage::Asking | Stage::Checking => self.stage = Stage::Unavailable,
+			Stage::Waiting if question == Question::Status => {
+				self.notice = Some(Notice::StatusUnavailable);
+			}
+			_ => {}
 		}
 	}
 
@@ -332,6 +397,7 @@ impl Gate {
 	/// and no answer to it may start anything.
 	pub fn abandon(&mut self) {
 		self.unask();
+		self.watch_until = None;
 	}
 
 	/// Forgets the question in flight and makes its generation stale.
@@ -345,7 +411,7 @@ impl Gate {
 	pub fn without_camera(&mut self) {
 		self.without = true;
 		self.stage = Stage::Open;
-		self.unask();
+		self.abandon();
 	}
 
 	/// Start watching after a successful Settings launch, or give the
@@ -376,7 +442,8 @@ impl Gate {
 				.access
 				.is_some_and(|access| access != Access::Unsupported)
 		{
-			self.watch_until.get_or_insert(seconds + WATCH_SECONDS);
+			self.watch_until
+				.get_or_insert_with(|| WatchDeadline::start(seconds));
 			if self.watch_ended(seconds) {
 				return None;
 			}
@@ -389,18 +456,21 @@ impl Gate {
 	}
 
 	fn watch_ended(&self, seconds: f64) -> bool {
-		self.watch_until.is_some_and(|until| seconds >= until)
+		self.watch_until
+			.as_ref()
+			.is_some_and(|deadline| deadline.elapsed(seconds))
 	}
 }
 
-/// Permission deadlines use the host clock so time between display frames
-/// also counts. Headless views supply a simulated clock.
+/// Pace polls by the host's monotonic frame timestamps where available.
+/// Native deadlines use host timers and can elapse between frames.
 pub fn clock(view_seconds: f64) -> f64 {
-	if asks() {
-		platform::now().millis() as f64 / 1000.0
-	} else {
-		view_seconds
+	#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+	{
+		crate::render::ticker::native_frame_seconds().unwrap_or(view_seconds)
 	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
+	view_seconds
 }
 
 /// Whether this host has a camera permission to ask about. A browser's `WebXR`
@@ -439,12 +509,34 @@ fn ask(question: Question, answered: impl FnOnce(Option<Access>) + 'static) {
 		return;
 	}
 	platform::spawn(async move {
-		let access = match question {
-			Question::Request => device::request().await,
-			Question::Status | Question::Poll | Question::Check => device::status().await,
+		let access = async move {
+			match question {
+				Question::Request => device::request().await,
+				Question::Status | Question::Poll | Question::Check => device::status().await,
+			}
 		};
-		answered(access);
+		#[cfg(all(target_arch = "wasm32", feature = "native"))]
+		let access = before_timeout(
+			access,
+			platform::sleep(std::time::Duration::from_secs_f64(question.patience())),
+		);
+		answered(access.await);
 	});
+}
+
+#[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
+async fn before_timeout(
+	access: impl Future<Output = Option<Access>>,
+	timer: impl Future<Output = bool>,
+) -> Option<Access> {
+	let mut access = std::pin::pin!(access.fuse());
+	let mut timer = std::pin::pin!(timer.fuse());
+	// A timer which elapsed during a stall may be ready alongside the
+	// reply. A timer error also leaves the question unconfirmed.
+	futures::select_biased! {
+		_ = timer => None,
+		access = access => access,
+	}
 }
 
 #[cfg(test)]
@@ -1015,6 +1107,85 @@ mod tests {
 		assert_eq!(gate.answer(checked, None), Answer::Settled);
 		assert_eq!(gate.stage(), Stage::Unavailable);
 		assert!(gate.pending.is_none());
+	}
+
+	#[test]
+	fn a_failed_recheck_keeps_the_settings_route_after_a_verified_block() {
+		for times_out in [false, true] {
+			let mut gate = asking();
+			let asked = gate.ask(Question::Request, 0.0).expect("asked");
+			assert_eq!(gate.answer(asked, Some(Access::CannotAsk)), Answer::Settled);
+
+			let checked = gate.ask(Question::Status, 1.0).expect("recheck");
+			assert_eq!(gate.stage(), Stage::Checking);
+			if times_out {
+				assert!(gate.expire(6.0));
+				assert_eq!(gate.answer(checked, Some(Access::Granted)), Answer::Stale);
+			} else {
+				assert_eq!(gate.answer(checked, None), Answer::Settled);
+			}
+			assert_eq!(gate.stage(), Stage::Blocked);
+			assert_eq!(gate.notice, Some(Notice::StatusUnavailable));
+
+			let retry = gate.ask(Question::Status, 7.0).expect("recheck again");
+			assert_eq!(gate.answer(retry, Some(Access::Granted)), Answer::Settled);
+			assert!(gate.is_open());
+			assert_eq!(gate.notice, None);
+		}
+	}
+
+	#[test]
+	fn a_host_timeout_wins_when_the_guest_resumes_with_a_late_reply() {
+		use std::future::pending;
+		use std::future::ready;
+
+		use futures::executor::block_on;
+
+		let granted = Some(Access::Granted);
+		assert_eq!(block_on(before_timeout(ready(granted), pending())), granted);
+		assert_eq!(block_on(before_timeout(pending(), ready(true))), None);
+		assert_eq!(block_on(before_timeout(pending(), ready(false))), None);
+
+		block_on(async {
+			let (reply, access) = futures::channel::oneshot::channel();
+			let (wake, timer) = futures::channel::oneshot::channel::<()>();
+			let mut answer = std::pin::pin!(before_timeout(
+				async { access.await.expect("the host replies") },
+				async { timer.await.is_ok() },
+			));
+			assert!(futures::poll!(&mut answer).is_pending());
+
+			// Both results are ready when the stalled guest runs again.
+			reply.send(granted).expect("reply pending");
+			wake.send(()).expect("timer pending");
+			assert_eq!(answer.await, None);
+		});
+	}
+
+	#[test]
+	fn a_host_watch_ends_even_when_no_frames_advance() {
+		let mut gate = asking();
+		let asked = gate.ask(Question::Check, 0.0).expect("asked");
+		assert_eq!(gate.answer(asked, Some(Access::Granted)), Answer::Settled);
+
+		let (wake, timer) = futures::channel::oneshot::channel::<()>();
+		gate.watch_until = Some(WatchDeadline::host(async { timer.await.is_ok() }));
+		platform::run_until_stalled();
+
+		let query = gate.due(4.0, true).expect("first poll");
+		let poll = gate.ask(query, 4.0).expect("asked");
+		assert!(!gate.expire(4.0));
+
+		wake.send(()).expect("watch is still waiting on the host");
+		platform::run_until_stalled();
+
+		assert!(
+			gate.expire(4.0),
+			"the same frame time still sees the cutoff"
+		);
+		assert_eq!(gate.answer(poll, Some(Access::Granted)), Answer::Stale);
+		assert_eq!(gate.due(4.0, true), None);
+		assert!(gate.is_open());
 	}
 
 	#[test]
