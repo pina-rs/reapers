@@ -96,6 +96,13 @@ pub struct LivePose {
 }
 
 impl LivePose {
+	/// A separate drag-controlled view starting at `pose`.
+	pub(super) fn drag_from(pose: ArPose) -> Self {
+		let mut live = Self::default();
+		live.adopt_drag(pose);
+		live
+	}
+
 	/// Selects the positional source independently of its current freshness.
 	pub fn world_source(&mut self) {
 		self.world = WorldSource::Unavailable;
