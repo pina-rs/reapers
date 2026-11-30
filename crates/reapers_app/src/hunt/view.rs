@@ -54,6 +54,7 @@ use super::overlay::fight;
 use super::overlay::frame_class;
 use super::overlay::sigil;
 use super::overlay::veil;
+use super::pose::LivePose;
 use super::pose::Sensor;
 use super::pose::Tracking;
 use super::xr::Shared;
@@ -83,10 +84,8 @@ use crate::ui::gap;
 use crate::ui::label;
 use crate::ui::ledger_row;
 
-/// How long a sigil is given before the player is offered the hunt without
-/// it: for anyone who cannot turn far enough, or whose room will not let
-/// them. Ten seconds, not a minute: a player who cannot find a light should
-/// not have to sweep the room before the hunt offers another way in.
+/// How long acquisition gets before the player is offered another way in.
+/// In practice this includes the time before the first light can hang.
 const SKIP_AFTER: f64 = 10.0;
 /// How long the platform is waited on for its first pose before the drag is
 /// taken as the source in use. The player is told the phone is finding its
@@ -203,9 +202,8 @@ pub struct HuntState {
 	banner: Option<(Banner, f64)>,
 	/// Seconds since the hunt opened.
 	seconds: f64,
-	/// Seconds the view has been waiting for the pose the sigil hangs
-	/// around.
-	aligning_for: f64,
+	/// Seconds spent finding a pose to hang the sigil or tracing in practice.
+	acquiring_for: f64,
 	/// Whether the sigil was hung from the drag because the platform had
 	/// not answered. If it answers before a light has begun to fill, the
 	/// first light is hung again where the player now faces.
@@ -214,6 +212,8 @@ pub struct HuntState {
 	practice: Option<PracticeCue>,
 	/// An early correction can replace the admitted practice cue once.
 	practice_rehung: bool,
+	/// The practice's drawn view after the player skips an unusable room.
+	practice_drag: Option<LivePose>,
 	/// A size the tests play the hunt at, instead of the platform's: a
 	/// phone held in landscape reports a different viewport.
 	#[cfg(test)]
@@ -387,10 +387,11 @@ impl HuntState {
 			on_finished: props.on_finished.clone(),
 			banner: None,
 			seconds: 0.0,
-			aligning_for: 0.0,
+			acquiring_for: 0.0,
 			sigil_on_drag: false,
 			practice: None,
 			practice_rehung: false,
+			practice_drag: None,
 			#[cfg(test)]
 			size_override: None,
 			over_for: 0.0,
@@ -460,14 +461,19 @@ impl HuntState {
 	}
 
 	fn lens(&self) -> Lens {
-		let live = self.shared.live.borrow();
 		Lens {
 			width: self.size.0,
 			height: self.size.1,
-			pose: self.arena.pose(live.pose()),
+			pose: self.arena.pose(self.view_pose()),
 			fov: self.arena.view_fov(),
 			eye: self.arena.eye(),
 		}
+	}
+
+	fn view_pose(&self) -> ArPose {
+		self.practice_drag
+			.as_ref()
+			.map_or_else(|| self.shared.live.borrow().pose(), LivePose::pose)
 	}
 
 	/// The threshold is crossed. The camera's permission is settled first,
@@ -541,7 +547,7 @@ impl HuntState {
 			return;
 		}
 		self.stage = Stage::Aligning;
-		self.aligning_for = 0.0;
+		self.acquiring_for = 0.0;
 	}
 
 	/// Records the question for dispatch after releasing the hunt's borrow.
@@ -695,6 +701,18 @@ impl HuntState {
 		})
 	}
 
+	fn practice_direction(&self, cue: &PracticeCue) -> Vec3 {
+		let eye = cue
+			.room_frame
+			.map_or(Vec3::ZERO, |frame| self.arena.eye_in_room(frame));
+		cue.position - eye
+	}
+
+	fn unseen_practice_place(&self) -> Option<Vec3> {
+		let direction = self.practice_direction(self.practice.as_ref()?);
+		(!self.sees_place(direction)).then_some(direction)
+	}
+
 	/// Whether a practice's stray place is comfortably inside the screen,
 	/// rather than at the edge where the creature would be half seen.
 	fn sees_place(&self, direction: Vec3) -> bool {
@@ -829,11 +847,8 @@ impl HuntState {
 			return false;
 		}
 
-		let eye = old
-			.room_frame
-			.map_or(Vec3::ZERO, |frame| self.arena.eye_in_room(frame));
 		let yaw_change = wrap_angle(pose.forward.yaw() - old.heading).abs();
-		let lost_place = !self.sees_place(old.position - eye);
+		let lost_place = !self.sees_place(self.practice_direction(old));
 		if !self.sigil_on_drag && (yaw_change < radians(PRACTICE_REHANG_DEGREES) || !lost_place) {
 			return false;
 		}
@@ -852,9 +867,12 @@ impl HuntState {
 	/// Starts the fight inside `plan`. The room stops being read; what it
 	/// showed stays, to hide the husk behind.
 	fn engage(&mut self, mut plan: HuntPlan) {
-		let (sim, room_frame) = if let Some(cue) = &self.practice {
+		let (sim, room_frame) = if self.practice.is_some() || self.practice_drag.is_some() {
 			self.shared.grid.borrow_mut().take();
-			(self.sim(plan), cue.room_frame)
+			(
+				self.sim(plan),
+				self.practice.as_ref().and_then(|cue| cue.room_frame),
+			)
 		} else {
 			if plan.room.is_none() {
 				plan.room = self.room_grid();
@@ -923,11 +941,58 @@ impl HuntState {
 		)
 	}
 
+	fn can_skip(&self) -> bool {
+		match &self.stage {
+			Stage::Aligning | Stage::Tracing(_) if self.brief.is_practice() => {
+				self.acquiring_for > SKIP_AFTER
+			}
+			Stage::Tracing(trace) => trace.seconds() > SKIP_AFTER,
+			_ => false,
+		}
+	}
+
 	fn skip(&mut self) {
-		if let Stage::Tracing(trace) = &self.stage {
+		if !self.can_skip() {
+			return;
+		}
+
+		if self.brief.is_practice() {
+			self.skip_practice();
+		} else if let Stage::Tracing(trace) = &self.stage {
 			let plan = self.plan_of(trace);
 			self.engage(plan);
 		}
+	}
+
+	fn skip_practice(&mut self) {
+		if self.shared.live.borrow().world_tracking() != Some(false) {
+			let cue = self.practice.take();
+			self.practice = cue
+				.filter(|cue| self.sees_place(self.practice_direction(cue)))
+				.or_else(|| {
+					self.practice_cue(self.view_pose())
+						.filter(|cue| self.sees_place(cue.direction))
+				});
+			if let Some(cue) = &self.practice {
+				self.engage(cue.plan.clone());
+				return;
+			}
+		}
+
+		let half_width = radians(PRACTICE_HALF_WIDTH_DEGREES);
+		let plan = HuntPlan::between(-half_width, half_width);
+		let Some(sim) = self.sim(plan) else {
+			return;
+		};
+
+		// A frozen or vertical viewer can never bring a room spawn into view.
+		// Start the drawn practice looking at the actual spawn with drag controls.
+		let pose = ArPose::looking(sim.pose().position, 0.0);
+		self.practice = None;
+		self.practice_drag = Some(LivePose::drag_from(pose));
+		self.arena.draw_without_room();
+		self.arena.aim(&pose);
+		self.engage(sim.plan().clone());
 	}
 
 	fn tick(&mut self, delta: f64) -> Option<camera::Query> {
@@ -940,27 +1005,35 @@ impl HuntState {
 		self.arena.height = self.size.1;
 		self.seconds += delta;
 		let camera_query = self.poll_camera();
-		let live_pose = {
+		{
 			let mut live = self.shared.live.borrow_mut();
 			live.advance(delta);
-			live.pose()
-		};
-		if let Some(fov) = self.shared.live.borrow().fov {
-			self.arena.fov = fov;
-		}
-		if let Some(position) = self.shared.live.borrow().position {
-			if self.shared.live.borrow().world_tracking() == Some(true) {
-				self.arena.anchor_world(position);
+
+			if let Some(drag) = &mut self.practice_drag {
+				drag.advance(delta);
 			} else {
-				self.arena.anchor(position);
+				if let Some(fov) = live.fov {
+					self.arena.fov = fov;
+				}
+				if let Some(position) = live.position {
+					if live.world_tracking() == Some(true) {
+						self.arena.anchor_world(position);
+					} else {
+						self.arena.anchor(position);
+					}
+				}
 			}
+		}
+		let live_pose = self.view_pose();
+		let practice = self.brief.is_practice();
+		if self.stage == Stage::Aligning || practice && matches!(self.stage, Stage::Tracing(_)) {
+			self.acquiring_for += delta;
 		}
 		let mut hung = false;
 		if self.stage == Stage::Aligning {
-			self.aligning_for += delta;
 			let waiting = self.shared.live.borrow().sensor() == Sensor::Waiting;
 
-			if waiting && self.aligning_for >= wait_for_platform(self.brief.is_practice()) {
+			if waiting && self.acquiring_for >= wait_for_platform(practice) {
 				// The platform has had its say and said nothing: the drag is
 				// the source in use, and the player is told so.
 				self.shared.live.borrow_mut().no_sensor();
@@ -968,7 +1041,7 @@ impl HuntState {
 
 			hung = self.hang_sigil();
 		}
-		if !hung && self.brief.is_practice() {
+		if !hung && practice {
 			hung = self.rehang_practice(live_pose);
 		} else if !hung && self.sigil_on_drag {
 			// The platform answered after the drag had to stand in. Nothing
@@ -985,8 +1058,18 @@ impl HuntState {
 			}
 		}
 		let mut closed = None;
+		let practice_blocked = practice
+			&& (self.unseen_practice_place().is_some()
+				|| self.shared.live.borrow().world_tracking() == Some(false));
 		if !hung && let Stage::Tracing(trace) = &mut self.stage {
-			for event in trace.advance(live_pose.forward, live_pose.turn_speed, delta) {
+			// Aim away from the light to drain its hold while the actual
+			// spawn is out of view or the world pose has gone stale.
+			let aim = if practice_blocked {
+				-trace.direction_of(trace.caught())
+			} else {
+				live_pose.forward
+			};
+			for event in trace.advance(aim, live_pose.turn_speed, delta) {
 				match event {
 					SigilEvent::LightCaught(_) => platform::thud(),
 					SigilEvent::LightLost(_) => platform::tap(),
@@ -1041,7 +1124,11 @@ impl HuntState {
 
 			controller.hold_orb(holding);
 		}
-		let world = self.shared.live.borrow().world_tracking();
+		let world = if self.practice_drag.is_some() {
+			None
+		} else {
+			self.shared.live.borrow().world_tracking()
+		};
 		let events = self.arena.advance(delta, live_pose, world);
 		let mut learned = false;
 		for (_, event) in &events {
@@ -1097,21 +1184,20 @@ impl HuntState {
 			quantum(pose.forward.y),
 			quantum(pose.forward.z),
 			quantum(pose.up.x),
+			quantum(lens.fov),
 		)
 			.hash(&mut hasher);
 		std::mem::discriminant(&self.stage).hash(&mut hasher);
 		// The practice panel must be drawn again when the candidate moves.
 		let practice_direction = self.practice.as_ref().map(|cue| {
-			let direction = cue.direction;
+			let direction = self.practice_direction(cue).normalized();
 			[direction.x, direction.y, direction.z].map(quantum)
 		});
 		practice_direction.hash(&mut hasher);
+		self.can_skip().hash(&mut hasher);
+		self.unseen_practice_place().is_some().hash(&mut hasher);
 		if let Stage::Tracing(trace) = &self.stage {
 			(trace.caught(), quantum(trace.fill())).hash(&mut hasher);
-			// The offer to hunt without the sigil is drawn from this
-			// threshold alone, so a phone that has not moved must still be
-			// drawn when the wait is over.
-			(trace.seconds() > SKIP_AFTER).hash(&mut hasher);
 		}
 		if let Some(controller) = &self.arena.controller {
 			let sim = controller.sim();
@@ -1181,7 +1267,9 @@ impl HuntState {
 		// The room's picture and the camera's question change what is drawn
 		// without moving the phone: the picture replaces the veil, and each
 		// step of the question is its own panel.
-		self.shared.live.borrow().camera.hash(&mut hasher);
+		let live = self.shared.live.borrow();
+		live.camera.hash(&mut hasher);
+		live.world_tracking().hash(&mut hasher);
 		std::mem::discriminant(&self.camera.stage()).hash(&mut hasher);
 		self.banner
 			.as_ref()
@@ -1194,12 +1282,9 @@ impl HuntState {
 		// Three view-heights of drag turn the view through its own field of
 		// view: the Flutter `_LookAround`.
 		let per_unit = self.arena.fov / self.size.1 * 3.0;
-		super::controls::steer(
-			gesture,
-			&mut self.shared.live.borrow_mut(),
-			per_unit,
-			self.arena.controller.as_mut(),
-		);
+		let mut live = self.shared.live.borrow_mut();
+		let look = self.practice_drag.as_mut().unwrap_or(&mut live);
+		super::controls::steer(gesture, look, per_unit, self.arena.controller.as_mut());
 	}
 }
 
@@ -1284,7 +1369,7 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 	let lens = state.lens();
 	// Where the platform draws its camera's picture behind the scene, the
 	// room shows through: no veil, and nothing opaque under the scene.
-	let camera = state.shared.live.borrow().camera;
+	let camera = state.practice_drag.is_none() && state.shared.live.borrow().camera;
 	let mut sketch = Sketch::default();
 	if !camera {
 		veil(&mut sketch, &lens);
@@ -1317,7 +1402,13 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 		.arena
 		.room_marks(&lens, state.shared.live.borrow().position);
 	match &state.stage {
-		Stage::Tracing(trace) => sigil(&mut marks, &lens, trace, state.light),
+		Stage::Tracing(trace) => {
+			if let Some(direction) = state.unseen_practice_place() {
+				sigil(&mut marks, &lens, &place_trace(direction), state.light);
+			} else {
+				sigil(&mut marks, &lens, trace, state.light);
+			}
+		}
 		Stage::Fighting => {
 			if let Some(controller) = &state.arena.controller {
 				fight(
@@ -1337,18 +1428,15 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 	// targets above it so the very thing the player must find stays visible.
 	// Combat marks stay below the weapon controls.
 	if let Stage::Tracing(trace) = &state.stage {
-		let mut tracing = root
+		return root
 			.child(scan(&state, trace))
 			.child(marks.into_view(state.size.0, state.size.1))
 			.child(
 				View()
 					.class("absolute left-4 top-0 pt-4 pt-safe")
 					.child(retreat_button(state.audio)),
-			);
-		if let Some(skip) = scan_skip(trace) {
-			tracing = tracing.child(skip);
-		}
-		return tracing;
+			)
+			.children(scan_skip(&state));
 	}
 	if !marks.is_empty() {
 		root = root.child(marks.into_view(state.size.0, state.size.1));
@@ -1358,7 +1446,7 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 		// prints them every frame the display draws.
 		root = root.child(viewmodel_marks());
 	}
-	root = match &state.stage {
+	match &state.stage {
 		// The camera's question stands in the blade's way: until it is
 		// answered, the briefing's own button is not the next press.
 		Stage::Briefing if state.camera.blocks() => {
@@ -1380,8 +1468,8 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 		Stage::Tracing(trace) => root.child(scan(&state, trace)),
 		Stage::Fighting => root.child(fighting(&state)),
 		Stage::Finished => root,
-	};
-	root
+	}
+	.children(scan_skip(&state))
 }
 
 /// Asks the OS once more, on the player's own press.
@@ -1437,14 +1525,13 @@ fn fighting(state: &HuntState) -> Element {
 	let Some(controller) = &state.arena.controller else {
 		return View();
 	};
-	let live = state.shared.live.borrow();
-	let pose = state.arena.pose(live.pose());
+	let pose = state.arena.pose(state.view_pose());
 	let mut shown = status(
 		&*words,
 		&state.brief.nft.title(),
 		controller.sim(),
 		pose.turn_speed,
-		live.tracking() != Tracking::Drag,
+		state.practice_drag.is_none() && state.shared.live.borrow().tracking() != Tracking::Drag,
 		state.banner.as_ref().map(|(banner, _)| banner.clone()),
 		"",
 	);
@@ -1533,8 +1620,7 @@ fn select_slot(slot: usize) {
 fn scan(state: &HuntState, trace: &SigilTrace) -> Element {
 	let words = use_l10n();
 	let practice = state.brief.is_practice();
-	let drag = state.shared.live.borrow().tracking() == Tracking::Drag;
-	let guidance = next_light_words(&*words, NextLight::of(&state.lens(), trace), drag, practice);
+	let guidance = scan_line(&*words, state, trace);
 	let mut column = View()
 		.class(format!("px-3 pt-2 pb-3 rounded-[8px] {SCRIM}"))
 		.test_id("hunt-scan-panel")
@@ -1594,10 +1680,25 @@ fn scan(state: &HuntState, trace: &SigilTrace) -> Element {
 	)
 }
 
+fn scan_line(words: &dyn Messages, state: &HuntState, trace: &SigilTrace) -> &'static str {
+	let live = state.shared.live.borrow();
+	let drag = live.tracking() == Tracking::Drag;
+	let practice = state.brief.is_practice();
+
+	if practice && drag && live.world_tracking().is_some() {
+		return words.hunt_tracking_pause();
+	}
+	let lens = state.lens();
+	if let Some(direction) = state.unseen_practice_place() {
+		return practice_find_words(words, NextLight::of(&lens, &place_trace(direction)), drag);
+	}
+	next_light_words(words, NextLight::of(&lens, trace), drag, practice)
+}
+
 /// The action stays above the sigil's non-interactive drawing layer.
-fn scan_skip(trace: &SigilTrace) -> Option<Element> {
+fn scan_skip(state: &HuntState) -> Option<Element> {
 	let words = use_l10n();
-	(trace.seconds() > SKIP_AFTER).then(|| {
+	state.can_skip().then(|| {
 		View()
 			.class("absolute left-3 right-3 bottom-8 pb-safe")
 			.child(
@@ -1667,9 +1768,13 @@ fn practice_heading_usable(forward: Vec3) -> bool {
 /// level at once rather than to turn after a heading that is only tremor.
 fn aligning_line(words: &dyn Messages, state: &HuntState) -> &'static str {
 	let practice = state.brief.is_practice();
-	let drag = state.shared.live.borrow().tracking() == Tracking::Drag;
+	let live = state.shared.live.borrow();
+	let drag = live.tracking() == Tracking::Drag;
 	let lens = state.lens();
 
+	if practice && drag && live.world_tracking().is_some() {
+		return words.hunt_tracking_pause();
+	}
 	if practice && !drag && !practice_heading_usable(lens.pose.forward) {
 		return words.practice_find_level();
 	}
@@ -1677,7 +1782,7 @@ fn aligning_line(words: &dyn Messages, state: &HuntState) -> &'static str {
 		Some(cue) => {
 			practice_find_words(
 				words,
-				NextLight::of(&lens, &place_trace(cue.direction)),
+				NextLight::of(&lens, &place_trace(state.practice_direction(cue))),
 				drag,
 			)
 		}
@@ -1687,8 +1792,7 @@ fn aligning_line(words: &dyn Messages, state: &HuntState) -> &'static str {
 }
 
 /// A trace whose only light is the place a practice's stray will come out,
-/// used to say which way to move before that place is in view. It is not
-/// drawn and it catches nothing.
+/// used to guide the player back to the place when it is out of view.
 fn place_trace(direction: Vec3) -> SigilTrace {
 	SigilTrace::new(
 		Sigil {
@@ -2942,6 +3046,138 @@ mod tests {
 				);
 			}
 			eprintln!("ceiling to a level hold: the fight after {real:.2} real s");
+		});
+	}
+
+	#[test]
+	fn a_practice_with_a_stale_ceiling_pose_can_enter_a_visible_fight() {
+		use leptoskit_testing::Finder;
+		use leptoskit_testing::WidgetTester;
+
+		let hunt = Rc::new(RefCell::new(practice_hunt(one_of_each_gait()[0], 7)));
+		CURRENT.with_borrow_mut(|current| *current = Some(Rc::clone(&hunt)));
+		let brief = hunt.borrow().brief;
+		let owner = Owner::new();
+		let mut tester = WidgetTester::new(
+			move || {
+				owner.with(|| {
+					crate::l10n::L10n::new(&[]).provide();
+					hunt_view(&HuntViewProps {
+						brief,
+						difficulty: Difficulty::default(),
+						autoplay: false,
+						on_finished: Arc::new(|_, _| {}),
+						on_difficulty: None,
+					})
+				})
+			},
+			LANDSCAPE.0 as f32,
+			LANDSCAPE.1 as f32,
+		)
+		.expect("the practice mounts");
+		hunt.borrow_mut().size_override = Some(LANDSCAPE);
+		tester.tap(&Finder::test_id("hunt-begin")).unwrap();
+		let ceiling = tilted(0.4, radians(86.0), radians(8.0));
+		hold(&hunt.borrow(), ceiling, 0.0);
+		hunt.borrow().shared.live.borrow_mut().camera = true;
+		hunt.borrow_mut().tick(0.1);
+		tester.pump();
+		let skip = Finder::test_id("hunt-skip");
+		assert!(tester.find(&skip).is_err());
+
+		{
+			let mut hunt = hunt.borrow_mut();
+			for _ in 0..101 {
+				hunt.tick(0.1);
+			}
+			assert_eq!(hunt.shared.live.borrow().world_tracking(), Some(false));
+			assert_eq!(hunt.stage, Stage::Aligning);
+		}
+		tester.pump();
+		tester.tap(&skip).expect("an aligning hunt offers a way in");
+		let spawn = {
+			let mut hunt = hunt.borrow_mut();
+			assert_eq!(hunt.stage, Stage::Fighting);
+			let spawn = hunt
+				.arena
+				.controller
+				.as_ref()
+				.unwrap()
+				.sim()
+				.pose()
+				.position;
+			assert!(on_screen(&hunt, spawn - hunt.lens().eye));
+			assert!(hunt.shared.live.borrow().camera);
+			hunt.tick(0.1);
+			spawn
+		};
+		tester.pump();
+		tester.tap(&Finder::test_id("hunt-fire")).unwrap();
+
+		let mut hunt = hunt.borrow_mut();
+		let before = hunt.lens().pose.forward;
+		hunt.gesture(Gesture::Drag { dx: 16.0, dy: 0.0 });
+		hold(&hunt, ceiling, 12.0);
+		hunt.tick(0.1);
+		assert!(hunt.lens().pose.forward.angle_to(before) > 0.01);
+		assert!(on_screen(&hunt, spawn - hunt.lens().eye));
+		let controller = hunt.arena.controller.as_ref().unwrap();
+		assert_eq!(controller.pause_status(), PauseStatus::Playing);
+		assert!(controller.log().inputs.iter().any(|input| input.fire));
+	}
+
+	#[test]
+	fn a_practice_hold_cannot_finish_after_tilting_above_the_spawn() {
+		let owner = Owner::new();
+		owner.with(|| {
+			let mut hunt = practice_hunt(one_of_each_gait()[0], 7);
+			hunt.size_override = Some(LANDSCAPE);
+			hunt.shared.live.borrow_mut().fov = Some(radians(24.0));
+			let spawn = hunt.practice_cue(ArPose::AHEAD).unwrap().direction;
+			let first = tilted(spawn.yaw(), spawn.pitch() + radians(10.0), 0.0);
+			hold(&hunt, first, 0.0);
+			hunt.begin();
+			hunt.tick(0.1);
+			hold(&hunt, first, 0.1);
+			hunt.tick(0.1);
+			let Stage::Tracing(trace) = &hunt.stage else {
+				panic!("the first pose sees the stray");
+			};
+			assert!(trace.fill() > 0.0);
+
+			let high = tilted(spawn.yaw(), spawn.pitch() + radians(15.0), 0.0);
+			hold(&hunt, high, 0.2);
+			assert!(trace.rests_on(hunt.lens().pose.forward));
+			assert!(!on_screen(&hunt, spawn));
+			for frame in 3..12 {
+				hold(&hunt, high, f64::from(frame) * 0.1);
+				hunt.tick(0.1);
+			}
+			let Stage::Tracing(trace) = &hunt.stage else {
+				panic!("an offscreen stray finished its hold: {:?}", hunt.stage);
+			};
+			assert_eq!(
+				scan_line(words(), &hunt, trace),
+				words().practice_find_down()
+			);
+
+			for frame in 12..22 {
+				if hunt.stage == Stage::Fighting {
+					break;
+				}
+				hold(&hunt, first, f64::from(frame) * 0.1);
+				hunt.tick(0.1);
+			}
+			assert_eq!(hunt.stage, Stage::Fighting);
+			let spawn = hunt
+				.arena
+				.controller
+				.as_ref()
+				.unwrap()
+				.sim()
+				.pose()
+				.position;
+			assert!(on_screen(&hunt, spawn - hunt.lens().eye));
 		});
 	}
 

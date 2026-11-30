@@ -8,6 +8,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use leptoskit::scene3d::Backdrop;
 use leptoskit::scene3d::Op;
 use leptoskit::scene3d::Transform;
 use reapers_rules::Archetype;
@@ -247,6 +248,21 @@ impl Arena {
 			self.rig.set_origin(position.map(|value| value as f32));
 		}
 		self.anchor(position);
+	}
+
+	/// Draws from the scene's own camera when practice leaves the room view.
+	pub(super) fn draw_without_room(&mut self) {
+		self.camera_picture = false;
+		self.fov = HUNT_FOV;
+		self.room_frame = None;
+		self.room_anchor = None;
+		self.world_origin = None;
+		self.platform_eye = None;
+		self.environment = Rc::new(RefCell::new(super::environment::Environment::new(self.key)));
+		self.rig.set_origin([0.0; 3]);
+		self.scene
+			.ops()
+			.push(Op::SetBackdrop(Backdrop::Transparent));
 	}
 
 	/// Draws the fight in the frame the room was charted in: `origin` is where
