@@ -512,11 +512,11 @@ impl Arena {
 				} => {
 					// A shot's impact frame (art bible §11.2): the husk alone
 					// is held, three frames on the body and five on a seal, and
-					// printed flat in key, no more often than it may without
+					// printed a step deeper, no more often than it may without
 					// flashing, so the splat in the reaper's spot reads on it.
 					// Its reaction is never held again on top, so the hold is
 					// the frames it says.
-					self.rig.print(crate::render::husk::struck_ink());
+					self.rig.print();
 					self.rig.stop(if seal.is_some() { 5 } else { 3 });
 					self.rig.hit(
 						*seal,
@@ -624,8 +624,8 @@ impl Arena {
 			.map_or(0.0, |orb| soul_taken(&orb, sim.tick() as f64));
 		self.taken = taken.max(self.taken - delta / REFORM_SECONDS);
 		let dissolve = self.come_apart.max(1.0 - self.gathered).max(self.taken);
-		self.rig
-			.dissolve(if hidden { dissolve.max(0.92) } else { dissolve });
+		self.rig.dissolve(dissolve);
+		self.rig.hide(hidden);
 		self.rig.seen_by(self.scene.ops(), self.spot);
 		self.rig.animate(self.scene.ops(), delta, mood, plight);
 		self.aim(&pose);
@@ -874,11 +874,7 @@ mod tests {
 			)]);
 			let held = arena.rig.held_frames();
 			assert!((held - frames).abs() < 1.0e-9, "{seal:?}: {held} frames");
-			// Printed flat in key, the ground the splat in the spot reads on.
-			assert_eq!(
-				arena.rig.printed_in(),
-				Some(crate::render::husk::struck_ink())
-			);
+			assert!(arena.rig.struck(), "printed as a blow prints it");
 		}
 	}
 

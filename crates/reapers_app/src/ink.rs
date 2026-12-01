@@ -502,6 +502,8 @@ const CLASH_CHROMA: f64 = 8.0;
 const GHOST_SHADE: f64 = 0.36;
 const GHOST_DEEP: f64 = 0.60;
 const DEEP_FLOOR: f64 = 16.0;
+/// Neutral ink at [`DEEP_FLOOR`]: the darkest a surface of the dead prints.
+pub const DEEP_GROUND: Rgb = Rgb(0x28, 0x28, 0x28);
 const SPECULAR_LIGHTNESS: f64 = 70.0;
 const GHOST_SPECULAR: f64 = 0.96;
 

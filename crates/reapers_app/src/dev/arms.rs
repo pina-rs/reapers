@@ -493,7 +493,7 @@ impl Bench {
 				match felt {
 					Felt::Flash(strength) => husk.flash(strength),
 					Felt::Shot { seal } => {
-						husk.print(crate::render::husk::struck_ink());
+						husk.print();
 						husk.stop(if seal { 5 } else { 3 });
 					}
 				}

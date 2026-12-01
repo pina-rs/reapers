@@ -340,13 +340,22 @@ pub struct HuskInk {
 	pub detail: Rgb,
 	/// The light of the reaper who sees it, for the clash rule.
 	pub player: Option<Rgb>,
-	/// A blow prints it flat in this ink, the ground the splat in the
-	/// reaper's spot reads on, and presses its line (§10.3, §11.2).
-	pub struck: Option<Rgb>,
+	/// A blow has just landed: the press comes down too hard (§11.2). Every
+	/// band prints one step deeper and the line is pressed, so the splat in
+	/// the reaper's spot reads on it and the body is never lost.
+	pub struck: bool,
+	/// How much of it is printed, from 0 (its deep band alone, a blot in its
+	/// own outline) to 1 (whole). See [`HuskInk::lifted`].
+	pub plates: f64,
 }
 
 /// How much heavier a struck husk's line is: a pressed frame (§11.2).
 const STRUCK_LINE: f64 = 1.25;
+
+/// The shares of a husk's coming together over which its shade plate and
+/// its lit plate are pulled. Before the first it is its deep plate alone.
+const SHADE_PLATE: (f64, f64) = (0.3, 0.6);
+const LIT_PLATE: (f64, f64) = (0.6, 1.0);
 
 impl Inking {
 	/// The spot its rim prints in.
@@ -395,28 +404,7 @@ impl HuskInk {
 			Surface::Image => Family::Paper,
 			_ => Family::Cloth,
 		};
-		if let Some(ink) = self.struck {
-			// Every surface but its eyes, seals, emptiness and sockets prints
-			// flat in the blow's ink: key, the ground the splat reads on, with
-			// no rim and no tone of its own.
-			if !matches!(
-				family,
-				Family::Accent | Family::Glow | Family::Void | Family::Dark
-			) {
-				return Printed {
-					lit: ink,
-					shade: ink,
-					deep: ink,
-					flat: true,
-					hatch: 0.0,
-					cross: false,
-					specular: 0.0,
-					rim: false,
-					line: STRUCK_LINE,
-				};
-			}
-		}
-		match surface {
+		let mut whole = match surface {
 			Surface::Own(own) => {
 				let colour = match own {
 					Own::Body => self.body,
@@ -426,6 +414,59 @@ impl HuskInk {
 				ink::ghost(colour, self.player)
 			}
 			_ => ink::husk(family),
+		};
+		// Its eyes, seals, emptiness and sockets keep their own ink.
+		if self.struck
+			&& !matches!(
+				family,
+				Family::Accent | Family::Glow | Family::Void | Family::Dark
+			) {
+			whole = Printed {
+				lit: whole.shade,
+				shade: whole.deep,
+				specular: 0.0,
+				line: whole.line * STRUCK_LINE,
+				..whole
+			};
+		}
+		self.lifted(whole)
+	}
+
+	/// `whole` with only [`plates`](Self::plates) of it printed. A husk comes
+	/// into the world, and leaves it, as a print does: plate by plate, and
+	/// never see-through (§12.4). The deep plate is first on and last off, a
+	/// blot in the husk's own outline; the shade is pulled over it, then the
+	/// lit band and the hatch with it. No band is ever brighter than it is in
+	/// the whole print, nor darker than its deep.
+	fn lifted(&self, whole: Printed) -> Printed {
+		if self.plates >= 1.0 {
+			return whole;
+		}
+		// How far each plate has come down, over its own share of the time.
+		let pulled = |from: f64, to: f64| {
+			let t = ((self.plates - from) / (to - from)).clamp(0.0, 1.0);
+			t * t * (3.0 - 2.0 * t)
+		};
+		// A flat surface, an eye or a bone, has one band: it prints over the
+		// family deep with the lit plate.
+		let ground = if whole.flat {
+			ink::DEEP_GROUND
+		} else {
+			whole.deep
+		};
+		let shade = ground.lerp(whole.shade, pulled(SHADE_PLATE.0, SHADE_PLATE.1));
+		let lit = shade.lerp(whole.lit, pulled(LIT_PLATE.0, LIT_PLATE.1));
+		Printed {
+			lit,
+			shade,
+			deep: ground,
+			hatch: if self.plates < LIT_PLATE.0 {
+				0.0
+			} else {
+				whole.hatch
+			},
+			specular: 0.0,
+			..whole
 		}
 	}
 }
@@ -629,7 +670,8 @@ mod tests {
 			trim: Rgb::from_hex(0x00F2_EEE6),
 			detail: Rgb::from_hex(0x003B_3F46),
 			player: Some(ink::LANTERN),
-			struck: None,
+			struck: false,
+			plates: 1.0,
 		};
 		let dead = Inking::Husk(husk);
 		let body = dead.printed(Surface::Own(Own::Body)).unwrap();
@@ -638,19 +680,65 @@ mod tests {
 			dead.printed(Surface::Family(Family::Accent)).unwrap().lit,
 			ink::PAPER
 		);
-		// Struck, it prints flat in the blow's ink, key, with a pressed line,
-		// but its eyes stay paper.
+		// Struck, every band prints one step deeper, still banded and
+		// hatched, with a pressed line, but its eyes stay paper.
 		let struck = Inking::Husk(HuskInk {
-			struck: Some(ink::KEY),
+			struck: true,
 			..husk
 		});
-		let body = struck.printed(Surface::Own(Own::Body)).unwrap();
-		assert_eq!(body.lit, ink::KEY);
-		assert!(body.flat && !body.rim && body.line > 1.0);
+		let pressed = struck.printed(Surface::Own(Own::Body)).unwrap();
+		assert_eq!((pressed.lit, pressed.shade), (body.shade, body.deep));
+		assert_eq!((pressed.deep, pressed.hatch), (body.deep, body.hatch));
+		assert!(!pressed.flat && !pressed.rim && pressed.line > body.line);
 		assert_eq!(
 			struck.printed(Surface::Family(Family::Accent)).unwrap().lit,
 			ink::PAPER
 		);
+	}
+
+	#[test]
+	fn a_husk_comes_together_plate_by_plate_and_never_flashes() {
+		for nft in reapers_rules::market_listings() {
+			let look = reapers_rules::NftLook::of(&nft);
+			let at = |plates: f64| {
+				Inking::Husk(HuskInk {
+					body: Rgb::from_hex(look.body),
+					trim: Rgb::from_hex(look.trim),
+					detail: Rgb::from_hex(look.detail),
+					player: Some(ink::LANTERN),
+					struck: false,
+					plates,
+				})
+				.printed(Surface::Own(Own::Body))
+				.unwrap()
+			};
+			let whole = at(1.0);
+			let blot = at(0.0);
+			assert_eq!(
+				(blot.lit, blot.shade, blot.deep),
+				(whole.deep, whole.deep, whole.deep),
+				"the first plate is its deep band, never key"
+			);
+			assert_eq!(blot.hatch, 0.0);
+			assert!(blot.line > 0.0, "and it always has its line");
+			// Every band only ever brightens as it comes together: no plate
+			// lands brighter than the print it belongs to.
+			let mut last = (0.0, 0.0);
+			for step in 0..=40 {
+				let now = at(f64::from(step) / 40.0);
+				let bright = (now.lit.luminance(), now.shade.luminance());
+				// A band may round to a level darker between two steps.
+				assert!(bright.0 >= last.0 - 0.005, "{step}: {bright:?}");
+				assert!(bright.1 >= last.1 - 0.005, "{step}: {bright:?}");
+				assert!(bright.0 <= whole.lit.luminance() + 0.005);
+				last = bright;
+			}
+			assert_eq!(at(0.5).lit, at(0.5).shade, "the shade before the lit");
+			assert_eq!(
+				whole,
+				ink::ghost(Rgb::from_hex(look.body), Some(ink::LANTERN))
+			);
+		}
 	}
 
 	#[test]
@@ -674,7 +762,8 @@ mod tests {
 					trim: Rgb::from_hex(look.trim),
 					detail: Rgb::from_hex(look.detail),
 					player: Some(player),
-					struck: None,
+					struck: false,
+					plates: 1.0,
 				});
 				let of = |own| husk.printed(Surface::Own(own)).unwrap().lit;
 				(

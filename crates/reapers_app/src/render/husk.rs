@@ -82,19 +82,20 @@ const FLASH_DECAY: f64 = 7.0;
 /// How many times a second the line boils through a windup: every eight
 /// frames (§4.5).
 const BOIL_RATE: f64 = 7.5;
-/// How long a blow prints the husk flat in its ink: four frames.
+/// How long a blow prints the husk over-inked: four frames.
 pub const PRINT_SECONDS: f64 = 4.0 / 60.0;
 /// The least time from one print's start to the next: the husk can fill
 /// much of the screen, and nothing may flash more than three times a second
 /// (art bible §1, "No flash"; WCAG 2.3.1). A faster blow still swells it.
 const PRINT_GAP: f64 = 1.0 / 3.0;
 
-/// The ink a shot that lands prints the husk in: key, flat, so the splat in
-/// the reaper's spot reads on it, and a dark husk barely changes how bright
-/// it is (art bible §3.2, §11.2).
-pub const fn struck_ink() -> Rgb {
-	crate::ink::KEY
-}
+/// How much of its coming together a husk spends rising out of the floor as
+/// a blot of its deep ink, and how flat the blot is when it starts. Its
+/// plates are pulled over it standing (see [`HuskInk`]).
+const BLOT_SHARE: f64 = 0.3;
+const BLOT_FLATTEST: f64 = 0.04;
+/// How much of it shows behind something in the room: a trace, not a body.
+const HIDDEN_OPACITY: f32 = 0.08;
 
 /// How dark a shadow is at its darkest, under a body standing on it.
 const SHADOW_OPACITY: f64 = 0.55;
@@ -253,10 +254,9 @@ pub struct HuskRig {
 	stride: f64,
 	effort: f64,
 	punch: f64,
-	/// A blow's print, the ink it is in, and how long it has left, in
-	/// seconds; how long since the last one began; and how long the husk is
-	/// held still by a blow.
-	print: Option<(Rgb, f64)>,
+	/// How long a blow's print has left, in seconds; how long since the last
+	/// one began; and how long the husk is held still by a blow.
+	print: Option<f64>,
 	since_print: f64,
 	stopped: f64,
 	frost: f64,
@@ -265,6 +265,8 @@ pub struct HuskRig {
 	leaping: bool,
 	grounded: bool,
 	dissolved: f64,
+	/// Whether something in the room stands in front of it.
+	hidden: bool,
 	/// How strong its shadow is against [`SHADOW_OPACITY`], by how high the
 	/// body is above it.
 	shadow_fade: f64,
@@ -300,7 +302,7 @@ pub struct HuskRig {
 	/// platform draws the scene from its own view of the room.
 	origin: [f32; 3],
 	/// What was last sent, so a still husk sends nothing.
-	sent: Option<(Transform, Transform, [i32; 5])>,
+	sent: Option<(Transform, Transform, [i32; 6])>,
 	/// Whether what is only for liveliness moves: the tail's swing, the
 	/// wings' beat, the head's shiver and snap and the limbs' flail. Off for
 	/// a player who asked for less motion, read again every frame so a
@@ -381,6 +383,7 @@ impl HuskRig {
 			leaping: false,
 			grounded: true,
 			dissolved: 0.0,
+			hidden: false,
 			shadow_fade: 1.0,
 			placed: None,
 			carried_from: None,
@@ -408,7 +411,8 @@ impl HuskRig {
 	}
 
 	/// How the husk prints now (art bible §3.6): its NFT's colours, frosted
-	/// or burning, washed for the reaper who hunts it, or struck in its ink.
+	/// or burning, washed for the reaper who hunts it, struck, and as many of
+	/// its plates as are down.
 	fn inking(&self) -> HuskInk {
 		let shifted = |colour: u32| {
 			Rgb::from_hex(colour)
@@ -420,7 +424,8 @@ impl HuskRig {
 			trim: shifted(self.look.trim),
 			detail: shifted(self.look.detail),
 			player: self.player,
-			struck: self.print.map(|(ink, _)| ink),
+			struck: self.print.is_some(),
+			plates: 1.0 - self.dissolved,
 		}
 	}
 
@@ -436,7 +441,9 @@ impl HuskRig {
 	}
 
 	/// Prints the body, and the shadow's instance, as the husk now is. A
-	/// husk coming apart fades, and a see-through husk draws no line.
+	/// husk coming together or apart is printed plate by plate, always
+	/// opaque, so it keeps its line and never shows what is inside it; only
+	/// one behind something in the room is see-through.
 	fn style(&self, scene: &Scene) {
 		let model = husk_model(self.vessel);
 		let inking = Inking::Husk(self.inking());
@@ -446,7 +453,13 @@ impl HuskRig {
 			self.body,
 			None,
 			MaterialOverride {
-				opacity: Some((1.0 - self.dissolved) as f32),
+				opacity: Some(if self.dissolved >= 1.0 {
+					0.0
+				} else if self.hidden {
+					HIDDEN_OPACITY
+				} else {
+					1.0
+				}),
 				..MaterialOverride::default()
 			},
 		);
@@ -557,22 +570,22 @@ impl HuskRig {
 
 	/// Swells the husk for an instant, as a strike lands. `strength` runs
 	/// from 0 to 1. Print has no tone to flash it with: a blow that lands
-	/// prints it flat in its ink instead ([`Self::print`]).
+	/// prints it over-inked instead ([`Self::print`]).
 	pub fn flash(&mut self, strength: f64) {
 		self.punch = self.punch.max(strength);
 	}
 
-	/// Prints the husk flat in `ink` for [`PRINT_SECONDS`], with its line
-	/// pressed, as a blow lands (art bible §11.2); no sooner than
-	/// [`PRINT_GAP`] after the last print began. A player who asks for less
-	/// motion gets the splat without the husk changing colour (§14); every
-	/// blow still swells it.
-	pub fn print(&mut self, ink: Rgb) {
+	/// Prints the husk over-inked for [`PRINT_SECONDS`], each band a step
+	/// deeper and its line pressed, as a blow lands (art bible §11.2); no
+	/// sooner than [`PRINT_GAP`] after the last print began. A player who
+	/// asks for less motion gets the splat without the husk changing colour
+	/// (§14); every blow still swells it.
+	pub fn print(&mut self) {
 		self.punch = 1.0;
 		if crate::platform::reduced_motion() || self.since_print < PRINT_GAP {
 			return;
 		}
-		self.print = Some((ink, PRINT_SECONDS));
+		self.print = Some(PRINT_SECONDS);
 		self.since_print = 0.0;
 	}
 
@@ -584,10 +597,10 @@ impl HuskRig {
 		self.stopped = self.stopped.max(f64::from(frames) / 60.0);
 	}
 
-	/// The ink a blow prints the husk in now, if one does.
+	/// Whether a blow prints the husk over-inked now.
 	#[cfg(test)]
-	pub fn printed_in(&self) -> Option<Rgb> {
-		self.print.map(|(ink, _)| ink)
+	pub fn struck(&self) -> bool {
+		self.print.is_some()
 	}
 
 	/// How long the husk is still held for, in frames at sixty a second.
@@ -607,14 +620,32 @@ impl HuskRig {
 		self.since_print += delta;
 		self.print = self
 			.print
-			.map(|(ink, left)| (ink, left - delta))
-			.filter(|(_, left)| *left > -delta / 2.0);
+			.map(|left| left - delta)
+			.filter(|left| *left > -delta / 2.0);
 		if stopping { 0.0 } else { delta }
 	}
 
-	/// How much of the husk has come apart, from 0 (whole) to 1 (gone).
+	/// How much of the husk has come apart, from 0 (whole) to 1 (gone): its
+	/// plates lift off it one by one, and what is left sinks away.
 	pub fn dissolve(&mut self, amount: f64) {
 		self.dissolved = amount.clamp(0.0, 1.0);
+	}
+
+	/// Whether something in the room stands between it and the player: only
+	/// a trace of it shows.
+	pub fn hide(&mut self, hidden: bool) {
+		self.hidden = hidden;
+	}
+
+	/// How tall the blot of it stands against its whole height: rising out of
+	/// the floor, or sinking back into it. Its colours alone tell it to a
+	/// player who asked for less motion.
+	fn blot(&self) -> f64 {
+		if !self.lively {
+			return 1.0;
+		}
+		let share = smooth(((1.0 - self.dissolved) / BLOT_SHARE).clamp(0.0, 1.0));
+		BLOT_FLATTEST + (1.0 - BLOT_FLATTEST) * share
 	}
 
 	/// How the body is carried about its feet this frame: its step's rise
@@ -669,7 +700,7 @@ impl HuskRig {
 		let twist = reaction.twist() * still
 			+ 0.08 * self.effort * (self.stride).sin() * still
 			+ 0.4 * reaction.flail() * still;
-		sway(lift, feet, lean_x, lean_z, twist, squash)
+		sway(lift, feet, lean_x, lean_z, twist, squash, self.blot())
 	}
 
 	/// Advances everything about the husk that is only for show, and queues
@@ -757,6 +788,7 @@ impl HuskRig {
 			quantum(self.dissolved),
 			i32::from(shadow),
 			i32::from(self.print.is_some()),
+			i32::from(self.hidden),
 		];
 		let changed = self.sent.map(|(_, _, sent)| sent != looks);
 		if self.sent.map(|(sent, ..)| sent) != Some(root) {
@@ -1228,8 +1260,18 @@ const fn turn(rotation: [f32; 4]) -> Transform {
 	}
 }
 
-/// The body's rise, lean, twist and squash, turned about its feet.
-fn sway(lift: f64, feet: f64, lean_x: f64, lean_z: f64, twist: f64, squash: f64) -> Transform {
+/// The body's rise, lean, twist and squash, turned about its feet. `blot` is
+/// how much of its height stands out of the floor: it grows straight up, so
+/// it spreads nothing, as a squash does.
+fn sway(
+	lift: f64,
+	feet: f64,
+	lean_x: f64,
+	lean_z: f64,
+	twist: f64,
+	squash: f64,
+	blot: f64,
+) -> Transform {
 	let lean = lean_x.hypot(lean_z);
 	// Tipping the top towards (x, z) is a turn about up × (x, z).
 	let (axis, angle) = if lean > 1e-5 {
@@ -1242,12 +1284,12 @@ fn sway(lift: f64, feet: f64, lean_x: f64, lean_z: f64, twist: f64, squash: f64)
 	let rotation = multiply(tip, turn);
 	// The feet, `feet` below the origin, stay put: the origin moves to
 	// R·S·(0, feet, 0) above them.
-	let up = super::camera::rotate(rotation, [0.0, (feet * squash) as f32, 0.0]);
+	let up = super::camera::rotate(rotation, [0.0, (feet * squash * blot) as f32, 0.0]);
 	let spread = 1.0 / squash.sqrt();
 	Transform {
 		translation: [up[0], up[1] - feet as f32 + lift as f32, up[2]],
 		rotation,
-		scale: [spread as f32, squash as f32, spread as f32],
+		scale: [spread as f32, (squash * blot) as f32, spread as f32],
 	}
 }
 
@@ -1357,7 +1399,7 @@ mod tests {
 				.all(|op| !matches!(op, Op::SetMaterial { .. } | Op::SetPrint { .. })),
 			"a husk at rest restyles nothing"
 		);
-		rig.print(crate::ink::LANTERN);
+		rig.print();
 		rig.animate(
 			&scene,
 			1.0 / 30.0,
@@ -1394,7 +1436,7 @@ mod tests {
 				};
 				step(&mut rig);
 				rig.reaction.hit(0.0, 1.0, 1.0, false);
-				rig.print(crate::ink::LANTERN);
+				rig.print();
 				rig.stop(frames);
 				let mut printed = 0;
 				let mut held = 0;
@@ -1413,13 +1455,13 @@ mod tests {
 		let _ = scene.take_ops();
 	}
 
-	/// A blow prints the husk flat in its ink: key, lit as the husk is lit,
-	/// with its rim put out and no glow of its own; its mouth stays key and
-	/// its eyes and seals their own. Shot after shot at the pistol's fastest
+	/// A blow prints the husk over-inked: each band a step deeper, its line
+	/// pressed, its eyes and seals their own, and never lost against a dark
+	/// room. Shot after shot at the pistol's fastest
 	/// it prints at most three times a second, and never for a player who
 	/// asks for less motion.
 	#[test]
-	fn a_print_is_flat_key_at_most_three_times_a_second_and_none_with_less_motion() {
+	fn a_print_is_a_step_deeper_at_most_three_times_a_second_and_none_with_less_motion() {
 		use crate::ink::Family;
 		use crate::render::print::Inking;
 		use crate::render::print::Own;
@@ -1427,7 +1469,6 @@ mod tests {
 
 		let scene = Scene::new(leptoskit::scene3d::SceneId(43));
 		let nft = market_listings()[0];
-		let ink = struck_ink();
 		let spawned = || {
 			let mut rig = HuskRig::spawn(&scene, nft.collection.vessel(), &nft);
 			rig.place(&HuskPose::new(
@@ -1447,21 +1488,24 @@ mod tests {
 		};
 		let mut rig = spawned();
 		step(&mut rig);
-		rig.print(ink);
+		let calm = Inking::Husk(rig.inking());
+		rig.print();
 		let struck = Inking::Husk(rig.inking());
 		for (surface, name) in [
 			(Surface::Own(Own::Body), "body"),
 			(Surface::Own(Own::Trim), "trim"),
 			(Surface::Own(Own::Detail), "detail"),
 		] {
+			let before = calm.printed(surface).unwrap();
 			let printed = struck.printed(surface).unwrap();
-			assert_eq!(printed.lit, ink, "{name}");
-			assert_eq!(printed.shade, ink, "{name}");
-			assert_eq!(printed.deep, ink, "{name}");
-			assert!(printed.flat, "{name}: flat ink");
+			assert_eq!(printed.lit, before.shade, "{name}");
+			assert_eq!(printed.shade, before.deep, "{name}");
+			assert_eq!(printed.deep, before.deep, "{name}");
+			assert!(!printed.flat, "{name}: still banded");
+			assert!(printed.hatch > 0.0, "{name}: still hatched");
 			assert!(!printed.rim, "{name}: no rim");
 			assert_eq!(printed.specular, 0.0, "{name}: no glow");
-			assert!(printed.line > 1.0, "{name}: its line is pressed");
+			assert!(printed.line > before.line, "{name}: its line is pressed");
 		}
 		assert_eq!(
 			struck.printed(Surface::Family(Family::Accent)).unwrap().lit,
@@ -1474,7 +1518,7 @@ mod tests {
 			let mut began = Vec::new();
 			for frame in 0..=prints[3] {
 				if frame % every == 0 {
-					rig.print(ink);
+					rig.print();
 					if rig.since_print == 0.0 {
 						began.push(frame);
 					}
@@ -1485,7 +1529,7 @@ mod tests {
 		}
 		crate::platform::set_reduced_motion(true);
 		let mut steady = spawned();
-		steady.print(ink);
+		steady.print();
 		let printed = steady.print.is_some();
 		crate::platform::set_reduced_motion(false);
 		assert!(!printed, "with less motion the husk keeps its colours");
@@ -1524,7 +1568,7 @@ mod tests {
 					place(&mut rig, x);
 				}
 				if frame == (8.0 * per_tick) as usize {
-					rig.print(struck_ink());
+					rig.print();
 					rig.stop(5);
 				}
 				rig.animate(
@@ -1571,7 +1615,7 @@ mod tests {
 			// A blow on every frame for two seconds.
 			let mut began = 0;
 			for _ in 0..(2 * fps as usize) {
-				rig.print(crate::ink::LANTERN);
+				rig.print();
 				began += usize::from(rig.since_print == 0.0);
 				assert!(rig.punch > 0.99, "every blow still swells it");
 				rig.animate(
@@ -1588,9 +1632,9 @@ mod tests {
 
 	#[test]
 	fn the_lean_turns_about_the_feet() {
-		let still = sway(0.0, 0.5, 0.0, 0.0, 0.0, 1.0);
+		let still = sway(0.0, 0.5, 0.0, 0.0, 0.0, 1.0, 1.0);
 		assert_eq!(still.translation, [0.0, 0.0, 0.0]);
-		let leaning = sway(0.0, 0.5, 0.3, 0.0, 0.0, 1.0);
+		let leaning = sway(0.0, 0.5, 0.3, 0.0, 0.0, 1.0, 1.0);
 		// The top tips towards +x about the feet, so the origin, half a body
 		// above them, goes with it.
 		assert!(leaning.translation[0] > 0.0);
