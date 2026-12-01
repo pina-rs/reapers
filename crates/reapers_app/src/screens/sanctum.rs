@@ -65,7 +65,13 @@ const STAGE_HEIGHT: &str = "h-[52vh]";
 
 /// The least the page under the stage keeps when the screen is short (a
 /// phone on its side): the stage gives way first.
-const PAGE_LEAST: u32 = 128;
+const PAGE_LEAST: &str = "min-h-[128px]";
+
+/// The least the page keeps with several husks loose: room for them and the
+/// sentence naming them, which takes three lines for three long names.
+/// Without it a phone whose system bars take their share folds the page
+/// across the ghosts.
+const PAGE_LEAST_CROWDED: &str = "min-h-[39vh]";
 
 /// A husk ghost's side (§9).
 const GHOST: u32 = 46;
@@ -90,6 +96,11 @@ pub fn page(player: &PlayerState) -> Element {
 		return View();
 	};
 
+	let page_least = if player.sightings().len() > 1 {
+		PAGE_LEAST_CROWDED
+	} else {
+		PAGE_LEAST
+	};
 	let column = View()
 		.class(format!(
 			"w-full max-w-[{}px] self-center px-[{}px] pt-1 pb-4",
@@ -124,7 +135,7 @@ pub fn page(player: &PlayerState) -> Element {
 		)
 		.child(
 			ScrollView()
-				.class(format!("flex-1 w-full min-h-[{PAGE_LEAST}px]"))
+				.class(format!("flex-1 w-full {page_least}"))
 				// The page opens at its top. The browser can hand this view the
 				// scroll the screen before it left (the oath, scrolled to its
 				// last button at a large text size); the offset is set once, so
@@ -336,15 +347,20 @@ fn loose(player: &PlayerState, now: Timestamp) -> Element {
 		[first, second] => words.sanctum_loose_two(first, second),
 		[first, second, third, ..] => words.sanctum_loose_three(first, second, third),
 	};
+	// One name fits beside its ghost. Several are set under theirs, at the
+	// page's full width, where they take the fewest lines.
+	let crowded = sightings.len() > 1;
+	let sentence = body(sentence, Step::S3.size(), PAPER);
 	let mut row = View().class("w-full flex-row items-center gap-3 pt-1");
 	for sighting in sightings {
 		row = row.child(ghost(sighting, now));
 	}
-	row = row.child(
-		View()
-			.class("flex-1")
-			.child(body(sentence, Step::S3.size(), PAPER)),
-	);
+	let (beside, under) = if crowded {
+		(None, Some(sentence))
+	} else {
+		(Some(sentence), None)
+	};
+	row = row.child(View().class("flex-1 min-w-0").children(beside));
 	if sightings.len() < PlayerState::MAX_SIGHTINGS {
 		row = row.child(empty_place());
 	}
@@ -367,6 +383,7 @@ fn loose(player: &PlayerState, now: Timestamp) -> Element {
 				)),
 		)
 		.child(row)
+		.children(under.map(|sentence| View().class("w-full pt-1").child(sentence)))
 }
 
 /// One husk loose in the veil, as its portrait at 46 points: sighted, a

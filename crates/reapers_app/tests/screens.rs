@@ -408,6 +408,48 @@ fn a_landscape_phone_keeps_room_to_scroll_the_sanctum_menu() {
 }
 
 #[test]
+fn a_phone_shows_all_that_is_loose_above_the_primary() {
+	let mut harness = Harness::offline();
+	harness.take_oath();
+	for number in 1..=3 {
+		harness.open(Route::Vault);
+		harness.tap(&format!(
+			"vault-nft-{}",
+			Nft::new(NftCollection::DegenApes, number).id()
+		));
+		harness.tap("vault-buy");
+		harness.tap("vault-release");
+	}
+	let Books::Open(player) = harness.game.books.get_untracked() else {
+		panic!("the books are open");
+	};
+	let [first, second, third] = player.sightings() else {
+		panic!("three husks are loose");
+	};
+	let sentence =
+		En.sanctum_loose_three(&first.nft.title(), &second.nft.title(), &third.nft.title());
+	// A Seeker's screen, 1200 by 2670 pixels at three to the point, less the
+	// home indicator its tab bar pads for and these tests do not.
+	harness.tester.resize(400.0, 866.0).unwrap();
+	harness.settle();
+	let frame = |id: Finder| harness.tester.find(&id).unwrap().frame;
+	let menu = frame(Finder::test_id("sanctum-menu"));
+	let fold = menu.y + menu.height;
+	for sighting in player.sightings() {
+		let ghost = frame(Finder::test_id(format!("sanctum-sighting-{}", sighting.id)));
+		assert!(
+			ghost.y + ghost.height <= fold,
+			"the ghost is whole above the fold at {fold}: {ghost:?}"
+		);
+	}
+	let sentence = frame(Finder::text(sentence));
+	assert!(
+		sentence.y + sentence.height <= fold,
+		"the sentence is whole above the fold at {fold}: {sentence:?}"
+	);
+}
+
+#[test]
 fn buying_and_releasing_from_the_vault_lets_a_husk_loose() {
 	let mut harness = Harness::offline();
 	harness.take_oath();

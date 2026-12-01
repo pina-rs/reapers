@@ -339,11 +339,11 @@ Marks are drawn, not typed: every one takes its seed and prints in a token's col
 
 The screen a player comes home to, built on the kit to the board `ui-sanctum.png`:
 
-1. **The stage** takes the top 52% of the screen and gives way first when the screen is short. Behind the reaper, the lamp disc in the spot (r 132 on a phone), a little right of centre and a little above it, waxing with the experience to the next level. Under its feet a key floor stroke across the stage and a cast shadow hatched in key. Nothing is printed over the model.
+1. **The stage** takes the top 52% of the screen and gives way first when the screen is short, and when several husks are loose, so the page under it keeps the 39% that shows them and the sentence naming them. Behind the reaper, the lamp disc in the spot (r 132 on a phone), a little right of centre and a little above it, waxing with the experience to the next level. Under its feet a key floor stroke across the stage and a cast shadow hatched in key. Nothing is printed over the model.
 2. **The stage's top right corner:** the SOL balance in Figures s3, as §9 and the board print it. Nothing else is printed on the stage, so the rest of it still turns the reaper under a finger.
 3. **Who it is**, under the floor: the class mark and the class, the name in fitted Display from s7 beside the level stamp, and "214/400 XP to V · the lamp is waxing" in Figures s2 ash.
 4. **Taken:** the tally of the codex, with the whole count beside it.
-5. **Loose in the veil**, with "2 / 3": up to three husk ghosts at 46 pt (a press hunts one once it has surfaced; until then it shows its countdown), a sentence naming them, and a dashed ash ring with a plus for the next empty place, which opens the vault.
+5. **Loose in the veil**, with "2 / 3": up to three husk ghosts at 46 pt (a press hunts one once it has surfaced; until then it shows its countdown), a sentence naming them (beside one ghost, under several), and a dashed ash ring with a plus for the next empty place, which opens the vault.
 6. **The rows** at the foot of the page, each a ledger row: the studio, the roster with a figure of "1 reaper" or "N reapers", a practice hunt, the colophon, and the simnet ledger in a simnet build.
 7. **The primary**, "Go hunting", with how many husks are near. It hunts the first; with none near it sends the reaper after a stray, so the way out is never shut.
 8. **The tab bar**, with the sanctum active.
