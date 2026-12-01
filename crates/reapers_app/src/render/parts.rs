@@ -647,10 +647,7 @@ pub const REAPER_WEIGHER: Parts = &[
 
 /// `models/viewmodel.glb`.
 pub const VIEWMODEL: Parts = &[
-	(
-		"fx_glow",
-		&["vm_trail", "vm_flash_0", "vm_flash_1", "vm_flash_2"],
-	),
+	("fx_glow", &["vm_trail"]),
 	(
 		"viewmodel",
 		&[
@@ -659,6 +656,7 @@ pub const VIEWMODEL: Parts = &[
 			"arm_r",
 			"orb_held",
 			"soul_cylinder",
+			"soul_cylinder_chambers",
 			"knife",
 			"knife_notches",
 			"pistol",

@@ -252,48 +252,56 @@ fn every_part_the_game_moves_is_in_the_models() {
 	);
 }
 
+/// The morph targets of `part` and everything under it.
+fn targets(model: &Value, part: &str) -> Vec<String> {
+	fn visit(model: &Value, index: usize, into: &mut Vec<String>) {
+		let node = &model["nodes"][index];
+		if let Some(mesh) = node["mesh"].as_u64()
+			&& let Some(names) = model["meshes"][mesh as usize]["extras"]["targetNames"].as_array()
+		{
+			into.extend(
+				names
+					.iter()
+					.filter_map(|name| name.as_str().map(str::to_owned)),
+			);
+		}
+		for child in node["children"].as_array().into_iter().flatten() {
+			visit(model, child.as_u64().unwrap() as usize, into);
+		}
+	}
+	let mut out = Vec::new();
+	visit(model, node(model, part), &mut out);
+	out
+}
+
 #[test]
 fn each_count_is_a_morph_on_its_own_part() {
 	let model = gltf("models/viewmodel.glb");
-	let targets = |part: &str| -> Vec<String> {
-		fn visit(model: &Value, index: usize, into: &mut Vec<String>) {
-			let node = &model["nodes"][index];
-			if let Some(mesh) = node["mesh"].as_u64()
-				&& let Some(names) =
-					model["meshes"][mesh as usize]["extras"]["targetNames"].as_array()
-			{
-				into.extend(
-					names
-						.iter()
-						.filter_map(|name| name.as_str().map(str::to_owned)),
-				);
-			}
-			for child in node["children"].as_array().into_iter().flatten() {
-				visit(model, child.as_u64().unwrap() as usize, into);
-			}
-		}
-		let mut out = Vec::new();
-		visit(&model, node(&model, part), &mut out);
-		out
-	};
 	let chambers = [
 		"spent_0", "spent_1", "spent_2", "spent_3", "spent_4", "spent_5",
 	];
-	assert_eq!(targets(viewmodel::CHAMBERS), chambers);
+	assert_eq!(targets(&model, viewmodel::CHAMBERS), chambers);
 	assert_eq!(
-		targets(viewmodel::NOTCHES),
+		targets(&model, viewmodel::NOTCHES),
 		["spent_0", "spent_1", "spent_2"]
 	);
 	// Both weapons name their targets alike, so the part is what keeps
 	// their counts apart: neither target may sit on the whole weapon.
 	assert!(
-		targets("pistol_drum").is_empty(),
+		targets(&model, "pistol_drum").is_empty(),
 		"the drum's count left its body"
 	);
 	assert!(
-		targets("knife").is_empty(),
+		targets(&model, "knife").is_empty(),
 		"the knife's count left its blade"
 	);
+}
+
+#[test]
+fn the_crane_and_the_left_hand_open_on_their_own_morphs() {
+	let model = gltf("models/viewmodel.glb");
+	assert_eq!(targets(&model, "pistol"), ["crane"]);
+	assert_eq!(targets(&model, "arm_l"), ["open"]);
 }
 
 #[test]
@@ -310,6 +318,7 @@ fn every_pivot_is_where_the_arms_are_turned_about() {
 		("pistol_cylinder", viewmodel::DRUM),
 		("muzzle", viewmodel::MUZZLE),
 		("socket_palm", viewmodel::PALM),
+		("knife_tip", viewmodel::KNIFE_TIP),
 	];
 	for (name, expected) in pivots {
 		let found = at(name);

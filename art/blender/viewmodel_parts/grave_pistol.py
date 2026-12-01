@@ -10,18 +10,21 @@ irregular six-sided profile, widest a third of the way along and tapering to
 a muzzle of bone, with three bone nails down its lid right of centre and a
 band of the reaper's light (`gold`) round its widest ring.
 
+The drum swings out on a crane: a bar off a hinge on the frame's left, under
+the drum, and the pin the drum turns on, standing back through it. It is part
+of the pistol's mesh, and `crane` is its morph target, which swings it out
+about `HINGE` (and slides the thumb latch behind the drum forward): the game
+swings the drum about the same hinge, so a reload costs the pistol no draw.
+
 The drum is the pivot `pistol_cylinder`, on the drum's own axis, which the
-game turns a sixth with each shot and drops out to reload. Its iron body is
+game turns a sixth with each shot and swings out to reload. Its iron body is
 one mesh, `pistol_drum`; the six soul plugs are another,
 `pistol_drum_chambers`, so the print renderer can show their light as its
 own part. The drum holds the ammunition count: its six chambers face the
 eye, each lit while loaded, and each has a morph target, `spent_<n>`, that
-puts its light out and leaves the void, with an empty, `pistol_chamber_<n>`,
-where the game hangs its halo. Chamber 0 is under the bore.
+puts its light out and leaves the void. Chamber 0 is under the bore.
 
-`muzzle` is where a shot leaves the barrel, and holds the three frames of
-its flash, `vm_flash_0` to `vm_flash_2`, which the game shows one after
-another.
+`muzzle` is where a shot leaves the barrel.
 
 Everything else is one mesh, `pistol`: with the drum and its chambers,
 three draws.
@@ -29,9 +32,11 @@ three draws.
 
 import math
 
+from mathutils import Matrix, Vector
+
 from lib import core
 
-from . import common, effects
+from . import common
 
 # The drum's axis, from the grip; the bore, which lines up with the drum's
 # top chamber; and the muzzle (`viewmodel.rs` DRUM and MUZZLE, which a test
@@ -40,6 +45,11 @@ DRUM_Y = -0.027
 AXIS_Z = 0.058
 BORE_Z = AXIS_Z + common.CHAMBER_RING
 MUZZLE_Y = -0.236
+
+# The crane's hinge, along the frame's left under the drum, and how far it
+# swings out, in radians (`viewmodel.rs` HINGE and CRANE_OPEN).
+HINGE = Vector((0.014, -0.051, 0.028))
+CRANE_OPEN = 1.57
 
 # The coffin in section, (across, up) in its own size: narrow at the lid,
 # widest at the shoulders a little below it, then running in to the base.
@@ -59,6 +69,7 @@ def build(parent):
 
     _shroud(root, metal, bone)
     _frame(root, metal, bone)
+    _crane(root, metal)
 
     # The grip: four vertebrae raked back down from under the frame, and an
     # iron knob for a butt.
@@ -75,11 +86,19 @@ def build(parent):
 
     # The drum, on a pivot at its own middle so the game can turn it.
     cylinder = core.empty("pistol_cylinder", root, location=(0, DRUM_Y, AXIS_Z))
-    common.drum("pistol_drum", cylinder, chambers="pistol_chamber")
+    common.drum("pistol_drum", cylinder, counts=True)
 
-    muzzle = core.empty("muzzle", root, location=(0, MUZZLE_Y, BORE_Z))
-    effects.muzzle_flashes(muzzle)
-    common.merge(root, "pistol")
+    core.empty("muzzle", root, location=(0, MUZZLE_Y, BORE_Z))
+    pistol = common.merge(root, "pistol")
+    swing = Matrix.Rotation(CRANE_OPEN, 4, "Y")
+    common.morph(
+        pistol,
+        "crane",
+        {
+            "crane": lambda co: HINGE + swing @ (co - HINGE),
+            "latch": lambda co: co + Vector((0, -0.008, 0)),
+        },
+    )
 
     return root
 
@@ -212,3 +231,47 @@ def _frame(root, metal, bone):
         root,
         sides=6,
     )
+
+
+def _crane(root, metal):
+    """The crane under the drum, shut: the knuckle it hinges on, the bar in
+    front of the drum, the pin through it, and the thumb latch that holds it."""
+
+    hexagon = common.polygon(6)
+    # The frame's half of the hinge, a knuckle standing off its left.
+    common.section("pistol_hinge", [((HINGE.x, y, HINGE.z), 0.0062, 0.0062) for y in (-0.046, -0.067)], hexagon, metal, root)
+
+    # The bar, up from the knuckle to the drum's axis, and the pin it carries.
+    bar = common.section(
+        "pistol_crane_bar",
+        [((HINGE.x, -0.0565, HINGE.z - 0.004), 0.0085, 0.0026), ((0.0, -0.0565, AXIS_Z + 0.006), 0.0105, 0.0026)],
+        common.polygon(4, math.pi / 4),
+        metal,
+        root,
+        across=(1, 0, 0),
+        up=(0, 1, 0),
+    )
+    pin = common.section(
+        "pistol_crane_pin",
+        [((0, -0.055, AXIS_Z), 0.0062, 0.0062), ((0, -0.016, AXIS_Z), 0.0056, 0.0056), ((0, -0.010, AXIS_Z), 0.0022, 0.0022)],
+        hexagon,
+        metal,
+        root,
+        caps=(False, True),
+    )
+
+    for part in (bar, pin):
+        common.tag(part, "crane")
+
+    # The latch, on the frame's left behind the drum, under the thumb.
+    latch = common.section(
+        "pistol_latch",
+        [((0.0095, 0.013, 0.037), 0.0055, 0.0045), ((0.0165, 0.012, 0.0375), 0.0045, 0.0035)],
+        common.polygon(4, math.pi / 4),
+        metal,
+        root,
+        across=(0, 1, 0),
+        up=(0, 0, 1),
+        caps=(False, True),
+    )
+    common.tag(latch, "latch")

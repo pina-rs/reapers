@@ -329,6 +329,25 @@ def empties(obj, groups, move):
     return obj
 
 
+def morph(obj, name, moves):
+    """A morph target on `obj` named `name` that carries the vertices of each
+    vertex group in `moves` (made by `tag`) by its `move(co)`, and then drops
+    the groups."""
+
+    groups = {obj.vertex_groups[group].index: move for group, move in moves.items()}
+    key = core.add_shape_key(obj, name, lambda co: co)
+
+    for vertex in obj.data.vertices:
+        for member in vertex.groups:
+            if member.group in groups and member.weight > 0.5:
+                key.data[vertex.index].co = groups[member.group](vertex.co.copy())
+
+    for group in moves:
+        obj.vertex_groups.remove(obj.vertex_groups[group])
+
+    return obj
+
+
 # The grip ------------------------------------------------------------------
 
 # A vertebra seen from above: deeper than it is wide, flat at the back where
@@ -405,24 +424,25 @@ def chamber_angle(index):
     return math.pi / 2 + math.tau * index / CHAMBERS
 
 
-def drum(label, parent, chambers=None):
+def drum(label, parent, counts=False):
     """A revolver's drum, on its axis along Y and centred on `parent`: a
     six-sided iron prism, fluted between its chambers, chamfered front and
     back and bossed round its pin, whose six chambers face the eye from its
     back face, each a socket of void holding a plug of soul light. The body
     is merged into `<label>`.
 
-    Given `chambers`, the drum counts: its six plugs are one mesh of their
-    own, `<label>_chambers`, each with a morph target, `spent_<n>`, that
-    sinks its light into the drum and leaves the void socket, and an empty,
-    `<chambers>_<n>`, at its mouth, where the game hangs the chamber's halo.
-    Chamber 0 is under the bore (`chamber_angle`). Without it every chamber
-    is loaded for good: the spare drum."""
+    Its six plugs are one mesh of their own, `<label>_chambers`, so the print
+    renderer can show their light as its own part. When it `counts`, each plug
+    has a morph target, `spent_<n>`, that sinks its light into the drum and
+    leaves the void socket; chamber 0 is under the bore (`chamber_angle`), and
+    the pin it turns on stands out of its boss. Otherwise every chamber is
+    loaded for good and it has no pin: the spare drum, pushed onto the
+    crane's. Returns the drum's two meshes."""
 
     metal = core.material("metal")
     void = core.material("void")
     accent = core.material("accent")
-    lights = core.empty(f"{label}_chambers_src", parent) if chambers else None
+    lights = core.empty(f"{label}_chambers_src", parent)
     back = DRUM_LENGTH / 2
     # The prism, a flat toward the bore, so each chamber sits behind a flat,
     # and each of its six corners notched with a flute between the chambers
@@ -448,7 +468,8 @@ def drum(label, parent, chambers=None):
         caps=(False, True),
     )
     # The pin it turns on, standing out of the boss.
-    section(f"{label}_pin", [((0, -back - 0.003, 0), 0.0075, 0.0075), ((0, -back - 0.008, 0), 0.0068, 0.0068), ((0, -back - 0.010, 0), 0.004, 0.004)], polygon(6, math.pi / 6), metal, parent)
+    if counts:
+        section(f"{label}_pin", [((0, -back - 0.003, 0), 0.0075, 0.0075), ((0, -back - 0.008, 0), 0.0068, 0.0068), ((0, -back - 0.010, 0), 0.004, 0.004)], polygon(6, math.pi / 6), metal, parent)
     groups = []
 
     for index in range(CHAMBERS):
@@ -468,28 +489,26 @@ def drum(label, parent, chambers=None):
             [(centre + Vector((0, -0.004, 0)), SOUL, SOUL), (centre + Vector((0, 0.0013, 0)), SOUL, SOUL), (centre + Vector((0, 0.0022, 0)), SOUL * 0.7, SOUL * 0.7)],
             polygon(6, math.pi / 6),
             accent,
-            lights if chambers else parent,
+            lights,
             smooth=True,
             caps=(False, True),
         )
 
-        if chambers:
+        if counts:
             groups.append(f"chamber_{index}")
             tag(soul, groups[-1])
-            core.empty(f"{chambers}_{index}", parent, location=centre + Vector((0, 0.0022, 0)))
 
     joined = merge(parent, label)
 
-    if chambers:
-        # The plugs are a mesh of their own, so the print renderer can show
-        # their light as a part in the reaper's spot. Sunk 7 mm, a spent soul
-        # is inside the drum, behind its void socket.
-        counted = merge(lights, f"{label}_chambers")
-        counted.parent = parent
-        bpy.data.objects.remove(lights, do_unlink=True)
-        empties(counted, groups, lambda co: co + Vector((0, -0.007, 0)))
+    lit = merge(lights, f"{label}_chambers")
+    lit.parent = parent
+    bpy.data.objects.remove(lights, do_unlink=True)
 
-    return joined
+    if counts:
+        # Sunk 7 mm, a spent soul is inside the drum, behind its void socket.
+        empties(lit, groups, lambda co: co + Vector((0, -0.007, 0)))
+
+    return joined, lit
 
 
 def _fluted(sides, flute, depth):

@@ -13,14 +13,15 @@ metacarpals out to the knuckles, three phalanges a finger and three bones to
 the thumb. Each bone is its own piece, pinched between its joints, so every
 knuckle steps out and the ink line breaks at every joint.
 
-The right arm is two draws: its forearm and sleeve hang from `vm_right`,
-and its hand from `vm_wrist_r`, a pivot at the wrist, so the game can bend
-the hand without swinging the forearm across the view. The weapon goes in
+The right arm is two draws: its sleeve hangs from `vm_right`, and its hand
+from `vm_wrist_r`, a pivot at the wrist, so the game can bend the hand
+without swinging the forearm across the view. What shows of the forearm's
+bones goes with the hand, into the mouth of the cuff. The weapon goes in
 `socket_weapon`, the middle of the grip, through `vm_spin`, a pivot at the
 trigger that an active reload spins the weapon about.
 
-The left arm only ever moves as a whole, so it is one draw: `arm_l`, under
-`vm_left`. It is cupped around a small round thing at `socket_palm`: the
+The left arm is one draw, `arm_l`, under `vm_left`: its fingers open on a
+morph target, `open`. It is cupped around a small round thing at `socket_palm`: the
 spare soul drum or the capture orb.
 
 Every pivot sits at rest: the game places `vm_right` and `vm_left` in the
@@ -30,6 +31,7 @@ view and turns the rest itself.
 import math
 
 import bmesh
+import bpy
 from mathutils import Matrix, Vector
 
 from lib import core
@@ -80,6 +82,17 @@ THUMB = ((0.016, 0.104, -0.008), (0.036, 0.064, 0.013), (0.042, 0.025, 0.023), (
 # The left thumb's: curled under what the hand holds, so it never crosses
 # the face the hand turns toward the eye.
 LEFT_THUMB = ((0.016, 0.104, -0.010), (0.034, 0.068, -0.022), (0.040, 0.034, -0.032), (0.036, 0.006, -0.037))
+# How far the left fingers are opened for its `open` morph (`_hand`'s
+# `curl`), and its thumb thrown out from what it held.
+LEFT_OPEN = -0.6
+LEFT_THUMB_OPEN = ((0.016, 0.104, -0.006), (0.048, 0.076, -0.004), (0.074, 0.048, -0.002), (0.088, 0.018, 0.002))
+
+# How far behind the wrist the sleeve's cuff is sewn on: far enough that its
+# tongues leave the wrist, the hand and what it works at in plain sight.
+CUFF = 0.12
+# How much of the forearm's bones the right hand carries with it, into the
+# mouth of the cuff: the hand prints as bone and the sleeve as cloth.
+WRIST_BONES = 0.08
 
 # The torn cuff's five tongues, each (where round the cuff from the outside
 # of the arm, in radians; how far it reaches past the cuff; how wide, in
@@ -96,9 +109,14 @@ def build_right(parent):
     # The hand alone hangs from the wrist, so it is painted on its own.
     hand = _hand(wrist, "arm_r", grip=GRIP_RADIUS, curl=1.0)
     hand.location = (0.0, -WRIST, 0.0)
-    common.paint(hand)
+    bones = _bones(wrist, "arm_r_wrist", Vector(), Vector(ELBOW) - Vector((0.0, WRIST, 0.0)), 1.0, sides=6, reach=WRIST_BONES)
 
-    _forearm(arm, "arm_r_forearm", wrist=Vector((0.0, WRIST, 0.0)), elbow=Vector(ELBOW), outside=0.0, seed=7, size=1.0, rings=7, cloth_sides=20)
+    for bone in (hand, *bones):
+        common.paint(bone)
+
+    core.join([hand, *bones], "arm_r")
+
+    _sleeved(arm, "arm_r_forearm", wrist=Vector((0.0, WRIST, 0.0)), elbow=Vector(ELBOW), outside=0.0, seed=7, size=1.0, rings=6, cloth_sides=18)
     common.merge(arm, "arm_r_forearm")
 
     socket = core.empty("socket_weapon", wrist, location=(0.0, -WRIST, 0.0))
@@ -119,14 +137,38 @@ def build_left(parent):
     # Mirrored across into a left hand, and made smaller. Its back faces +X
     # and the mouth of its cup faces back toward the eye, wherever the rig
     # lifts it, so what it holds shows over its fingers.
-    hand.data.transform(_diagonal(-scale, scale, scale))
-    hand.data.flip_normals()
+    open_hand = _hand(arm, "arm_l_open", grip=LEFT_GRIP / scale, curl=LEFT_OPEN, fat=1.2, thumb=LEFT_THUMB_OPEN)
+
+    for made in (hand, open_hand):
+        made.data.transform(_diagonal(-scale, scale, scale))
+        made.data.flip_normals()
+
+    # The fingers' other end: the same hand, its fingers thrown open, as the
+    # morph target `open`. The two are built alike, vertex for vertex.
+    opened = hand.data.attributes.new("opened", "FLOAT_VECTOR", "POINT")
+
+    for vertex, there in zip(hand.data.vertices, open_hand.data.vertices, strict=True):
+        opened.data[vertex.index].vector = there.co
+
+    common.tag(hand, "hand")
+    bpy.data.objects.remove(open_hand, do_unlink=True)
     wrist = Vector((0.0, WRIST * scale, 0.0))
     elbow = Vector((-ELBOW[0], ELBOW[1], ELBOW[2]))
     # The outside of the left arm, where the cuff's longest tongue hangs, is
     # +X: half a turn round from the right arm's.
-    _forearm(arm, "arm_l_forearm", wrist=wrist, elbow=elbow, outside=math.pi, seed=11, size=scale, sides=5, rings=7, cloth_sides=16)
-    common.merge(arm, "arm_l")
+    _bones(arm, "arm_l_forearm", wrist, elbow, scale, sides=5)
+    _sleeved(arm, "arm_l_forearm", wrist=wrist, elbow=elbow, outside=math.pi, seed=11, size=scale, rings=5, cloth_sides=12)
+    whole = common.merge(arm, "arm_l")
+    places = [vertex.vector.copy() for vertex in whole.data.attributes["opened"].data]
+    whole.data.attributes.remove(whole.data.attributes["opened"])
+    key = core.add_shape_key(whole, "open", lambda co: co)
+    group = whole.vertex_groups["hand"].index
+
+    for vertex, there in zip(whole.data.vertices, places, strict=True):
+        if any(member.group == group for member in vertex.groups):
+            key.data[vertex.index].co = there
+
+    whole.vertex_groups.remove(whole.vertex_groups["hand"])
 
     return core.empty("socket_palm", arm, location=(-0.004, -0.004, 0.0))
 
@@ -205,34 +247,45 @@ def _hand(parent, label, grip, curl, sides=6, fat=1.0, thumb=THUMB):
     return result
 
 
-def _forearm(parent, label, wrist, elbow, outside, seed, size, sides=6, rings=5, cloth_sides=24):
-    """The forearm's two bones (`sides` sided) from `wrist` back to `elbow`,
-    in a sleeve of `rings` rings, `cloth_sides` round, that ends in a torn
-    cuff a hand's width behind the wrist. `outside` is where round the arm
-    its outer side is, from the right (-X); `size` scales the cloth with the
-    hand."""
+def _bones(parent, label, wrist, elbow, size, sides, reach=None):
+    """The forearm's two bones (`sides` sided) back from `wrist` to `elbow`,
+    or, given `reach`, only that far from the wrist. Returns them."""
 
     bone_material = core.material("bone")
     axis = (wrist - elbow).normalized()
     across, up = common.frame(axis)
+    end = elbow + axis * 0.02 if reach is None else wrist - axis * reach
+    bones = []
 
     # The radius on the thumb's side, wide at the wrist; the ulna on the
     # other, its knob at the elbow.
     for name, side, head, tail in (("radius", -1.0, 0.0085, 0.0125), ("ulna", 1.0, 0.0115, 0.008)):
         offset = across * side * 0.011 * size + up * 0.002 * size
-        common.bone(
-            f"{label}_{name}",
-            elbow + offset * 0.6 + axis * 0.02,
-            wrist - axis * 0.016 * size + offset,
-            head * size,
-            tail * size,
-            bone_material,
-            parent,
-            sides=sides,
-            waist=0.7,
+        bones.append(
+            common.bone(
+                f"{label}_{name}",
+                end + offset * 0.6,
+                wrist - axis * 0.002 * size + offset,
+                head * size,
+                tail * size,
+                bone_material,
+                parent,
+                sides=sides,
+                waist=0.7,
+            )
         )
 
-    cuff_root = wrist - axis * 0.052 * size
+    return bones
+
+
+def _sleeved(parent, label, wrist, elbow, outside, seed, size, rings=5, cloth_sides=24):
+    """A forearm's sleeve of `rings` rings, `cloth_sides` round, that ends in
+    a torn cuff a hand's width behind the wrist. `outside` is where round the
+    arm its outer side is, from the right (-X); `size` scales the cloth with
+    the hand."""
+
+    axis = (wrist - elbow).normalized()
+    cuff_root = wrist - axis * CUFF * size
     _sleeve(parent, f"{label}_sleeve", elbow - axis * 0.17, cuff_root, size, seed, rings, cloth_sides)
     _cuff(parent, f"{label}_cuff", cuff_root, axis, outside, size, seed, cloth_sides)
     _lining(parent, f"{label}_lining", cuff_root, axis, size)

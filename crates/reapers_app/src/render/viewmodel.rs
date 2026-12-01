@@ -31,7 +31,7 @@ use reapers_rules::BladeRules;
 use reapers_rules::GunRules;
 
 use super::arms::ArmPose;
-use super::arms::DRUM_GONE;
+use super::arms::DrumPose;
 use super::arms::LeftHolds;
 use super::arms::Pose;
 use super::camera::Point;
@@ -42,7 +42,9 @@ use super::puppet::Puppet;
 use super::turn::add;
 use super::turn::axis_angle;
 use super::turn::inverse;
+use super::turn::lerp;
 use super::turn::multiply;
+use super::turn::nlerp;
 use super::turn::rotate;
 use super::turn::scale;
 use super::turn::sub;
@@ -85,8 +87,19 @@ pub const MUZZLE: Point = [0.0, 0.0752, 0.236];
 pub const PALM: Point = [-0.004, 0.0, 0.004];
 /// The scythe's blade, from its grip, at full size.
 const SCYTHE_HEAD: Point = [0.5, 1.45, 0.0];
-/// Where the left palm meets the pistol's drum, from the drum.
-const PALM_TO_DRUM: Point = [-0.012, -0.028, 0.0];
+/// The crane's hinge, along the frame's left under the drum, from the
+/// pistol's grip; and how far the crane swings out about it, in radians.
+/// The crane's own swing is a morph of the pistol
+/// (`art/blender/viewmodel_parts/grave_pistol.py`).
+pub const HINGE: Point = [0.014, 0.028, 0.051];
+const CRANE_OPEN: f32 = 1.57;
+/// How fast the spent drum is thrown off the crane, in the view, in metres a
+/// second: down, a little left, and toward the eye. And how fast it tumbles.
+const THROWN: Point = [-0.3, -0.75, 0.25];
+const TUMBLE: [f32; 2] = [17.0, 7.0];
+const GRAVITY: f32 = 9.81;
+/// The knife's point, from its grip.
+pub const KNIFE_TIP: Point = [0.003, 0.268, 0.0];
 
 /// How a weapon sits in the fist: leaned forward so a long weapon's head
 /// comes into view, turned about its haft, shrunk to read at arm's length,
@@ -306,6 +319,8 @@ pub struct Placed {
 	pub head: Point,
 	/// Where the elbow is: what a swing turns about.
 	pub elbow: Point,
+	/// `pistol_cylinder`'s offset: the drum on its crane, or falling.
+	pub drum: Frame,
 	/// `vm_left`'s offset, while it shows.
 	pub left: Option<Frame>,
 }
@@ -343,7 +358,18 @@ pub fn place(archetype: Archetype, pose: &Pose) -> Placed {
 		REST_WRIST[1] + hold.wrist[1] + arm_pose.wrist_pitch,
 		REST_WRIST[2] + hold.wrist[2] + arm_pose.wrist_roll,
 	);
-	let wrist = multiply(inverse(arm.turn), multiply(wrist_view, arm.turn));
+	let hand_turn = multiply(wrist_view, arm.turn);
+	// The forearm swung about the wrist, which stays where it is.
+	let swung = multiply(
+		view_turn(arm_pose.elbow_yaw, arm_pose.elbow_pitch, 0.0),
+		arm.turn,
+	);
+	let arm = Frame {
+		at: sub(arm.point(WRIST), rotate(swung, WRIST)),
+		turn: swung,
+		size: 1.0,
+	};
+	let wrist = multiply(inverse(arm.turn), hand_turn);
 	let hand = arm.then(Frame::at(WRIST)).then(Frame::turned(wrist));
 	let socket = hand.then(Frame::at(scale(WRIST, -1.0)));
 	let spun = socket
@@ -351,17 +377,31 @@ pub fn place(archetype: Archetype, pose: &Pose) -> Placed {
 		.then(Frame::turned(axis_angle([1.0, 0.0, 0.0], arm_pose.spin)));
 	let weapon_frame = spun.then(Frame::at(scale(TRIGGER, -1.0))).then(held(hold));
 	let left = pose.left.map(|left| {
-		let place = view(left.at);
-		let to_drum = if left.to_drum > 0.0 && archetype == Archetype::Gun {
-			let drum = weapon_frame.point(DRUM);
-			let target = add(drum, PALM_TO_DRUM);
-			add(place, scale(sub(target, place), left.to_drum))
-		} else {
-			place
-		};
-		Frame {
-			at: to_drum,
+		let free = Frame {
+			at: view(left.at),
 			turn: multiply(view_turn(left.yaw, left.pitch, left.roll), FLIP),
+			size: 1.0,
+		};
+		if left.to_drum <= 0.0 || archetype != Archetype::Gun {
+			return free;
+		}
+		let turn = nlerp(
+			free.turn,
+			multiply(
+				weapon_frame.turn,
+				multiply(
+					axis_angle([0.0, 0.0, 1.0], left.drum_turn),
+					axis_angle([1.0, 0.0, 0.0], HAND_TO_DRUM),
+				),
+			),
+			left.to_drum,
+		);
+		// The palm, and the drum in it, in line with the crane's pin.
+		let palm = weapon_frame.point(on_crane(&pose.drum).at);
+		let docked = sub(palm, rotate(turn, PALM));
+		Frame {
+			at: lerp(free.at, docked, left.to_drum),
+			turn,
 			size: 1.0,
 		}
 	});
@@ -372,9 +412,45 @@ pub fn place(archetype: Archetype, pose: &Pose) -> Placed {
 		grip: socket.at,
 		muzzle: weapon_frame.point(MUZZLE),
 		head: weapon_frame.point(SCYTHE_HEAD),
-		elbow: pivot,
+		elbow: arm.point(ELBOW),
+		drum: drum(&pose.drum, weapon_frame),
 		left,
 	}
+}
+
+/// How the left hand is turned to what its palm holds round a drum: the
+/// drum's axis runs through the fist, its chambers at the thumb, and the
+/// forearm hangs square to it.
+const HAND_TO_DRUM: f32 = -std::f32::consts::FRAC_PI_2;
+
+/// Where a drum on the crane is, in the pistol's frame, swung out and stood
+/// back along the pin as `drum` says.
+fn on_crane(drum: &DrumPose) -> Frame {
+	let swung = axis_angle([0.0, 0.0, 1.0], -CRANE_OPEN * drum.crane);
+	let from_hinge = add(sub(DRUM, HINGE), [0.0, 0.0, -drum.back]);
+	Frame {
+		at: add(HINGE, rotate(swung, from_hinge)),
+		turn: multiply(swung, axis_angle([0.0, 0.0, 1.0], drum.spin)),
+		size: 1.0,
+	}
+}
+
+/// The drum's offset from where it rests in the pistol, whose frame is
+/// `weapon`: on its crane, or thrown off it and falling, as anything falls
+/// in the view.
+fn drum(drum: &DrumPose, weapon: Frame) -> Frame {
+	let mut frame = on_crane(drum);
+	if drum.fallen > 0.0 {
+		let t = drum.fallen;
+		let fall = add(scale(THROWN, t), [0.0, -0.5 * GRAVITY * t * t, 0.0]);
+		frame.at = add(frame.at, rotate(inverse(weapon.turn), fall));
+		frame.turn = multiply(
+			axis_angle([1.0, 0.0, 0.0], TUMBLE[0] * t),
+			multiply(axis_angle([0.0, 1.0, 0.0], TUMBLE[1] * t), frame.turn),
+		);
+	}
+	frame.at = sub(frame.at, DRUM);
+	frame
 }
 
 /// How the weapon sits in its socket.
@@ -389,31 +465,24 @@ fn held(hold: Hold) -> Frame {
 	}
 }
 
-/// The muzzle flash's three frames, in the model. They are never shown: a
-/// shot's burst is printed flat over the view instead (`hunt::marks`).
-const FLASHES: [&str; 3] = ["vm_flash_0", "vm_flash_1", "vm_flash_2"];
-
 /// Every part the rig shows or hides, and whether it shows for `pose`, with
 /// the weapon of a slot of `archetype` in hand. A hidden part hides
 /// everything under it.
-pub fn visibility(archetype: Archetype, pose: &Pose) -> [(&'static str, bool); 13] {
+pub fn visibility(archetype: Archetype, pose: &Pose) -> [(&'static str, bool); 10] {
 	let holds = pose.left.map_or(LeftHolds::Nothing, |left| left.holds);
 	let held = weapon_part(archetype);
 	[
 		(PISTOL, held == Some(PISTOL)),
 		(KNIFE, held == Some(KNIFE)),
 		(SCYTHE, held == Some(SCYTHE)),
-		("pistol_drum", pose.drum_drop < DRUM_GONE),
-		// The count is hidden while the left hand is up: the spare drum or
-		// the orb is the draw the count would otherwise be a seventh of.
+		("pistol_drum", !pose.drum.gone),
+		// The count is hidden while the left hand holds the orb, the draw the
+		// count would otherwise be a seventh of.
 		(
 			CHAMBERS,
-			held == Some(PISTOL) && pose.drum_drop < DRUM_GONE && pose.left.is_none(),
+			held == Some(PISTOL) && !pose.drum.gone && holds == LeftHolds::Nothing,
 		),
 		(NOTCHES, held == Some(KNIFE)),
-		(FLASHES[0], false),
-		(FLASHES[1], false),
-		(FLASHES[2], false),
 		("vm_left", pose.left.is_some()),
 		("viewmodel_soul_cylinder", holds == LeftHolds::Drum),
 		("viewmodel_orb_held", holds == LeftHolds::Orb),
@@ -489,7 +558,13 @@ impl ViewmodelRig {
 		// when the drum is reloaded or the dive comes back. Both weapons
 		// keep their count whether or not they are in hand, and a target is
 		// named on its own part: the two meshes name their targets alike.
-		let chambers = counts.chambers();
+		// A drum a reload has put home is lit already: the rules fill it as
+		// the reload ends.
+		let chambers = if pose.drum.loaded {
+			Counts::FULL.chambers()
+		} else {
+			counts.chambers()
+		};
 		for (index, target) in CHAMBER_TARGETS.iter().enumerate() {
 			puppet.morph(scene, CHAMBERS, target, chambers[index]);
 		}
@@ -520,18 +595,16 @@ impl ViewmodelRig {
 		if let Some(weapon) = weapon_part(archetype) {
 			puppet.offset(scene, weapon, held(hold(archetype)).transform(), seconds);
 		}
-		// The drum turns about its own axis and tumbles as it falls.
-		let drum = Frame {
-			at: [0.0, -pose.drum_drop, 0.0],
-			turn: multiply(
-				axis_angle([1.0, 0.0, 0.0], pose.drum_drop * 14.0),
-				axis_angle([0.0, 0.0, 1.0], pose.drum_spin),
-			),
-			size: 1.0,
-		};
-		puppet.offset(scene, "pistol_cylinder", drum.transform(), seconds);
+		puppet.offset(scene, "pistol_cylinder", placed.drum.transform(), seconds);
+		puppet.morph(scene, "pistol", "crane", pose.drum.crane);
 		if let Some(frame) = placed.left {
 			puppet.offset(scene, "vm_left", frame.transform(), seconds);
+			puppet.morph(
+				scene,
+				"arm_l",
+				"open",
+				pose.left.map_or(0.0, |left| left.open),
+			);
 		}
 		self.trail(scene, &placed, pose.trail, seconds);
 	}
@@ -767,6 +840,8 @@ mod tests {
 			(Some("knife_notches"), "spent_0", 1.0),
 			(Some("knife_notches"), "spent_1", 0.0),
 			(Some("knife_notches"), "spent_2", 0.0),
+			// The pistol's crane, shut.
+			(Some("pistol"), "crane", 0.0),
 		];
 		assert_eq!(sent.len(), expected.len());
 		for (sent, expected) in sent.iter().zip(expected) {
@@ -962,6 +1037,55 @@ mod tests {
 				);
 			}
 		}
+	}
+
+	#[test]
+	fn the_new_drum_is_carried_on_the_pin_to_where_the_pistols_own_turns() {
+		// From when the hand has brought it across until the crane is shut,
+		// it is in line with the pin; and the frame it is let go in is the
+		// frame the pistol's own drum shows in again.
+		for tick in 34..=74 {
+			let since = tick as f32 / crate::render::arms::TICKS_PER_SECOND;
+			let pose = posed(Archetype::Gun, ViewAction::Reload, since);
+			let placed = place(Archetype::Gun, &pose);
+			let palm = placed.left.unwrap().point(PALM);
+			let pin = placed.weapon.point(on_crane(&pose.drum).at);
+			assert!(
+				super::super::turn::length(sub(palm, pin)) < 1.0e-3,
+				"at {tick} the drum is at {palm:?}, its pin at {pin:?}"
+			);
+		}
+		let shut = crate::render::arms::RELOAD_SECONDS * crate::render::arms::SHUT_TICK / 84.0;
+		let drum = posed(Archetype::Gun, ViewAction::Reload, shut).drum;
+		let home = on_crane(&drum).at;
+		assert!(
+			super::super::turn::length(sub(home, DRUM)) < 1.0e-5,
+			"{home:?}"
+		);
+	}
+
+	#[test]
+	fn the_spent_drum_falls_out_of_the_view_tumbling() {
+		use crate::render::arms::EJECT_TICK;
+		let at = |tick: f32| {
+			let since = tick / crate::render::arms::TICKS_PER_SECOND;
+			let pose = posed(Archetype::Gun, ViewAction::Reload, since);
+			let placed = place(Archetype::Gun, &pose);
+			let middle = placed.weapon.point(add(placed.drum.at, DRUM));
+			(height(middle), placed.drum.turn)
+		};
+		let mut last = at(EJECT_TICK);
+		let mut dropped = 0.0;
+		for tick in 11..19 {
+			let now = at(tick as f32);
+			assert!(now.0 < last.0, "it falls at {tick}");
+			assert!(last.0 - now.0 > dropped, "faster and faster, at {tick}");
+			assert_ne!(now.1, last.1, "it tumbles at {tick}");
+			dropped = (last.0 - now.0).max(dropped * 0.9);
+			last = now;
+		}
+		// Gone once it is out of the view's bottom.
+		assert!(at(19.0).0 < -1.0, "{}", at(19.0).0);
 	}
 
 	#[test]

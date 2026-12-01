@@ -37,6 +37,15 @@ pub fn view_turn(yaw: f32, pitch: f32, roll: f32) -> [f32; 4] {
 	multiply(yaw, multiply(pitch, roll))
 }
 
+/// The turn `t` of the way from `a` to `b`, the short way round.
+pub fn nlerp(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
+	let dot: f32 = a.iter().zip(b).map(|(a, b)| a * b).sum();
+	let way = if dot < 0.0 { -1.0 } else { 1.0 };
+	let mixed: [f32; 4] = std::array::from_fn(|i| a[i] * (1.0 - t) + b[i] * way * t);
+	let length = mixed.iter().map(|value| value * value).sum::<f32>().sqrt();
+	mixed.map(|value| value / length)
+}
+
 /// Where `point` goes when turned by `q` about the origin.
 pub fn rotate(q: [f32; 4], point: Point) -> Point {
 	super::camera::rotate(q, point)
@@ -100,6 +109,20 @@ mod tests {
 				[0.0, 1.0, 0.0],
 			),
 			[1.0, 0.0, 0.0],
+		);
+	}
+
+	#[test]
+	fn a_turn_part_way_to_another_goes_the_short_way() {
+		let a = view_turn(0.2, 0.1, -0.3);
+		let b = view_turn(0.9, -0.4, 0.5);
+		let toward = [0.0, 0.0, -1.0];
+		close(rotate(nlerp(a, b, 0.0), toward), rotate(a, toward));
+		close(rotate(nlerp(a, b, 1.0), toward), rotate(b, toward));
+		// The same turn named the other way round makes no difference.
+		close(
+			rotate(nlerp(a, b.map(|value| -value), 0.4), toward),
+			rotate(nlerp(a, b, 0.4), toward),
 		);
 	}
 

@@ -1,6 +1,6 @@
-"""Light the reaper's weapons and the capture orb throw: muzzle flashes, a
-tracer, soul-shard sparks, halos, a ring wave, the soul streaming in and a
-heavy swing's trail.
+"""Light the reaper's weapons and the capture orb throw: a tracer,
+soul-shard sparks, halos, a ring wave, the soul streaming in and a heavy
+swing's trail.
 
 None of these is lit. They are drawn with `fx_glow`, an unlit material whose
 colour is a soft white spot, brightest in the middle of its texture and
@@ -147,24 +147,21 @@ def _mesh(name, parent, mat, quads):
     return result
 
 
-def _disc_quads(radius, segments, plane, spin=0.0, star=None):
-    """A flat disc (or star, with `star` its inner radius and point count)
-    as a fan of triangles, its texture coordinates laid flat so the spot
-    sits in its middle. `plane` maps (a, b) in the disc to a point."""
+def _disc_quads(radius, segments, plane):
+    """A flat disc as a fan of triangles, its texture coordinates laid flat so
+    the spot sits in its middle. `plane` maps (a, b) in the disc to a point."""
 
     triangles = []
-    count = segments if star is None else star[1] * 2
 
     def corner(index):
-        angle = spin + math.tau * index / count
-        reach = radius if star is None or index % 2 == 0 else star[0]
-        a, b = math.cos(angle) * reach, math.sin(angle) * reach
+        angle = math.tau * index / segments
+        a, b = math.cos(angle) * radius, math.sin(angle) * radius
 
         return plane(a, b), (0.5 + a / (2 * radius), 0.5 + b / (2 * radius))
 
     middle = (plane(0.0, 0.0), (0.5, 0.5))
 
-    for index in range(count):
+    for index in range(segments):
         triangles.append([middle, corner(index), corner(index + 1)])
 
     return triangles
@@ -201,27 +198,6 @@ def _blade_quads(start, end, width, glow_along=False):
         )
 
     return quads
-
-
-# The muzzle flash ------------------------------------------------------
-
-# Three frames, shown one after another for a frame each: a wide hot star,
-# a bigger ragged one, and a small one going out. Each is a star facing
-# back along the barrel, toward the eye, and a spike thrown forward.
-FLASH_FRAMES = (
-    # (outer radius, inner radius, points, spin, spike length)
-    (0.042, 0.016, 8, 0.0, 0.07),
-    (0.06, 0.018, 6, 0.3, 0.12),
-    (0.032, 0.014, 5, 0.9, 0.05),
-)
-
-
-def muzzle_flashes(muzzle):
-    for frame, (outer, inner, points, spin, spike) in enumerate(FLASH_FRAMES):
-        quads = _disc_quads(outer, None, lambda a, b: (a, -0.004, b), spin, star=(inner, points))
-        quads += _blade_quads((0.0, 0.0, 0.0), (0.0, -spike, 0.0), outer * 0.7, glow_along=True)
-        flash = _mesh(f"vm_flash_{frame}", muzzle, glow_material(), quads)
-        flash.hide_render = frame > 0
 
 
 # The heavy swing's trail -----------------------------------------------

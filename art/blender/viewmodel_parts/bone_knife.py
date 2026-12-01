@@ -10,8 +10,7 @@ The knife counts its dives (art bible 6.5): three notches cut in the spine,
 each holding a wedge of soul light while its dive is ready. The lights are
 one mesh of their own, `knife_notches`, so the print renderer can show them
 as a part in the reaper's spot. Each has a morph target, `spent_<n>`, that
-sinks its light into the blade and leaves the notch void, and an empty,
-`knife_notch_<n>`, at its mouth for its halo.
+sinks its light into the blade and leaves the notch void.
 Notch 0 is nearest the guard. A seam of light runs along the edge.
 `knife_tip` is an empty at the point. The blade and its furniture are one
 mesh, `knife`: with the notches, two draws.
@@ -176,7 +175,6 @@ def _notches(root):
         _wedge(f"knife_notch_void_{index}", spine + 0.0015, z, NOTCH_DEPTH - 0.0019, NOTCH_HALF * (1 - 0.0019 / NOTCH_DEPTH), thick + 0.0003, void, root)
         light = _wedge(f"knife_notch_light_{index}", spine - 0.0008, z, NOTCH_DEPTH, NOTCH_HALF * (1 + 0.0008 / NOTCH_DEPTH), thick + 0.0006, accent, lights)
         common.tag(light, f"notch_{index}")
-        core.empty(f"knife_notch_{index}", root, location=(spine, 0, z))
 
     return lights
 

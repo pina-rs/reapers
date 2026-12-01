@@ -448,7 +448,7 @@ def snake(name):
 # copied into `moment_stages`, which says where each comes from.
 RIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "crates", "reapers_app", "src", "render")
 RIG_FILES = ("viewmodel.rs", "arms.rs")
-RIG_CONSTANTS = ("REST", "REST_TURN", "REST_WRIST", "ELBOW", "WRIST", "TRIGGER", "SCYTHE_HEAD", "RAISED", "RELOAD_LIFT", "RELOAD_TIP", "RELOAD_ROLL", "RELOAD_IN", "LEFT_RISE")
+RIG_CONSTANTS = ("REST", "REST_TURN", "REST_WRIST", "ELBOW", "WRIST", "TRIGGER", "SCYTHE_HEAD", "RAISED", "RELOAD_IN", "RELOAD_UP", "RELOAD_NEAR", "RELOAD_ELBOW", "LEFT_SHOWN", "LEFT_TURN")
 
 # The part the right hand holds for each archetype (`weapon_part`).
 HELD = {"Gun": "weapon_gravePistol", "Blade": "weapon_boneKnife", "Heavy": "weapon_scythe"}
@@ -502,10 +502,12 @@ def moment_stages(numbers):
     hand, the right arm's offsets from rest (`ArmPose`) and the left arm's
     place in the view (`LeftPose`), when it shows."""
 
-    # arms.rs `reload` at the top of its dip, the left hand all the way up
-    # with the spare drum (`LEFT_IN` at 1), before it carries it across.
-    reload_arm = {"pitch": numbers["RELOAD_LIFT"], "wrist_pitch": -numbers["RELOAD_TIP"], "wrist_roll": -numbers["RELOAD_ROLL"], "wrist_yaw": 0.1, "x": -numbers["RELOAD_IN"], "y": 0.02}
-    reload_left = {"at": (-0.06 + 0.01, -0.42 + numbers["LEFT_RISE"], 0.52), "pitch": 0.9 - 0.2, "yaw": 0.55, "roll": -0.5}
+    # arms.rs `reload` at its tick 24, the spent drum gone and the left hand
+    # all the way up with the spare (`LEFT_IN` at 1), before it carries it
+    # across.
+    elbow_yaw, elbow_pitch = numbers["RELOAD_ELBOW"]
+    reload_arm = {"wrist_pitch": 0.42, "wrist_roll": -0.26, "wrist_yaw": -0.06, "x": -numbers["RELOAD_IN"], "y": numbers["RELOAD_UP"], "z": -numbers["RELOAD_NEAR"], "elbow_yaw": elbow_yaw, "elbow_pitch": elbow_pitch}
+    reload_left = {"at": numbers["LEFT_SHOWN"], **dict(zip(("yaw", "pitch", "roll"), numbers["LEFT_TURN"]))}
     # arms.rs `raised`, all the way up: the orb held while a throw is timed.
     raised_arm = {"x": 0.008, "y": -0.015}
     raised_left = {"at": numbers["RAISED"], "pitch": 0.35, "yaw": 0.35, "roll": -0.4}
@@ -564,7 +566,12 @@ def place(numbers, archetype, arm, left):
     pivot = _view(Vector(numbers["REST"]) + Vector(hold["rest"]) + Vector((offset("x"), offset("y"), offset("z")))) + elbow
     right = (pivot - turn @ elbow, turn @ rest_turn, 1.0)
     wrist_view = _view_turn(*(rest + extra + offset(key) for rest, extra, key in zip(numbers["REST_WRIST"], hold["wrist"], ("wrist_yaw", "wrist_pitch", "wrist_roll"))))
-    wrist = right[1].inverted() @ wrist_view @ right[1]
+    hand_turn = wrist_view @ right[1]
+    # The forearm swung about the wrist, which stays where it is.
+    swung = _view_turn(offset("elbow_yaw"), offset("elbow_pitch"), 0.0) @ right[1]
+    right = (_point(right, numbers["WRIST"]) - swung @ Vector(numbers["WRIST"]), swung, 1.0)
+    pivot = _point(right, numbers["ELBOW"])
+    wrist = right[1].inverted() @ hand_turn
     held = (Vector(), Quaternion((1, 0, 0), hold["lean"]) @ Quaternion((0, 1, 0), hold["twist"]), hold["scale"])
     hand = _then(_then(right, _at(numbers["WRIST"])), (Vector(), wrist, 1.0))
     socket = _then(hand, _at(-Vector(numbers["WRIST"])))

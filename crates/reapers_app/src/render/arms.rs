@@ -142,6 +142,10 @@ pub struct ArmPose {
 	pub wrist_pitch: f32,
 	pub wrist_yaw: f32,
 	pub wrist_roll: f32,
+	/// The forearm swung about the wrist, the hand and what it holds left as
+	/// they are: to the right, and up, which drops the elbow under the hand.
+	pub elbow_yaw: f32,
+	pub elbow_pitch: f32,
 	/// The weapon alone spun forward in the fist, about its trigger.
 	pub spin: f32,
 }
@@ -154,9 +158,31 @@ pub struct LeftPose {
 	pub yaw: f32,
 	pub roll: f32,
 	pub holds: LeftHolds,
-	/// How far it has carried the spare drum toward the pistol's own: 0
-	/// not at all, 1 there.
+	/// How far its fingers are opened from the cup they close to, 0 to 1.
+	pub open: f32,
+	/// How far it has carried the spare drum to the pistol's crane: 0 not at
+	/// all, 1 with the drum in line with the crane's pin.
 	pub to_drum: f32,
+	/// How far it has the drum turned about that pin, in radians.
+	pub drum_turn: f32,
+}
+
+/// The pistol's drum, and the crane it swings out on.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DrumPose {
+	/// How far the drum has turned on its pin.
+	pub spin: f32,
+	/// How far the crane is swung out of the frame, 0 to 1.
+	pub crane: f32,
+	/// How far the drum (the pistol's own, or the spare the left hand
+	/// carries) stands back along the pin, in metres.
+	pub back: f32,
+	/// How long the spent drum has been falling, in seconds.
+	pub fallen: f32,
+	/// Whether the spent drum is gone and the new one not yet home.
+	pub gone: bool,
+	/// Whether the new drum is home, with every chamber lit.
+	pub loaded: bool,
 }
 
 /// Everything in the first-person view at one moment.
@@ -164,17 +190,10 @@ pub struct LeftPose {
 pub struct Pose {
 	pub arm: ArmPose,
 	pub left: Option<LeftPose>,
-	/// How far the pistol's drum has turned.
-	pub drum_spin: f32,
-	/// How far the pistol's drum has fallen out, in metres; past
-	/// [`DRUM_GONE`] it is not drawn.
-	pub drum_drop: f32,
+	pub drum: DrumPose,
 	/// How bright a heavy swing's trail is, while it shows.
 	pub trail: f32,
 }
-
-/// How far the drum falls before it is gone.
-pub const DRUM_GONE: f32 = 0.119;
 
 /// The hunt's ticks, sixty a second.
 pub const TICKS_PER_SECOND: f32 = HuntRules::TICK_RATE as f32;
@@ -204,14 +223,12 @@ pub const RECOIL_SECONDS: f32 = 0.25;
 pub const DRUM_TURN_SECONDS: f32 = 6.0 / TICKS_PER_SECOND;
 /// A reload: the rules' 84 ticks.
 pub const RELOAD_SECONDS: f32 = GunRules::RELOAD_TICKS as f32 / TICKS_PER_SECOND;
-/// Where in a reload the new drum goes home.
-const HOME: f32 = 0.62;
-/// How long the spin of an active reload takes, and a jam's hold-up (the
-/// rules' 30 ticks).
+/// How long the slam and spin of an active reload take, and a jam's hold-up
+/// (the rules' 30 ticks).
 pub const FLOURISH_SECONDS: f32 = 0.3;
 pub const JAM_SECONDS: f32 = GunRules::JAM_TICKS as f32 / TICKS_PER_SECOND;
-/// Where a jam stops a reload.
-const JAMMED_AT: f32 = 0.5;
+/// The tick a jam stops a reload on, unless the reload it cut short says.
+const JAMMED_AT: f32 = 42.0;
 /// The knife: the rules' 13 ticks in, a 25 cm stab in 90 ms, their 18
 /// ticks out.
 pub const DIVE_IN_SECONDS: f32 = BladeRules::IN_TICKS as f32 / TICKS_PER_SECOND;
@@ -247,19 +264,9 @@ pub fn pose(manner: Swing, action: ViewAction, since: f32, clock: f32) -> Pose {
 			// The hammer falls on nothing: a twitch, no kick.
 			pose.arm.wrist_pitch += knock(0.012, 30.0, since);
 		}
-		ViewAction::Reload => reload(&mut pose, since / RELOAD_SECONDS),
-		ViewAction::ActiveReload => {
-			let spun = (since / FLOURISH_SECONDS).clamp(0.0, 1.0);
-			reload(&mut pose, HOME + spun * (1.0 - HOME));
-			pose.arm.spin = Ease::InOut.apply(spun) * TAU;
-		}
-		ViewAction::Jam => {
-			reload(&mut pose, JAMMED_AT);
-			let stuck = (since / JAM_SECONDS).clamp(0.0, 1.0);
-			let rattle = (stuck * PI * 14.0).sin() * (1.0 - stuck);
-			pose.arm.wrist_roll += 0.09 * rattle;
-			pose.arm.x += 0.004 * rattle;
-		}
+		ViewAction::Reload => reload(&mut pose, since * TICKS_PER_SECOND),
+		ViewAction::ActiveReload => active_reload(&mut pose, since * TICKS_PER_SECOND),
+		ViewAction::Jam => jam(&mut pose, JAMMED_AT, since),
 		ViewAction::DiveIn => {
 			dive(
 				&mut pose.arm,
@@ -343,7 +350,20 @@ pub fn flowing(
 	cut: Option<Cut>,
 	lively: bool,
 ) -> Pose {
-	let mut now = lively_pose(manner, action, since, clock, lively);
+	// A jam stops the reload it cut short where that had got to, so that the
+	// drum, the crane and the hand stick as they are, and go on from there.
+	let after = |at: f32| {
+		match cut {
+			Some(cut) if (cut.from, action) == (ViewAction::Reload, ViewAction::Jam) => {
+				let mut pose = Pose::default();
+				idle(&mut pose.arm, clock);
+				jam(&mut pose, cut.played * TICKS_PER_SECOND, at);
+				pose
+			}
+			_ => lively_pose(manner, action, at, clock, lively),
+		}
+	};
+	let mut now = after(since);
 	let blend = blend_seconds(action);
 	let Some(cut) = cut else {
 		return now;
@@ -359,7 +379,6 @@ pub fn flowing(
 		return now;
 	}
 	let before = |at: f32| lively_pose(manner, cut.from, at, clock, lively);
-	let after = |at: f32| lively_pose(manner, action, at, clock, lively);
 	let back = cut.played.min(BLEND_STEP);
 	let (was, was_back) = (before(cut.played), before(cut.played - back));
 	let (start, start_on) = (after(0.0), after(BLEND_STEP));
@@ -417,8 +436,31 @@ pub fn flowing(
 		left.pitch = channels[3];
 		left.yaw = channels[4];
 		left.roll = channels[5];
+		left.open = channels[6];
+		left.to_drum = channels[7];
+		left.drum_turn = channels[8];
+	}
+	if now.left.is_none() {
+		now.left = before(cut.played)
+			.left
+			.map(|left| dropped(left, since / blend));
 	}
 	now
+}
+
+/// A left hand an action had no more use for, `share` of the way out of the
+/// view: it lets go of what it held and falls away below.
+fn dropped(left: LeftPose, share: f32) -> LeftPose {
+	LeftPose {
+		at: [
+			left.at[0],
+			left.at[1] - 0.4 * Ease::In.apply(share),
+			left.at[2],
+		],
+		holds: LeftHolds::Nothing,
+		to_drum: left.to_drum * (1.0 - share),
+		..left
+	}
 }
 
 /// Everything at `since` seconds into `action`, as [`pose`] has it, with a
@@ -473,10 +515,10 @@ fn follow_through(arm: &mut ArmPose, manner: Swing, since: f32) {
 }
 
 /// The arm's spin in its fist, among [`arm_channels`]: an angle that wraps.
-const SPIN: usize = 9;
+const SPIN: usize = 11;
 
 /// The arm's every number, in one order.
-const fn arm_channels(arm: &ArmPose) -> [f32; 10] {
+const fn arm_channels(arm: &ArmPose) -> [f32; 12] {
 	[
 		arm.x,
 		arm.y,
@@ -487,11 +529,13 @@ const fn arm_channels(arm: &ArmPose) -> [f32; 10] {
 		arm.wrist_pitch,
 		arm.wrist_yaw,
 		arm.wrist_roll,
+		arm.elbow_yaw,
+		arm.elbow_pitch,
 		arm.spin,
 	]
 }
 
-const fn set_arm_channels(arm: &mut ArmPose, channels: [f32; 10]) {
+const fn set_arm_channels(arm: &mut ArmPose, channels: [f32; 12]) {
 	[
 		arm.x,
 		arm.y,
@@ -502,14 +546,24 @@ const fn set_arm_channels(arm: &mut ArmPose, channels: [f32; 10]) {
 		arm.wrist_pitch,
 		arm.wrist_yaw,
 		arm.wrist_roll,
+		arm.elbow_yaw,
+		arm.elbow_pitch,
 		arm.spin,
 	] = channels;
 }
 
-/// The left hand's place and turn, in one order.
-const fn left_channels(left: &LeftPose) -> [f32; 6] {
+/// The left hand's every number, in one order.
+const fn left_channels(left: &LeftPose) -> [f32; 9] {
 	[
-		left.at[0], left.at[1], left.at[2], left.pitch, left.yaw, left.roll,
+		left.at[0],
+		left.at[1],
+		left.at[2],
+		left.pitch,
+		left.yaw,
+		left.roll,
+		left.open,
+		left.to_drum,
+		left.drum_turn,
 	]
 }
 
@@ -645,7 +699,7 @@ fn fire(pose: &mut Pose, since: f32) {
 	recoil(&mut pose.arm, since);
 	// The drum turns a chamber, smoothly, over six frames. It has six, so a
 	// turn of a sixth looks like none once it is done.
-	pose.drum_spin = Ease::InOut.apply(since / DRUM_TURN_SECONDS) * TAU / 6.0;
+	pose.drum.spin = Ease::InOut.apply(since / DRUM_TURN_SECONDS) * TAU / 6.0;
 }
 
 /// A shot's kick on the arm, `since` seconds after it. The hand snaps the
@@ -720,82 +774,352 @@ fn kick_peak() -> f32 {
 	*PEAK
 }
 
-const DIP: Keys = &[
+/// The ticks a reload's beats fall on, each with the sound it lands on. The
+/// reload's sound (`sfx/reload.ogg`) is as long as the reload and is heard
+/// from its first tick's frame, a tick after the rules began it, so what it
+/// plays in its nth tick is heard on the reload's tick n + 1.
+///
+/// The thumb throws the latch: the sound's first rise, in its ticks 4 and 5.
+pub const LATCH_TICK: f32 = 5.0;
+/// The crane hits its stop, swung out: the sound's first clack, in tick 7.
+pub const OUT_TICK: f32 = 8.0;
+/// The spent drum is clear of the crane's pin and falls.
+pub const EJECT_TICK: f32 = 10.5;
+/// It is out of the view, whichever way the pistol is turned.
+const GONE_TICK: f32 = 19.0;
+/// The new drum's front touches the pin: the sharp tick in the sound's 37.
+pub const INDEX_TICK: f32 = 38.0;
+/// It is turned into line and clicks over the pin: the sound's tick 44.
+pub const ALIGN_TICK: f32 = 45.0;
+/// It is pushed home along the pin: the slide the sound plays from its tick
+/// 53 to its 59.
+pub const PUSH_TICK: f32 = 54.0;
+pub const SEAT_TICK: f32 = 60.0;
+/// The crane is slammed shut and latches: the clunk the sound is loudest at,
+/// in its tick 73.
+pub const SHUT_TICK: f32 = 74.0;
+/// The end of the reload.
+const RELOAD_TICKS: f32 = GunRules::RELOAD_TICKS as f32;
+
+// Every curve of a reload is in its ticks.
+
+/// The pistol brought in and up, where the work is seen, its elbow dropped
+/// and out so that the sleeve clears it, and let back down past its rest.
+const WORKED: Keys = &[
 	key(0.0, 0.0),
-	eased(0.14, 1.0, Ease::Out),
-	key(0.8, 1.0),
-	key(1.0, 0.0),
+	eased(7.0, 1.0, Ease::Out),
+	key(64.0, 1.0),
+	key(74.0, 0.94),
+	eased(80.0, -0.1, Ease::InOut),
+	key(RELOAD_TICKS, 0.0),
 ];
-/// The left hand's way up into view and back down, as a share of the
-/// reload.
+/// The muzzle's tip up: a cock of the wrist as the thumb goes to the latch, a
+/// jerk that throws the spent drum back off its pin, then down, for the new
+/// one to be pushed on.
+const MUZZLE: Keys = &[
+	key(0.0, 0.0),
+	eased(4.0, 0.14, Ease::Out),
+	key(7.0, 0.1),
+	eased(10.5, 0.66, Ease::Out),
+	key(13.0, 0.56),
+	key(18.0, 0.52),
+	key(30.0, 0.3),
+	key(37.5, 0.36),
+	key(SEAT_TICK, 0.34),
+	key(66.0, 0.26),
+	key(SHUT_TICK, -0.04),
+	key(79.0, 0.05),
+	key(RELOAD_TICKS, 0.0),
+];
+/// The muzzle's turn to the left, so that the pin, and the drum pushed along
+/// it, are seen from the side.
+const TURNED: Keys = &[
+	key(22.0, 0.0),
+	key(33.0, -0.42),
+	key(SEAT_TICK, -0.42),
+	key(67.0, -0.3),
+	eased(SHUT_TICK, 0.06, Ease::In),
+	key(79.0, -0.03),
+	key(RELOAD_TICKS, 0.0),
+];
+/// The wrist's roll: cocked over, flicked back to throw the crane out, held
+/// canted to show the open side, and flicked up to meet the hand that shuts
+/// it.
+const CANT: Keys = &[
+	key(0.0, 0.0),
+	eased(4.5, 0.2, Ease::Out),
+	eased(OUT_TICK, -0.42, Ease::In),
+	key(12.0, -0.28),
+	key(30.0, -0.24),
+	key(SEAT_TICK, -0.26),
+	key(68.0, -0.36),
+	eased(SHUT_TICK, 0.16, Ease::In),
+	key(79.0, -0.05),
+	key(RELOAD_TICKS, 0.0),
+];
+/// The crane: cracked by the latch, thrown out to its stop and back off it,
+/// then swung shut, faster and faster.
+const CRANE: Keys = &[
+	key(LATCH_TICK - 1.0, 0.0),
+	eased(LATCH_TICK, 0.12, Ease::Out),
+	eased(OUT_TICK, 1.0, Ease::In),
+	key(OUT_TICK + 1.2, 0.92),
+	key(OUT_TICK + 3.0, 1.0),
+	key(63.0, 1.0),
+	key(66.0, 0.97),
+	eased(SHUT_TICK, 0.0, Ease::In),
+];
+/// How far back along its pin the drum stands, in metres: the spent one
+/// thrown off it, then the new one brought up to it, bounced off its end,
+/// turned onto it and pushed home.
+const BACK: Keys = &[
+	key(OUT_TICK + 0.5, 0.0),
+	eased(EJECT_TICK, 0.045, Ease::In),
+	key(GONE_TICK, 0.045),
+	key(GONE_TICK + 1.0, 0.1),
+	key(32.0, 0.1),
+	eased(INDEX_TICK, 0.046, Ease::In),
+	eased(INDEX_TICK + 2.0, 0.051, Ease::Out),
+	key(ALIGN_TICK - 1.0, 0.047),
+	eased(ALIGN_TICK, 0.039, Ease::In),
+	key(PUSH_TICK - 1.0, 0.040),
+	eased(PUSH_TICK + 1.5, 0.026, Ease::Out),
+	eased(SEAT_TICK, 0.0, Ease::In),
+];
+/// The left hand, from below the view to where it presents the new drum, and
+/// away again once it has shut the crane.
 const LEFT_IN: Keys = &[
-	key(0.14, 0.0),
-	eased(0.36, 1.0, Ease::Out),
-	key(0.7, 1.0),
-	eased(0.88, 0.0, Ease::In),
+	key(15.0, 0.0),
+	eased(26.0, 1.0, Ease::Out),
+	key(SHUT_TICK + 1.5, 1.0),
+	eased(RELOAD_TICKS, 0.0, Ease::In),
 ];
-/// How far it has carried the spare drum to the pistol's: close by while
-/// the old drum falls, then home.
+/// How far it has carried the drum across to the crane's pin.
 const TO_DRUM: Keys = &[
-	key(0.3, 0.0),
-	eased(0.46, 0.7, Ease::Out),
-	key(0.56, 0.72),
-	eased(HOME, 1.0, Ease::In),
-	key(0.68, 1.0),
-	key(0.8, 0.2),
+	key(23.0, 0.0),
+	key(34.0, 1.0),
+	key(SHUT_TICK + 1.0, 1.0),
+	key(RELOAD_TICKS, 0.0),
 ];
+/// How far it has the drum turned on that pin: brought up out of line, felt
+/// for, and clicked into line; then laid over as the palm shuts the crane.
+const DRUM_TURN: Keys = &[
+	key(23.0, 1.5),
+	key(INDEX_TICK, 1.3),
+	key(ALIGN_TICK - 3.0, 1.5),
+	eased(ALIGN_TICK, 1.05, Ease::In),
+	key(ALIGN_TICK + 2.0, 1.12),
+	key(SEAT_TICK, 1.05),
+	key(SHUT_TICK, 0.0),
+	key(RELOAD_TICKS, -0.5),
+];
+/// Its fingers: loose round the drum as it comes up, closed to feel it onto
+/// the pin, eased as it shifts its grip to push, and thrown open off the
+/// shut crane.
+const FINGERS: Keys = &[
+	key(15.0, 0.35),
+	key(27.0, 0.3),
+	key(INDEX_TICK, 0.0),
+	key(SEAT_TICK, 0.0),
+	key(SEAT_TICK + 2.5, 0.5),
+	key(66.0, 0.15),
+	key(SHUT_TICK, 0.1),
+	eased(SHUT_TICK + 3.0, 1.0, Ease::Out),
+	key(RELOAD_TICKS, 0.7),
+];
+/// Where the left hand waits under the view, and where it presents the drum.
+const LEFT_BELOW: [f32; 3] = [-0.1, -0.5, 0.48];
+const LEFT_SHOWN: [f32; 3] = [-0.05, -0.15, 0.5];
+/// How the wrist turns the drum's chambers to the eye as it presents it, and
+/// how the arm stands when it does.
+const LEFT_TURN: [f32; 3] = [0.1, 1.42, 0.3];
 
-/// How a reload brings the pistol into view: the forearm's lift about the
-/// elbow, the muzzle's tip and the roll that shows the drum, in radians, and
-/// how far in toward the middle the hand comes, in metres.
-const RELOAD_LIFT: f32 = 0.22;
-const RELOAD_TIP: f32 = 0.16;
-const RELOAD_ROLL: f32 = 0.5;
-const RELOAD_IN: f32 = 0.035;
-/// How far the left hand rises from below the frame with the spare drum.
-const LEFT_RISE: f32 = 0.25;
+/// How a reload brings the pistol where it is seen: how far in toward the
+/// middle, up and nearer the hand comes, in metres, and how far the elbow
+/// drops under the hand and goes out from it, in radians.
+const RELOAD_IN: f32 = 0.05;
+const RELOAD_UP: f32 = 0.0;
+const RELOAD_NEAR: f32 = 0.1;
+const RELOAD_ELBOW: [f32; 2] = [-0.3, 0.7];
 
-fn reload(pose: &mut Pose, share: f32) {
-	if !(0.0..1.0).contains(&share) {
+/// A reload at its `tick`.
+fn reload(pose: &mut Pose, tick: f32) {
+	if tick >= RELOAD_TICKS {
+		// The drum it put home stays lit until the rules' count has it full.
+		pose.drum.loaded = tick < RELOAD_TICKS + 3.0;
 		return;
 	}
-	let dip = sample(DIP, share);
+	let since = |beat: f32| (tick - beat) / TICKS_PER_SECOND;
 	let arm = &mut pose.arm;
-	// The forearm comes up about the elbow and in toward the middle, the
-	// muzzle tips down a little at the wrist, and the pistol rolls its drum
-	// over toward the eye: the whole change happens where it is seen.
-	arm.pitch += RELOAD_LIFT * dip;
-	arm.wrist_pitch -= RELOAD_TIP * dip;
-	arm.wrist_roll -= RELOAD_ROLL * dip;
-	arm.wrist_yaw += 0.1 * dip;
-	arm.x -= RELOAD_IN * dip;
-	arm.y += 0.02 * dip;
-	// The old drum drops out and is gone; the new one goes home.
-	let home = share >= HOME;
-	pose.drum_drop = if home || share < 0.18 {
-		0.0
-	} else {
-		((share - 0.18) / 0.14).clamp(0.0, 1.0) * 0.12
+	worked(arm, sample(WORKED, tick));
+	arm.wrist_pitch += sample(MUZZLE, tick);
+	arm.wrist_yaw += sample(TURNED, tick);
+	arm.wrist_roll += sample(CANT, tick);
+	// What each beat does to the hand that holds the pistol: the crane
+	// hitting its stop tugs it over, the new drum knocks on the pin and
+	// clicks onto it, is pushed home against it, and the crane slammed shut
+	// drives the whole frame off to the right and the muzzle up.
+	let stop = knock(1.0, 34.0, since(OUT_TICK));
+	arm.x -= 0.006 * stop;
+	arm.wrist_yaw -= 0.07 * stop;
+	let touch = knock(1.0, 40.0, since(INDEX_TICK)) + 0.8 * knock(1.0, 40.0, since(ALIGN_TICK));
+	arm.z += 0.005 * touch;
+	arm.wrist_pitch += 0.02 * touch;
+	let seat = knock(1.0, 26.0, since(SEAT_TICK));
+	arm.z += 0.012 * seat;
+	arm.pitch += 0.02 * seat;
+	// All of it spent as the reload ends, so nothing jumps.
+	let spent = Ease::InOut.apply((tick - (RELOAD_TICKS - 5.0)) / 5.0);
+	let shut = knock(1.0, 24.0, since(SHUT_TICK)) * (1.0 - spent);
+	arm.x += 0.018 * shut;
+	arm.z -= 0.01 * shut;
+	arm.wrist_yaw += 0.13 * shut;
+	arm.wrist_pitch += 0.1 * shut;
+	arm.roll += 0.05 * shut;
+	pose.drum = DrumPose {
+		// The old drum is spun by the flick that throws it out; the new one
+		// ticks round a chamber as the latch takes it.
+		spin: if tick < GONE_TICK {
+			-1.4 * Ease::Out.apply((tick - LATCH_TICK) / 6.0)
+		} else {
+			Ease::Out.apply((tick - SHUT_TICK) / 6.0) * TAU / 6.0
+		},
+		crane: sample(CRANE, tick),
+		back: sample(BACK, tick),
+		fallen: since(EJECT_TICK).max(0.0),
+		gone: (GONE_TICK..SHUT_TICK).contains(&tick),
+		loaded: tick >= SHUT_TICK,
 	};
-	if home {
-		pose.drum_spin = Ease::Out.apply((share - HOME) / 0.1) * TAU;
+	if tick >= SHUT_TICK {
+		pose.drum.fallen = 0.0;
 	}
-	let reach = sample(LEFT_IN, share);
-	if reach > 0.001 {
-		// Up from below the frame, left of the pistol, palm up with the
-		// spare drum in it; then across to the pistol's drum.
+	let shown = sample(LEFT_IN, tick);
+	if shown > 0.001 {
+		let at = |axis: usize| LEFT_BELOW[axis] + (LEFT_SHOWN[axis] - LEFT_BELOW[axis]) * shown;
 		pose.left = Some(LeftPose {
-			at: [-0.06 + 0.01 * reach, -0.42 + LEFT_RISE * reach, 0.52],
-			pitch: 0.9 - 0.2 * reach,
-			yaw: 0.55,
-			roll: -0.5,
+			at: [at(0), at(1), at(2)],
+			yaw: LEFT_TURN[0],
+			// It comes up with the wrist bent back, and straightens it.
+			pitch: LEFT_TURN[1] - 0.5 * (1.0 - shown),
+			roll: LEFT_TURN[2] + 0.5 * (1.0 - shown),
+			holds: if pose.drum.gone {
+				LeftHolds::Drum
+			} else {
+				LeftHolds::Nothing
+			},
+			open: sample(FINGERS, tick),
+			to_drum: sample(TO_DRUM, tick),
+			drum_turn: sample(DRUM_TURN, tick),
+		});
+	}
+}
+
+/// The pistol brought in to be worked on, `share` of the way.
+fn worked(arm: &mut ArmPose, share: f32) {
+	arm.x -= RELOAD_IN * share;
+	arm.y += RELOAD_UP * share;
+	arm.z -= RELOAD_NEAR * share;
+	arm.elbow_yaw += RELOAD_ELBOW[0] * share;
+	arm.elbow_pitch += RELOAD_ELBOW[1] * share;
+}
+
+/// The tick of an active reload its slam lands on: the loud tick of the
+/// sound it plays (`sfx/loaded.ogg`), its second.
+pub const SLAM_TICK: f32 = 3.0;
+/// When the spin begins and is caught.
+const SPIN_FROM: f32 = 4.0;
+const CAUGHT: f32 = 14.0;
+
+/// A reload finished early at the tick of it an active press is likeliest
+/// on: the drum rammed up its pin and the crane slammed by a flick of the
+/// wrist in three ticks, then the pistol spun and caught.
+fn active_reload(pose: &mut Pose, tick: f32) {
+	let end = FLOURISH_SECONDS * TICKS_PER_SECOND;
+	if !(0.0..end).contains(&tick) {
+		return;
+	}
+	let slam = Ease::In.apply(tick / SLAM_TICK);
+	let caught = Ease::InOut.apply((tick - SPIN_FROM) / (CAUGHT - SPIN_FROM));
+	let since = |beat: f32| (tick - beat) / TICKS_PER_SECOND;
+	let arm = &mut pose.arm;
+	worked(
+		arm,
+		1.0 - Ease::InOut.apply((tick - SLAM_TICK) / (end - SLAM_TICK)),
+	);
+	arm.wrist_roll += sample(SLAM_CANT, tick);
+	arm.wrist_pitch += sample(SLAM_MUZZLE, tick);
+	arm.y += sample(TOSS, tick);
+	// Slammed shut, the frame is driven over; caught, the spin's weight drags
+	// the muzzle on past level before the wrist has it.
+	let shut = knock(1.0, 30.0, since(SLAM_TICK));
+	arm.x += 0.02 * shut;
+	arm.wrist_yaw += 0.16 * shut;
+	let catch = knock(1.0, 40.0, since(CAUGHT)) * (1.0 - Ease::InOut.apply((tick - 15.0) / 3.0));
+	arm.wrist_pitch += 0.16 * catch;
+	arm.y -= 0.01 * catch;
+	arm.spin = caught * TAU;
+	let home = tick >= SLAM_TICK;
+	pose.drum = DrumPose {
+		spin: Ease::Out.apply((tick - SLAM_TICK) / (end - SLAM_TICK)) * TAU * 1.5,
+		crane: 1.0 - slam,
+		back: 0.039 * (1.0 - Ease::Out.apply(tick / SLAM_TICK)),
+		fallen: 0.0,
+		gone: !home,
+		loaded: home,
+	};
+	let away = Ease::In.apply((tick - SLAM_TICK) / 9.0);
+	if away < 1.0 {
+		pose.left = Some(LeftPose {
+			at: std::array::from_fn(|axis| {
+				LEFT_SHOWN[axis] + (LEFT_BELOW[axis] - LEFT_SHOWN[axis]) * away
+			}),
+			yaw: LEFT_TURN[0],
+			pitch: LEFT_TURN[1],
+			roll: LEFT_TURN[2],
 			holds: if home {
 				LeftHolds::Nothing
 			} else {
 				LeftHolds::Drum
 			},
-			to_drum: sample(TO_DRUM, share),
+			open: Ease::Out.apply((tick - SLAM_TICK) / 2.0),
+			to_drum: 1.0 - Ease::InOut.apply((tick - SLAM_TICK) / 5.0),
+			drum_turn: 1.05 * (1.0 - slam),
 		});
+	}
+}
+
+const SLAM_CANT: Keys = &[
+	key(0.0, -0.26),
+	eased(SLAM_TICK, 0.3, Ease::In),
+	key(6.0, 0.1),
+	key(CAUGHT, -0.08),
+	key(18.0, 0.0),
+];
+const SLAM_MUZZLE: Keys = &[
+	key(0.0, -0.06),
+	key(2.0, -0.16),
+	eased(5.0, 0.2, Ease::Out),
+	key(10.0, 0.1),
+	key(18.0, 0.0),
+];
+/// The hand goes up with the spin, and drops to catch it.
+const TOSS: Keys = &[
+	key(SLAM_TICK, 0.0),
+	eased(8.0, 0.035, Ease::Out),
+	eased(CAUGHT, -0.012, Ease::In),
+	key(18.0, 0.0),
+];
+
+/// A reload pressed too early, caught at its `tick`: what was being worked
+/// will not go, and rattles against itself.
+fn jam(pose: &mut Pose, tick: f32, since: f32) {
+	reload(pose, tick);
+	let stuck = (since / JAM_SECONDS).clamp(0.0, 1.0);
+	let rattle = (stuck * PI * 14.0).sin() * (1.0 - stuck);
+	pose.arm.wrist_roll += 0.09 * rattle;
+	pose.arm.x += 0.004 * rattle;
+	if let Some(left) = &mut pose.left {
+		left.drum_turn += 0.12 * rattle;
 	}
 }
 
@@ -984,7 +1308,7 @@ fn throw(pose: &mut Pose, since: f32) {
 		} else {
 			LeftHolds::Nothing
 		},
-		to_drum: 0.0,
+		..LeftPose::default()
 	});
 	// The right arm draws back out of the way.
 	pose.arm.y -= 0.04 * (PI * share).sin();
@@ -1005,7 +1329,7 @@ fn raised(pose: &mut Pose, since: f32) {
 		yaw: 0.35,
 		roll: -0.4,
 		holds: LeftHolds::Orb,
-		to_drum: 0.0,
+		..LeftPose::default()
 	});
 	pose.arm.y -= 0.015 * rise;
 	pose.arm.x += 0.008 * rise;
@@ -1119,7 +1443,7 @@ mod tests {
 						let at = |action, t| lively_pose(manner, action, t, 1.0, lively).arm;
 						let was = arm_channels(&at(from, played));
 						let was_back = arm_channels(&at(from, played - BLEND_STEP));
-						for slot in 0..10 {
+						for slot in 0..arm_channels(&ArmPose::default()).len() {
 							let mut gap = at_cut[slot] - was[slot];
 							if slot == SPIN {
 								gap = (gap + PI).rem_euclid(TAU) - PI;
@@ -1136,8 +1460,13 @@ mod tests {
 									- arm_channels(&at(to, 0.0))[slot];
 								speed_before += own / step;
 							}
+							// A blend as short as a stab's bends off a wide
+							// gap within the step the speed is measured over.
+							let wide = (was[slot] - arm_channels(&at(to, 0.0))[slot]).abs();
+							let bent = 10.0 * wide * step / blend_seconds(to).powi(2);
 							assert!(
-								(speed - speed_before).abs() < 0.15 + 0.03 * speed_before.abs(),
+								(speed - speed_before).abs()
+									< 0.15 + 0.03 * speed_before.abs() + bent,
 								"{manner:?} {from:?} to {to:?} at {played}: {slot} moves at {speed}, was {speed_before}"
 							);
 						}
@@ -1196,6 +1525,146 @@ mod tests {
 			lively_pose(Swing::Sweep, swing, 0.35, 0.0, false),
 			pose(Swing::Sweep, swing, 0.35, 0.0)
 		);
+	}
+
+	/// The arms at the `tick` of a reload.
+	fn reloading(tick: f32) -> Pose {
+		pose(
+			Swing::Shoot,
+			ViewAction::Reload,
+			tick / TICKS_PER_SECOND,
+			0.0,
+		)
+	}
+
+	#[test]
+	fn each_beat_of_a_reload_is_on_a_tick_its_sound_plays() {
+		// What `sfx/reload.ogg` plays, by its own ticks: its first rise, its
+		// clack, a sharp tick, another, a slide from its first tick to its
+		// last, and the clunk. A tick of it is heard on the reload's next.
+		for (beat, heard) in [
+			(LATCH_TICK, 4..=5),
+			(OUT_TICK, 7..=8),
+			(INDEX_TICK, 37..=37),
+			(ALIGN_TICK, 43..=45),
+			(PUSH_TICK, 53..=53),
+			(SEAT_TICK, 59..=59),
+			(SHUT_TICK, 73..=75),
+		] {
+			assert!(
+				heard.contains(&(beat as i64 - 1)),
+				"the beat on {beat} is not heard"
+			);
+		}
+		// `sfx/loaded.ogg` is loudest in its tick 2.
+		assert_eq!(SLAM_TICK, 3.0);
+	}
+
+	#[test]
+	fn a_reload_takes_the_drum_out_and_puts_a_new_one_in() {
+		let crane = |tick: f32| reloading(tick).drum.crane;
+		assert_eq!(crane(LATCH_TICK - 1.0), 0.0);
+		assert_eq!(crane(OUT_TICK), 1.0);
+		assert_eq!(crane(SEAT_TICK), 1.0);
+		assert_eq!(crane(SHUT_TICK), 0.0);
+		for tick in 0..GunRules::RELOAD_TICKS {
+			let tick = tick as f32;
+			let Pose { drum, left, .. } = reloading(tick);
+			// The spent drum is on its pin, then falling, then gone until the
+			// new one is shut in.
+			assert_eq!(drum.fallen > 0.0, tick > EJECT_TICK && tick < SHUT_TICK);
+			assert_eq!(drum.gone, (GONE_TICK..SHUT_TICK).contains(&tick));
+			assert_eq!(drum.loaded, tick >= SHUT_TICK);
+			let holds = left.map_or(LeftHolds::Nothing, |left| left.holds);
+			assert_eq!(holds == LeftHolds::Drum, drum.gone, "at {tick}");
+			if drum.gone {
+				assert!(drum.crane > 0.0, "the crane is open at {tick}");
+			}
+		}
+		// It is off the pin until it is indexed, on its end until pushed, and
+		// home when it is seated.
+		let back = |tick: f32| reloading(tick).drum.back;
+		assert!(back(INDEX_TICK - 4.0) > 0.05);
+		assert!(back(INDEX_TICK) > back(ALIGN_TICK));
+		assert!(back(ALIGN_TICK) > 0.03 && back(PUSH_TICK - 1.0) > 0.03);
+		assert_eq!(back(SEAT_TICK), 0.0);
+		// Each of those is felt by the hand that holds the pistol.
+		for beat in [OUT_TICK, INDEX_TICK, SEAT_TICK, SHUT_TICK] {
+			let at = |tick: f32| arm_channels(&reloading(tick).arm);
+			let knocked = (0..20)
+				.map(|step| {
+					let t = beat + step as f32 * 0.1;
+					let (now, then) = (at(t), at(t + 0.1));
+					now.iter()
+						.zip(then)
+						.map(|(now, then)| (now - then).abs())
+						.fold(0.0, f32::max)
+				})
+				.fold(0.0, f32::max);
+			assert!(knocked > 0.0008, "nothing is felt at {beat}: {knocked}");
+		}
+	}
+
+	#[test]
+	fn a_reload_ends_exactly_at_rest() {
+		let rest = pose(Swing::Shoot, ViewAction::Idle, 0.0, 0.0);
+		for tick in [RELOAD_TICKS, RELOAD_TICKS + 2.0, RELOAD_TICKS + 30.0] {
+			let settled = reloading(tick);
+			assert_eq!((settled.arm, settled.left), (rest.arm, None));
+			assert!(settled.drum.crane == 0.0 && settled.drum.back == 0.0);
+		}
+		// And arrives there, rather than snapping.
+		let just = arm_channels(&reloading(RELOAD_TICKS - 0.05).arm);
+		for (slot, (just, rest)) in just.into_iter().zip(arm_channels(&rest.arm)).enumerate() {
+			assert!((just - rest).abs() < 0.02, "{slot}: {just} against {rest}");
+		}
+		assert_eq!(
+			pose(
+				Swing::Shoot,
+				ViewAction::ActiveReload,
+				FLOURISH_SECONDS,
+				0.0
+			),
+			rest
+		);
+	}
+
+	#[test]
+	fn an_active_reload_is_home_in_a_seventh_of_the_time_and_spins() {
+		let active = |tick: f32| {
+			pose(
+				Swing::Shoot,
+				ViewAction::ActiveReload,
+				tick / TICKS_PER_SECOND,
+				0.0,
+			)
+		};
+		// From the tick it is likeliest pressed on, the reload has twenty
+		// ticks to go to the crane's clunk; the slam takes three.
+		const { assert!(SHUT_TICK - PUSH_TICK >= 6.0 * SLAM_TICK) };
+		assert!(active(0.0).drum.gone);
+		assert_eq!(active(0.0).drum.crane, 1.0);
+		let slammed = active(SLAM_TICK).drum;
+		assert!(slammed.loaded && slammed.crane == 0.0 && slammed.back == 0.0);
+		// It spins all the way round, and the normal reload never does.
+		assert!((active(CAUGHT).arm.spin - TAU).abs() < 1.0e-3);
+		assert!((0..84).all(|tick| reloading(tick as f32).arm.spin == 0.0));
+	}
+
+	#[test]
+	fn a_jam_sticks_the_reload_where_it_was() {
+		let played = 40.0 / TICKS_PER_SECOND;
+		let cut = Some(Cut {
+			from: ViewAction::Reload,
+			played,
+		});
+		let caught = reloading(40.0);
+		for since in [0.0, 0.1, 0.3, JAM_SECONDS] {
+			let jammed = flowing(Swing::Shoot, ViewAction::Jam, since, 0.0, cut, true);
+			assert_eq!(jammed.drum, caught.drum);
+			let (left, was) = (jammed.left.unwrap(), caught.left.unwrap());
+			assert!((left.to_drum - was.to_drum).abs() < 1.0e-3);
+		}
 	}
 
 	#[test]
@@ -1324,7 +1793,8 @@ mod tests {
 				frames / TICKS_PER_SECOND,
 				0.0,
 			)
-			.drum_spin
+			.drum
+			.spin
 		};
 		assert_eq!(drum(0.0), 0.0);
 		assert!((drum(3.0) - TAU / 12.0).abs() < 1e-5, "halfway at three");
@@ -1386,7 +1856,7 @@ mod tests {
 			knocked > 0.005 && knocked < 0.02,
 			"a small dry knock: {knocked}"
 		);
-		assert_eq!(dry.drum_spin, 0.0, "the drum does not turn");
+		assert_eq!(dry.drum.spin, 0.0, "the drum does not turn");
 	}
 
 	#[test]
