@@ -148,7 +148,7 @@ The crosshair is the middle of the screen. Where the phone points is where every
 
 - **FIRE**, under the right thumb, uses whatever is in hand. One press is one use; holding it down does not fire again. It answers the moment the thumb lands.
 - **ORB**, under the left thumb, is held and let go. See [Capture](#capture).
-- **The rail** above FIRE holds four weapons. Tap one to draw it. Drawing takes 21 ticks, and nothing in the new hand can act until it is drawn.
+- **The weapons** are four drawn marks between ORB and FIRE. Tap one to draw it. Drawing takes 21 ticks, and nothing in the new hand can act until it is drawn.
 
 Hits, visible seals, cover, ambush aim, reach, and orb and art throws are judged from the phone's recorded eye on that tick. Reach is measured from the phone; a dive is a virtual lunge whose reach is checked at its start. Orbs and arts that miss land along the ray from the eye.
 
@@ -183,7 +183,7 @@ Each husk has four or five seals: on its brow, its chest, its flanks, its back. 
 
 What the screen shows:
 
-- **The ring under the husk** says what it is about to do, and a caption under the crosshair says it in words. White: nothing is coming, attack. Amber: it is drawing breath or shrieking, hold still. Red: it is charging, swing. Blue: it is stunned and close, dive in. Gold: it is weak enough for an orb, or broken, throw one.
+- **The ring under the husk** says what it is about to do, and the words slip at the top of the screen says it too, with a mark in the ring's colour beside the words. White: nothing is coming, attack. Amber: it is drawing breath or shrieking, hold still. Red: it is charging, swing. Blue: it is stunned and close, dive in. Gold: it is weak enough for an orb, or broken, throw one.
 - **The crosshair** brightens when a press now would reach the husk, takes the husk's colour on an open seal, and flares when a hit lands.
 - **Above FIRE** is what the weapon in hand has left: rounds, a reload with its active window marked in gold, dives, throws, or whether the husk is in reach.
 - **ORB** shows the reaper's soul with a notch at what an orb costs, and says why it cannot be thrown when it cannot.
@@ -228,7 +228,7 @@ A reaper that has absorbed a husk carries something of it: an art, thrown rather
 
 **Learning.** The first husk absorbed that carries an art teaches it, at rank one. Four of them make rank two, ten rank three. Nothing buys an art: what a reaper can throw is a record of what it has hunted, read from its codex, so it travels with an NFT reaper. The first art a reaper learns is made ready at once. In the armory a reaper may make any art it knows the one it throws.
 
-**Throwing.** The art is the fourth weapon on the rail. With it in hand, FIRE throws it at the crosshair at once, while a throw is ready, and throws are at least 24 ticks apart. Drawing it takes 21 ticks, as for any weapon. FIRE in a shriek is a flinch and throws nothing.
+**Throwing.** The art is the fourth of the weapons' marks. With it in hand, FIRE throws it at the crosshair at once, while a throw is ready, and throws are at least 24 ticks apart. Drawing it takes 21 ticks, as for any weapon. FIRE in a shriek is a flinch and throws nothing.
 
 A reaper starts the fight with one throw ready and holds at most two (three at rank three). Another is readied every 9 seconds (8 at rank two, 7 at rank three), and an unflinching hold readies one at once. An art thrown at a husk that has not noticed you goes unseen until it lands; then the fight begins, without the ambush.
 

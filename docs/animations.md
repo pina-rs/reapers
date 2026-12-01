@@ -94,7 +94,8 @@ Every class weapon swings in one of five manners (`render::arms::manner`, curves
 | Muzzle burst, strike star | Printed flat in the reaper's spot (`hunt::marks`): a ten-point star at the muzzle for two frames, and a jagged one at the knife's point for three from the frame a stab lands on, held with the arms. A stab also prints a crescent smear and speed lines over its two frames of drive. |
 | Tracer | Four frames: its head races to what was struck in two, its tail follows, and it fades. |
 | Shards | A burst of soul shards from where the blow struck, in the husk's own light, never white. Two bursts can fly at once. |
-| Hit flash | The husk flashes in its own colour. |
+| The struck print | The husk prints over-inked for four frames, at most three times a second: every band a step deeper, its line pressed, never an outline alone. A player who asks for less motion sees only the splat. |
+| Coming together and apart | A blot of the husk's deep ink rises out of the floor in its own line; its shade plate, then its lit plate and hatch, are pulled over it. It leaves the same way backwards. It is opaque throughout: only a husk behind something in the room is see-through. |
 | Damage number | Pops, rises 44 px and fades over 0.8 s. A critical one is bigger, and gold. |
 
 ### The capture orb

@@ -102,7 +102,7 @@ The three laws, in order of precedence:
    - The darkest ink is key `#16121A`. Every dark ground is key screened over paper.
    - The lightest is paper `#ECE3CF`. A specular highlight is bare paper.
 4. **Text plus colour.** No state is carried by colour alone. Every state has a word, a shape, or both. The old colour-coded state rings (white, amber, red, blue and gold) become shapes and captions (section 10).
-5. **44 pt targets.** Every touch target is at least 44 × 44 pt. FIRE and ORB hit areas are 96 pt; tabs are 78 × 56 pt. Targets never overlap, and drawn size may be smaller than the hit area.
+5. **44 pt targets.** Every touch target is at least 44 × 44 pt. FIRE is 92 pt and ORB's hold is the whole lower left of the screen; tabs are 78 × 56 pt. Targets never overlap, and drawn size may be smaller than the hit area.
 6. **Reduced motion.** Everything that moves has a still form (section 14).
    - It follows the OS setting and an in-game "Steady print" switch.
    - The native shells must pass the OS setting into the app (a dependency, section 14).
@@ -116,7 +116,7 @@ The three laws, in order of precedence:
    - A reaper's face is never shown. Each class hides it its own way: hood void, veil, helm, mask, or no head at all. At most two light points stand for eyes.
    - Husks are characters from real NFT collections and are treated with respect: no gore, no blood, no dismemberment, no mockery.
    - Capture is absorption into light, not a kill.
-   - A husk's face and mouth are never covered by the HUD: captions sit under it and HOLD sits on the chest or below.
+   - A husk's face and mouth are never covered by the HUD: words sit on their own slip at the top of the screen and HOLD sits on the chest or below.
    - The creature's identity is never erased. The ghost wash keeps its hue, and its full colours survive as named chips on its specimen plate.
 9. **No flash.**
    - Nothing changes the luminance of more than 10% of the screen within a third of a second, and no region flashes more than three times a second (WCAG 2.3.1).
@@ -603,6 +603,7 @@ You never see your reaper in the hunt: you are it, and the arm is the only reape
 
 - The right arm enters from the bottom right at about 37°, with the hand at about (300, 640) pt.
 - The muzzle sits at about (232, 574) pt.
+- The knife's and the class weapon's hands rest above FIRE, at y 640–660, so the hand that swings is seen before it moves.
 - Nothing of the arm or weapon crosses the centre column x 175–215 pt, or comes within 60 pt of the sight (195, 422).
 - Camera for the form study: eye (−0.26, −0.58, 0.32) m, lens 26 mm, yaw 15°, pitch −9° (pitch 3° when dropped for the shriek).
 
@@ -818,18 +819,26 @@ Every screen is the vigil page with grain, a top safe area, content within 20 pt
 
 ### 10.1 Layout
 
-Coordinates are pt on a 390 × 844 view. The top group anchors to the top safe area (47 pt on the proof phone); the thumb group anchors to the bottom safe area (34 pt). Nothing else scales: larger screens add space between the groups.
+Coordinates are pt on a 390 × 844 view, inside its safe areas. The top group anchors to the top safe area (47 pt on the proof phone); the thumb group anchors to the bottom safe area (34 pt). Nothing else scales: larger screens add space between the groups.
+
+**What is kept clear.** Words and controls live in two bands, one at the top of the screen and one at its foot, and the room, the husk and the hand have everything between:
+
+- **The hand:** x 44–100%, y 54–78% of the view. No control and no word stands in it, so the weapon is seen whole at rest and through a shot, a stab, a swing and a reload. A reload's left hand and drum may come in front of the weapon; the HUD never does.
+- **The husk:** x 16–84%, y 28–72%. No word and no control stands in it, only the marks that are part of the husk (10.3), the sight, and a hit's own tag and scrawl (11.5).
+- **The edges:** every frame stays 8 pt or more inside the view.
+
+These are `HAND`, `HUSK` and `EDGE` in `crates/reapers_app/src/hunt/layout.rs`, and the screen tests hold every frame of a fight to them from its first word to its last, on four phones. Earlier drafts of this section put a caption under the husk and a fan of weapon slips above the tag; on a phone both were in front of the thing the player was looking at, and they are gone.
 
 | Element | Position and size | Construction |
 | --- | --- | --- |
-| **Top slip** | x 16–374, y 52–108 | Paper slip, 2 passes. Leave arrow at its left (target 16–60 × 52–108). The husk's name and rarity pips at x 50, Figures s2. The clock in Figures s4, right-aligned at x 284–360. "Ward" label, Figures s2, at (24, 83). The ward meter at x 68–204, y 86–97, with its figure at x 212. Six resolve marks at x 262 + 17i, y 91, r 5.5. |
+| **Top slip** | x 16–374, from 12 pt inside the safe area, about 52 pt tall | Paper slip, 2 passes. Leave arrow at its left (target 48 × 48). The husk's name in Figures s3, one line; the clock beside it. "Ward", Figures s2, and the hatched ward meter. Resolve marks, a spent one struck through in wound. |
+| **Words slip** | Centred, 8 pt under the top slip; at most the top slip's width | One line of the most pressing words, and the only words slip in a fight: how to go on, a turn of the fight, a warning, an orb's story, a lesson, the blow just struck, what the sight rests on, or what to do, in that order. Body s3 in key on paper; a turn of the fight, a charge and a shriek in Display. A warning carries a disc of its state's colour. The steadiness or broken-window gauge, when there is one, is a slip under it. |
 | **Sight** | Centre (195, 422) | Four rough arms from r 25 to r 42, paper 2.6 pt on a key underlay 5.2 pt. |
 | **Seals** | On the husk's `seal_*` sockets, projected | Closed: a paper ring r 6, 1.6 pt, on key. Open: see 10.3. |
-| **Caption slip** | Centred 12 pt under the husk's screen bounds, clamped above y 620; 166 × 26 pt | Figures s2 in key; turned −2°; one line |
 | **State ring** | On the husk's floor shadow | See 10.3 |
-| **ORB** | Centre (66, 768); disc r 38; soul dial r 48; hit area 96 pt | A paper disc with a key 2.4 pt ring; "Orb" Display s5 and the soul figure Figures s2, in key |
-| **FIRE** | Centre (322, 764); drawn r 44 (88 pt); hit area 96 pt, extending to the screen's right and bottom edges | A key disc with a paper ring 2.6 pt; a live spot arc at r 50; "Fire" Display s5 in paper; the weapon's figure in Figures s2 ("4 / 6", "Dives 2", "In reach", "Throws 1") |
-| **Weapon tag** | x 154–236, y 786–812, turned −2° | A slip with the weapon's name in Figures s2 and a drawn swap mark. A tap cycles. A long press fans the rail's four slips upward at 30 pt spacing. The one in hand has a spot underline. The 21-tick draw shows as the tag's hachure filling. |
+| **ORB** | Centre (72, 734), 16 pt over the bottom safe area; disc r 46; soul dial r 53; the hold is the whole lower left of the screen | A paper disc with a key ring; "Orb" Display s5 and the soul figure Figures s2, in key. The dial turns gold when an orb can be thrown, and a notch marks what one costs. |
+| **FIRE** | Centre (318, 734); disc r 46 (92 pt); dial r 53 | A key disc with a rough paper ring; a live dial (rounds, the reload and its band, dives, reach, throws); "Fire" Display s5 in paper; the weapon's figure in Figures s2 under it, inside the disc ("4 / 6", "Dives 2", "In reach", "Throws 1") |
+| **Weapons** | Between the dials, on the same 16 pt foot: two rows of two 44 pt squares, 6 pt apart, under a slip with the name of the one in hand. One column where the dials leave no room for two | Each square is a drawn mark of its weapon (pistol, bone knife, the six class weapons, the three arts): paper on key, and key on paper for the one in hand. One press draws any of them; nothing cycles and nothing needs a long press, because switching is the thing a fight is lost by fumbling. An empty art slot is dashed. A drawing weapon is said on FIRE. |
 | **Arm** | Hand about (300, 640); muzzle about (232, 574) | Section 6.5 |
 | **Off-screen arrow** | At the screen edge nearest the husk, inside the safe area | A paper slip arrow with the turn in words ("Turn left") |
 
@@ -841,12 +850,12 @@ From today's hunt screen:
 
 | Removed | Because |
 | --- | --- |
-| The prompt line | The caption slip says it |
-| The top banner | Merged into the top slip |
-| The sight tag | The sight says it by shape |
-| The four-chip weapon rail | One tag; long press for the fan |
+| The prompt line, the top banner, the lesson box and the caption under the husk | One words slip under the top slip; the most pressing takes it |
+| The sight tag | The sight says it by shape; a seal or a blow out of reach is said on the words slip |
+| The four-chip weapon rail above FIRE, and the ammo pill | It stood on the weapon. Drawn marks between the dials; the figure is inside FIRE |
+| The grey horizon band of the room with no camera | The drawn room (10.5) |
 | The cadence meter | It became the hit figure's size |
-| Colour-coded state rings and the crosshair "taking the husk's colour" | Shapes and words (10.3) |
+| Glows round the state rings and seals, and the crosshair "taking the husk's colour" | Shapes first, colour second, and words (10.3) |
 | Ammo ticks around FIRE | The count lives on the gun's drum, with the figure on FIRE as the words |
 | Paper bursts behind hit numbers | A tag and a scrawl (11.5) |
 | Additive muzzle flashes, glows and dark discs (`fx_glow`, `fx_shade`) | Printed halos and key underprints (5.5) |
@@ -860,9 +869,11 @@ These are drawn on or anchored to the husk, in world space, at 60 fps:
   - a key outer ring of 2.2 pt;
   - a key inner ring at r 13.5, 1.2 pt;
   - between them, a spot hachure clipped to r 13 (2.6 pt gap at 60°, 1.7 pt).
-- **The state ring** on the floor shadow, by shape. The words go on the caption slip.
 
-  | State | Ring | Caption |
+  A closed one is a paper ring of r 6 on key. Nothing glows and no words hang from them: three seals and the sight must leave the body to be seen.
+- **The state ring** on the floor shadow, by shape. It is drawn as the floor would show it, an ellipse seen from the player's eye, open over the third of it that is behind the body, and never a circle round the body, and lies under the reaper's arms. The words go on the words slip.
+
+  | State | Ring | Words |
   | --- | --- | --- |
   | Nothing coming | A hatched key floor oval | "Seal open · strike", or none |
   | Windup | The oval's outline goes dashed, the dashes lengthening each 18 ticks; the line boils | "It draws breath · get still" |
@@ -871,7 +882,7 @@ These are drawn on or anchored to the husk, in world space, at 60 fps:
   | Stunned | Two concentric paper rings | "Stunned · dive in" |
   | Weak or broken | The oval prints in your spot (your light can take it); when broken, ticks round it count the window down | "Weak · orb it" |
 
-- **The struck part** prints in your spot for 4 frames: the light touching the dead.
+- **The struck husk** prints over-inked (11.2).
 - **The splat and the scrawl**, pinned to the hit point in the husk's local space (11.1).
 - **The shriek strokes:** jagged paper strokes on key, thrown from the mouth to the sides, never across the face.
 - **The capture strip** (12.4).
@@ -911,6 +922,19 @@ These are drawn on or anchored to the husk, in world space, at 60 fps:
 - FIRE is disabled: a scrim disc, a dashed ash ring, and "WOULD FLINCH" in Figures s2 ash;
 - ORB stays live, because holding it is not a flinch.
 
+### 10.5 The room with no camera
+
+A hunt with no camera picture, or still waiting for the phone's tracking, is fought in a drawn room, never on a blank page:
+
+- **Ground:** vigil, so the husk and the reaper's arms both stand off it.
+- **Horizon:** a rough hand-drawn line at eye height that follows the phone, with standing stones, obelisks, bare trees and grass on it, mist and cloud strokes, and a moon in one direction, so turning is felt.
+- **Floor:** hatch that opens toward the player, and a salt circle drawn round them.
+- **Budget:** at most 11 paths and 700 commands, rebuilt only when the view moves; no render pass and no texture.
+
+**Waiting.** While the phone looks for the floor, the same room is drawn with a level guide over it: a fixed paper ring with a level mark at each side, and a ring in the reaper's light that drifts onto it as the phone comes level; an arrow points to where the husk will stand when that is out of view. The words say the same thing on a slip. "Hunt anyway" arrives as a kit slip at the foot.
+
+With a camera picture the room is not drawn; only the marks of 10.1 and 10.3 are.
+
 ---
 
 ## 11. Effects, with timing
@@ -932,7 +956,7 @@ Frames are at 60 fps. *Held* means the drawing does not change between the frame
 - **How long:** the husk's animation freezes for 3 frames on a body hit, 5 on a seal, and 6 on a break or a parry.
 - **What keeps moving:** the camera image, the HUD and the arm. An AR camera is never frozen.
 - **What prints during the hold:**
-  - the struck part prints in your spot (4 frames);
+  - the husk prints over-inked, at most three times a second: every band one step deeper (lit as shade, shade as deep), still banded and hatched, its line pressed, its eyes and seals their own (4 frames). An earlier flat key print was the colour of a dark room, and the body vanished into its outline for the hold;
   - the husk's line weight is ×1.25, a pressed frame;
   - the sight's arms step out 3 pt (2 frames).
 
@@ -977,7 +1001,7 @@ Smears never cross a slip or the 60 pt circle round the sight. A smear that woul
 **Position.**
 
 - 60–130 pt up and right of the hit point. The proof's tag sits 67 pt right and 122 pt up.
-- Clamped inside the safe area, outside the sight's 60 pt circle, and off the caption slip.
+- Clamped inside the safe area, outside the sight's 60 pt circle, and off the words slip.
 
 **Timing.**
 
@@ -1002,7 +1026,7 @@ Smears never cross a slip or the 60 pt circle round the sight. A smear that woul
 | **Slam burst** (an active reload) | The muzzle burst's star, at the drum, for the slam's 2 frames |
 | **Scrawl** | Three fast key strokes, 2.4 pt, 1 pass, across the splat; appears whole at f2, held, and leaves with the splat |
 | **Stepped vignette** (windup and shriek) | Three hard bands round an open oval about the husk (its screen bounds × 1.25): outer key tint 55% plus hatch (3.2 pt gap at 60°, and 4.4 pt at −30°); middle 38% plus hatch 4.2 pt; inner 20% plus hatch 7 pt. They come in by bites at windup ticks 0, 18 and 36, outermost first, and lift in reverse at 0, 6 and 12 ticks after the shriek. |
-| **Wound bruise** (struck by a charge, or flinched) | A wound hatch at the screen's four edges, at most 18% of the area, for 6 frames, then gone in 3 stepped bites. Always with words on the caption slip ("Struck · −1 resolve"). |
+| **Wound bruise** (struck by a charge, or flinched) | A wound hatch at the screen's four edges, at most 18% of the area, for 6 frames, then gone in 3 stepped bites. Always with words on the words slip ("Struck · −1 resolve"). |
 | **Resolve lost** | The mark is struck through in wound (2.2 pt, 2 passes) on the paper top slip, in one held frame |
 | **Wall marks** (a missed shot ray-tested against the room) | Printed decals on the measured surface, 1.8 m reach for melee: bullet chip (a key star with a paper knock); blade cut (a key slash); spear puncture (a key ring with a hatch); blunt crack (3 key lines); bell ripple (2 rough rings); Cinder scorch (key crosshatch); Rime frost (paper hatch on key); Gale dust (3 rough arcs). They fade in 3 stepped bites after 4 s. |
 | **Halo** | Section 5.5; steady, and never pulsing except on the capture pulses |
@@ -1030,7 +1054,7 @@ Smears never cross a slip or the 60 pt circle round the sight. A smear that woul
 | Frame | Beat |
 | --- | --- |
 | f0 | The thumb lands on FIRE and the shot leaves at once. Muzzle burst (2 frames). The pistol recoils (smear 1 frame) and its drum starts a 60° turn over 6 frames (smooth); the spent chamber turns `void`. Light haptic. |
-| f1 | The splat lands. The struck part prints in spot (to f4). Hit-stop on the husk only (3 frames body, 5 frames seal). The sight's arms step out 3 pt (to f2). Medium haptic on a seal. |
+| f1 | The splat lands. The husk prints over-inked (to f4; 11.2). Hit-stop on the husk only (3 frames body, 5 frames seal). The sight's arms step out 3 pt (to f2). Medium haptic on a seal. |
 | f2 | The scrawl and the figure tag appear (1.15×). |
 | f4 | Tag at 1.0×. On a seal, the seal prints shut: a paper ring, the spot gone (rules: shut for 44 ticks). |
 | f6 | The splat's key edge springs into register. |
@@ -1060,12 +1084,14 @@ The ticks are the rules', from letting go of ORB.
 | --- | --- |
 | While ORB is held | The left hand rises with the orb over 10 frames. A paper ring with a key outline shrinks from the screen edge onto the husk over 72 ticks, smoothly, because it is timing. Two tick rings mark its thirds: Plain (outer), Great (middle) and Excellent (inner), so the grade can be seen as well as felt. |
 | 0–27 | The orb flies: a spot core with a key line and knockout. Its talons' hatch turns in stepped quarter turns; its halo goes with it. |
-| 27 | It strikes and the roll is drawn. The husk's plates lift off in order: the hatch, then the shade band, then the line, 2 frames apart. |
+| 27 | It strikes and the roll is drawn. The husk's plates lift off in order: the lit band and the hatch, then the shade band, down to a blot of its deep ink in its own line. It is opaque throughout. |
 | 27–48 | The husk, now a paper silhouette, is drawn into the orb as a tapering paper strip. |
 | 48–66 | The orb drops to the floor and lands with a held squash frame. |
 | 66, 114, 168 | Pulses. On each, the orb's key and spot plates knock 2, 4 and then 6 pt out of register; its line boils one step; a light haptic; then it snaps back (snap spring). |
 | A break | It comes on the pulse the rules say. The orb's outline tears along a rough line, the husk prints back in key, and it stands stunned (two paper rings). |
 | 222 | The result. |
+
+**Coming together** (a husk arriving, or bursting out of an orb) is the same print pulled the other way: a blot of its deep ink rises out of the floor over the first 30%, always in its own line; the shade plate is pulled over it to 60%; the lit plate and the hatch finish it. Nothing is see-through, no band is ever brighter than in the whole print, and nothing flashes. With less motion the blot stands at its full height and the plates alone tell it. A see-through husk means one thing only: something in the room stands in front of it.
 
 ### 12.5 The result
 
@@ -1207,10 +1233,10 @@ What the table allows:
   | Oath press | Heavy |
 
   Haptics have their own switch.
-- **Sound:** every sound has a visual. The shriek's audio always has its caption slip.
+- **Sound:** every sound has a visual. The shriek's audio always has its words slip.
 - **Screen readers:**
   - Every control has an `en.arb` label.
-  - The HUD announces state changes from the caption slip.
+  - The HUD announces state changes from the words slip.
   - Resolve is read as "Resolve 5 of 6".
   - The ward is read as a percentage.
 

@@ -225,6 +225,15 @@ Three faces, each with one weight; nothing is made bold. They are set with `font
 - One primary action per screen, at most.
 - Safe areas: the top of a screen pads with `pt-safe-offset-*`, the tab bar with `pb-safe`.
 
+### The hunt
+
+A fight keeps its words and controls in two bands and leaves the rest of the screen to the room, the husk and the hand ([`src/hunt/layout.rs`](src/hunt/layout.rs): `HAND`, `HUSK`, `EDGE`; §10.1).
+
+- **Top** ([`hud.rs`](src/hunt/hud.rs)): one paper slip (leave, the husk's name, the clock, its ward, the reaper's resolve), and under it one words slip. There is one line at a time and nowhere else to say anything; `hud::line` is the order of what is most pressing.
+- **Foot** ([`controls.rs`](src/hunt/controls.rs)): ORB, the weapons, FIRE, in one row. FIRE carries its own readout. Weapons are drawn marks ([`slots.rs`](src/hunt/slots.rs)) in 44 pt squares; one press draws any of them.
+- **Room** ([`room.rs`](src/hunt/room.rs)): with no camera picture, the drawn room of §10.5, and the level guide over it while the phone finds its bearings.
+- The screen tests hold every frame of a fight to that layout on four phones. A new word or control goes in one of the two bands.
+
 ## Elevation and shape
 
 Flat. There are no shadows, no blur, no rounded corners and no gradients. Depth is the print's: a plate out of register (the primary's spot sits 3 pt down and right of its key frame), paper laid on the page, a deckled edge, a hatch. The 3D stage and the hunt keep their real light and shadow; this is the interface only.
