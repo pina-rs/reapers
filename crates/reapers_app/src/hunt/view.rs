@@ -39,10 +39,13 @@ use super::camera::Gate;
 use super::controller::Fight;
 use super::controller::HuntController;
 use super::controller::PauseStatus;
-use super::controls::SCRIM;
 use super::hud::Banner;
+use super::hud::Telling;
+use super::hud::at_top;
 use super::hud::banner_for;
 use super::hud::knock_for;
+use super::hud::leave_button;
+use super::hud::paper_slip;
 use super::hud::status;
 use super::hud::status_view;
 use super::lessons::Learned;
@@ -52,11 +55,14 @@ use super::overlay::NextLight;
 use super::overlay::Sketch;
 use super::overlay::fight;
 use super::overlay::frame_class;
+use super::overlay::husk_ring;
+use super::overlay::level_guide;
+use super::overlay::point_to;
 use super::overlay::sigil;
-use super::overlay::veil;
 use super::pose::LivePose;
 use super::pose::Sensor;
 use super::pose::Tracking;
+use super::room::room;
 use super::xr::Shared;
 use super::xr::follow;
 use crate::dev::room_overlay::RoomOverlay;
@@ -74,13 +80,16 @@ use crate::seams::viewmodel_marks;
 use crate::seams::viewmodel_view;
 use crate::theme::ASH;
 use crate::theme::BONE;
+use crate::theme::KEY;
 use crate::theme::Rgb;
+use crate::theme::Step;
 use crate::theme::roman_numeral;
 use crate::ui::LedgerButton;
 use crate::ui::body;
 use crate::ui::display;
 use crate::ui::figure;
 use crate::ui::gap;
+use crate::ui::kit::Slip;
 use crate::ui::label;
 use crate::ui::ledger_row;
 use crate::ui::ledger_step;
@@ -1266,7 +1275,7 @@ impl HuntState {
 		let eye = self.arena.eye();
 		(quantum(eye.x), quantum(eye.y), quantum(eye.z)).hash(&mut hasher);
 		// The room's picture and the camera's question change what is drawn
-		// without moving the phone: the picture replaces the veil, and each
+		// without moving the phone: the picture replaces the drawn room, and each
 		// step of the question is its own panel.
 		let live = self.shared.live.borrow();
 		live.camera.hash(&mut hasher);
@@ -1369,11 +1378,11 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 	let _ = state.drawn.get();
 	let lens = state.lens();
 	// Where the platform draws its camera's picture behind the scene, the
-	// room shows through: no veil, and nothing opaque under the scene.
+	// room shows through: none is drawn, and nothing opaque under the scene.
 	let camera = state.practice_drag.is_none() && state.shared.live.borrow().camera;
 	let mut sketch = Sketch::default();
 	if !camera {
-		veil(&mut sketch, &lens);
+		room(&mut sketch, &lens);
 	}
 	if let Some(room) = &state.room {
 		crate::dev::drawn_room::draw(&mut sketch, &lens, room);
@@ -1392,12 +1401,15 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 				.class("absolute inset-0 w-full h-full")
 				.aria_hidden(true),
 		);
-	if state.stage == Stage::Fighting
-		&& let Some(arms) = state.arena.viewmodel()
-	{
+	if state.stage == Stage::Fighting {
+		if let Some(controller) = &state.arena.controller {
+			root = root.child(husk_ring(&lens, controller.sim()));
+		}
 		// The reaper's own arms, over the room and under the marks and the
 		// thumbs' controls.
-		root = root.child(viewmodel_view(&arms));
+		if let Some(arms) = state.arena.viewmodel() {
+			root = root.child(viewmodel_view(&arms));
+		}
 	}
 	let mut marks = state
 		.arena
@@ -1416,27 +1428,25 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 					&mut marks,
 					&lens,
 					controller.sim(),
-					state.light,
+					state.arena.spot,
 					state.arena.wound,
 					state.brief.loadout.reaper_class.perk() == ClassPerk::Measure,
 					controller.pause_status() != PauseStatus::Playing,
 				);
 			}
 		}
-		Stage::Briefing | Stage::Aligning | Stage::Finished => {}
+		Stage::Aligning => state.guide(&mut marks, &lens),
+		Stage::Briefing | Stage::Finished => {}
 	}
 	// A light can project into the instruction panel. Keep the tracing
 	// targets above it so the very thing the player must find stays visible.
 	// Combat marks stay below the weapon controls.
 	if let Stage::Tracing(trace) = &state.stage {
+		let audio = state.audio;
 		return root
 			.child(scan(&state, trace))
 			.child(marks.into_view(state.size.0, state.size.1))
-			.child(
-				View()
-					.class("absolute left-4 top-0 pt-4 pt-safe")
-					.child(retreat_button(state.audio)),
-			)
+			.child(scan_leave(&*words, audio))
 			.children(scan_skip(&state));
 	}
 	if !marks.is_empty() {
@@ -1471,6 +1481,15 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 		Stage::Finished => root,
 	}
 	.children(scan_skip(&state))
+}
+
+/// The way out of a hunt that is still being traced, over its marks.
+fn scan_leave(words: &dyn Messages, audio: Option<crate::state::Game>) -> Element {
+	View().class("absolute left-4 top-0 pt-safe").child(
+		View()
+			.class("pt-5")
+			.child(leave_button(words, move || retreat(audio))),
+	)
 }
 
 /// Asks the OS once more, on the player's own press.
@@ -1509,84 +1528,52 @@ fn camera_back() {
 	retreat(audio);
 }
 
-fn retreat_button(audio: Option<crate::state::Game>) -> Element {
-	let words = use_l10n();
-	Pressable(words.hunt_retreat().to_owned())
-		.class("min-w-[48px] min-h-[48px] -ml-2 items-center justify-center")
-		.test_id("hunt-retreat")
-		.on_press(move || {
-			platform::tap();
-			retreat(audio);
-		})
-		.child(label("←", 15, BONE))
-}
-
 fn fighting(state: &HuntState) -> Element {
 	let words = use_l10n();
 	let Some(controller) = &state.arena.controller else {
 		return View();
 	};
 	let pose = state.arena.pose(state.view_pose());
-	let mut shown = status(
-		&*words,
-		&state.brief.nft.title(),
-		controller.sim(),
-		pose.turn_speed,
-		state.practice_drag.is_none() && state.shared.live.borrow().tracking() != Tracking::Drag,
-		state.banner.as_ref().map(|(banner, _)| banner.clone()),
-		"",
-	);
 	let pause = pause_words(&*words, controller.pause_status());
-	if pause.is_some() {
-		shown.prompt.clear();
-	}
 	let lesson = state
 		.teacher
 		.as_ref()
 		.and_then(|teacher| teacher.prompt(controller.sim()));
-	// One thing to read at a time: while the caption teaches, the ledger's
-	// hint, which says much the same in other words, keeps quiet.
-	if super::controls::caption(&*words, controller.sim(), lesson).is_some_and(|line| line.teaching)
-	{
-		shown.prompt.clear();
-	}
-	let thumbs = super::controls::Thumbs {
-		sim: controller.sim(),
-		slot: controller.slot(),
-		carried: std::array::from_fn(|slot| controller.carries(slot)),
-		weapon: state.brief.loadout.weapon.kind,
-		light: state.light,
-		aim: pose.forward,
-		lesson,
-		touchable: !controller.plays_itself(),
-		on_fire: fire,
-		on_slot: select_slot,
-	};
+	let shown = status(
+		&*words,
+		&state.brief.nft.title(),
+		controller.sim(),
+		&Telling {
+			turn_speed: pose.turn_speed,
+			follows_device: state.practice_drag.is_none()
+				&& state.shared.live.borrow().tracking() != Tracking::Drag,
+			aim: pose.forward,
+			banner: state.banner.as_ref().map(|(banner, _)| banner.clone()),
+			lesson,
+			pause,
+			afterword: "",
+		},
+	);
 	let audio = state.audio;
 	let mut screen = View().class("absolute inset-0").child(status_view(
 		&*words,
 		&shown,
-		state.light,
 		None,
 		Some(Box::new(move || retreat(audio))),
 	));
 	if pause.is_none() {
+		let thumbs = super::controls::Thumbs {
+			sim: controller.sim(),
+			slot: controller.slot(),
+			carried: std::array::from_fn(|slot| controller.carries(slot)),
+			weapon: state.brief.loadout.weapon.kind,
+			spot: state.arena.spot,
+			aim: pose.forward,
+			touchable: !controller.plays_itself(),
+			on_fire: fire,
+			on_slot: select_slot,
+		};
 		screen = screen.child(super::controls::controls(&*words, &thumbs));
-	}
-	if let Some(message) = pause {
-		screen = screen.child(
-			View()
-				.enabled(false)
-				.class("absolute inset-0 items-center justify-center px-6")
-				.child(
-					View()
-						.class(format!(
-							"w-full max-w-[440px] px-4 py-3 rounded-[8px] {SCRIM}"
-						))
-						.test_id("hunt-pause-guidance")
-						.child(body(message, 15, BONE).aria_live(leptoskit::native::Live::Polite)),
-				),
-		);
 	}
 	screen
 }
@@ -1622,41 +1609,30 @@ fn scan(state: &HuntState, trace: &SigilTrace) -> Element {
 	let words = use_l10n();
 	let practice = state.brief.is_practice();
 	let guidance = scan_line(&*words, state, trace);
-	let mut column = View()
-		.class(format!("px-3 pt-2 pb-3 rounded-[8px] {SCRIM}"))
-		.test_id("hunt-scan-panel")
-		.child(
-			View()
-				.class("flex-row items-center gap-2")
-				.child(View().class("w-[40px] h-[48px]"))
-				.child(
-					View()
-						.class("flex-1")
-						.child(label(words.scan_label(), 11, ASH))
-						.child(gap(4))
-						.child(display(
-							if practice {
-								words.practice_scan_title()
-							} else {
-								words.scan_title()
-							},
-							26,
-							BONE,
-						)),
-				),
-		)
-		.child(gap(6))
-		.child(figure(
-			format!("{} / {}", trace.caught(), trace.sigil.lights.len()),
-			13,
-			BONE,
-		))
-		.child(gap(8))
-		.child(
-			body(guidance, 14, BONE)
-				.test_id("hunt-scan-guidance")
-				.aria_live(leptoskit::native::Live::Polite),
-		);
+	// The way out stands over the sigil, at this slip's left.
+	let mut column = View().class("flex-1 min-w-0 gap-[2px]").child(
+		View()
+			.class("flex-row items-center gap-2")
+			.child(View().class("flex-1 min-w-0").child(display(
+				if practice {
+					words.practice_scan_title()
+				} else {
+					words.scan_title()
+				},
+				Step::S5.size(),
+				KEY,
+			)))
+			.child(figure(
+				format!("{} / {}", trace.caught(), trace.sigil.lights.len()),
+				Step::S3.size(),
+				KEY,
+			)),
+	);
+	column = column.child(
+		body(guidance, Step::S3.size(), KEY)
+			.test_id("hunt-scan-guidance")
+			.aria_live(leptoskit::native::Live::Polite),
+	);
 	let floor = if let Some(cue) = &state.practice {
 		cue.plan.is_surveyed().then(|| cue.plan.eye_height())
 	} else {
@@ -1668,17 +1644,21 @@ fn scan(state: &HuntState, trace: &SigilTrace) -> Element {
 			.and_then(|survey| survey.map().floor_depth())
 	};
 	if let Some(floor) = floor {
-		column = column.child(gap(6)).child(body(
+		column = column.child(figure(
 			words.scan_floor_found(&format!("{floor:.1}")),
-			13,
-			ASH,
+			Step::S2.size(),
+			KEY,
 		));
 	}
-	View().class("absolute inset-0").child(
-		View()
-			.class("absolute left-3 right-3 top-0 pt-2 pt-safe")
-			.child(column),
-	)
+	View().class("absolute inset-0").child(at_top(
+		View().class("px-4 pt-3").child(
+			paper_slip("hunt-scan")
+				.class("flex-row pr-3 py-2")
+				.test_id("hunt-scan-panel")
+				.child(View().class("w-[48px] h-[48px]"))
+				.child(column),
+		),
+	))
 }
 
 fn scan_line(words: &dyn Messages, state: &HuntState, trace: &SigilTrace) -> &'static str {
@@ -1701,10 +1681,9 @@ fn scan_skip(state: &HuntState) -> Option<Element> {
 	let words = use_l10n();
 	state.can_skip().then(|| {
 		View()
-			.class("absolute left-3 right-3 bottom-8 pb-safe")
+			.class("absolute left-4 right-4 bottom-8 pb-safe items-center")
 			.child(
-				LedgerButton::new(words.scan_skip())
-					.quiet()
+				Slip::new(words.scan_skip())
 					.test_id("hunt-skip")
 					.on_press(|| with_hunt(HuntState::skip)),
 			)
@@ -1809,6 +1788,25 @@ fn place_trace(direction: Vec3) -> SigilTrace {
 	)
 }
 
+impl HuntState {
+	/// What is drawn while the light is not yet hung: the ring that comes
+	/// into register as the phone comes level, and, once it is, the way to
+	/// where the light will hang.
+	fn guide(&self, marks: &mut Sketch, lens: &Lens) {
+		level_guide(marks, lens, self.arena.spot);
+		if let Some(cue) = &self.practice
+			&& practice_heading_usable(lens.pose.forward)
+		{
+			point_to(
+				marks,
+				lens,
+				self.practice_direction(cue).normalized(),
+				self.arena.spot,
+			);
+		}
+	}
+}
+
 /// The moment between raising the blade and the sigil: the phone is finding
 /// where it faces, and the player is told it is being waited on rather than
 /// left at a still 0 / 3. A practice borrows the same moment to point out
@@ -1818,37 +1816,33 @@ fn aligning(state: &HuntState) -> Element {
 	let practice = state.brief.is_practice();
 	let line = aligning_line(&*words, state);
 
-	View().class("absolute inset-0").child(
-		View()
-			.class("absolute left-3 right-3 top-0 pt-2 pt-safe")
-			.child(
-				View()
-					.class(format!("px-3 pt-2 pb-3 rounded-[8px] {SCRIM}"))
-					.test_id("hunt-aligning")
-					.child(
-						View()
-							.class("flex-row items-center gap-2")
-							.child(retreat_button(state.audio))
-							.child(
-								View()
-									.class("flex-1")
-									.child(label(words.scan_label(), 11, ASH))
-									.child(gap(4))
-									.child(display(
-										if practice {
-											words.practice_scan_title()
-										} else {
-											words.scan_title()
-										},
-										26,
-										BONE,
-									)),
-							),
-					)
-					.child(gap(8))
-					.child(body(line, 14, BONE).aria_live(leptoskit::native::Live::Polite)),
-			),
-	)
+	let audio = state.audio;
+
+	View().class("absolute inset-0").child(at_top(
+		View().class("px-4 pt-3").child(
+			paper_slip("hunt-scan")
+				.class("flex-row items-center pr-3 py-2")
+				.test_id("hunt-aligning")
+				.child(leave_button(&*words, move || retreat(audio)))
+				.child(
+					View()
+						.class("flex-1 min-w-0 gap-[2px]")
+						.child(display(
+							if practice {
+								words.practice_scan_title()
+							} else {
+								words.scan_title()
+							},
+							Step::S5.size(),
+							KEY,
+						))
+						.child(
+							body(line, Step::S3.size(), KEY)
+								.aria_live(leptoskit::native::Live::Polite),
+						),
+				),
+		),
+	))
 }
 
 /// What stands between the player and the hunt: which husk it is, and the
@@ -2326,7 +2320,10 @@ mod tests {
 		let before = hunt.fingerprint();
 		hunt.shared.live.borrow_mut().camera = true;
 		let picture = hunt.fingerprint();
-		assert_ne!(before, picture, "the room's picture replaces the veil");
+		assert_ne!(
+			before, picture,
+			"the camera's picture replaces the drawn room"
+		);
 
 		hunt.camera = Gate::new(true);
 		hunt.begin();

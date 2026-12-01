@@ -1,34 +1,47 @@
-//! The strip of the ledger that is always in view during a fight: what is
-//! being fought, what is left of its ward and of the reaper's resolve, and
-//! one line of instruction. The Flutter `HuntStatus` and its banners.
+//! The top of the screen in a fight: one paper slip that says what is being
+//! fought, what is left of its ward and of the reaper's resolve, and under it
+//! one line of words, whatever is most pressing. Nothing else in a hunt is
+//! said in words over the room, so nothing is said over the husk or the hand.
 //!
 //! What it shows is read off the rules into a [`Status`], a plain value, so
 //! that the screen is drawn again only when something on it changed.
 
 use leptoskit::prelude::*;
+use reapers_rules::Archetype;
+use reapers_rules::Arsenal;
 use reapers_rules::Art;
+use reapers_rules::CaptureGrade;
+use reapers_rules::CaptureRules;
 use reapers_rules::Footing;
 use reapers_rules::HuntEvent;
 use reapers_rules::HuntPhase;
 use reapers_rules::HuntRules;
 use reapers_rules::HuntSim;
+use reapers_rules::HuskRing;
 use reapers_rules::OrbBlock;
+use reapers_rules::OrbStage;
+use reapers_rules::OrbView;
+use reapers_rules::Vec3;
 
-use super::controls::legible;
+use super::lessons::Prompt;
+use super::overlay::Sight;
+use super::overlay::ring_colour;
 use crate::l10n::Messages;
 use crate::lookups::gift_name;
 use crate::platform;
-use crate::theme::BONE;
-use crate::theme::INK;
+use crate::theme::KEY;
+use crate::theme::PAPER;
 use crate::theme::Rgb;
+use crate::theme::Step;
 use crate::theme::WOUND;
+use crate::theme::seed_for;
+use crate::theme::stroke;
 use crate::ui::body;
 use crate::ui::display;
 use crate::ui::figure;
-use crate::ui::gap;
-use crate::ui::label;
-use crate::ui::ledger_meter;
-use crate::ui::ledger_pip;
+use crate::ui::ink::Mark;
+use crate::ui::ink::Plate;
+use crate::ui::ink::Recipe;
 
 /// Fresh feedback with its own lifetime. Routine hits are quieter than
 /// changes of phase.
@@ -190,7 +203,7 @@ pub fn knock_for(event: &HuntEvent) {
 	}
 }
 
-/// The meter under the banner, when the phase has one.
+/// The meter under the line, when the phase has one.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Gauge {
 	/// How steady the phone is while the husk shrieks.
@@ -199,7 +212,58 @@ pub enum Gauge {
 	Broken { fraction: f64 },
 }
 
-/// Everything the fight's ledger shows, read off the rules.
+/// What a line is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Voice {
+	/// The fight waits on the player, and this is how to go on.
+	Pause,
+	/// Fresh feedback: a turn of the fight, or a blow.
+	Banner,
+	/// What the husk, an orb or the sight is doing.
+	Caption,
+	/// What a first practice teaches.
+	Lesson,
+	/// What to do now.
+	Prompt,
+}
+
+impl Voice {
+	const fn test_id(self) -> &'static str {
+		match self {
+			Self::Pause => "hunt-pause-guidance",
+			Self::Banner => "hunt-banner",
+			Self::Caption => "hunt-caption",
+			Self::Lesson => "hunt-lesson",
+			Self::Prompt => "hunt-prompt",
+		}
+	}
+}
+
+/// The one line of words over a fight. There is one slot for words, under
+/// the top slip, where nothing stands over the husk or the hand, and what is
+/// most pressing takes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+	pub text: String,
+	pub voice: Voice,
+	/// Whether it is set large: a turn of the fight, or a shout.
+	pub loud: bool,
+	/// The signal the line explains, marked beside its words.
+	pub signal: Option<Rgb>,
+}
+
+impl Line {
+	fn quiet(text: impl Into<String>, voice: Voice) -> Self {
+		Self {
+			text: text.into(),
+			voice,
+			loud: false,
+			signal: None,
+		}
+	}
+}
+
+/// Everything the top of a fight shows, read off the rules.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Status {
 	pub title: String,
@@ -208,41 +272,75 @@ pub struct Status {
 	pub ward: f64,
 	pub resolve: i64,
 	pub resolve_max: i64,
-	pub cadence: i64,
-	/// How much of the cadence's window is left, from 1 to 0.
-	pub cadence_left: f64,
-	pub banner: Option<Banner>,
 	pub gauge: Option<Gauge>,
-	pub prompt: String,
-	/// Whether the prompt is a shout: hold still, or cut.
-	pub loud: bool,
+	pub line: Option<Line>,
 }
 
-/// Rounds a fraction to a hundredth, so that the ledger is drawn again
-/// only when a meter moves by one.
-fn step(fraction: f64) -> f64 {
-	(fraction.clamp(0.0, 1.0) * 100.0).round() / 100.0
+/// What [`status`] is told besides the rules' own state.
+pub struct Telling<'a> {
+	/// How fast the phone turns.
+	pub turn_speed: f64,
+	/// Whether the view follows the phone rather than a drag.
+	pub follows_device: bool,
+	/// Where the crosshair points.
+	pub aim: Vec3,
+	pub banner: Option<Banner>,
+	/// What a first practice teaches now.
+	pub lesson: Option<Prompt>,
+	/// What to do to go on, while the fight waits.
+	pub pause: Option<&'a str>,
+	/// What to say once this reaper's own part is over.
+	pub afterword: &'a str,
 }
 
-/// What the ledger shows for `sim`, with the phone turning at `turn_speed`.
-/// `follows_device` says whether the view follows the phone or a drag, and
-/// `afterword` is what to say once this reaper's own part is over.
-pub fn status(
-	words: &dyn Messages,
-	title: &str,
-	sim: &HuntSim,
-	turn_speed: f64,
-	follows_device: bool,
-	banner: Option<Banner>,
-	afterword: &str,
-) -> Status {
-	let phase = sim.phase();
-	let stats = sim.stats();
+/// How long the line keeps saying how an orb ended, in ticks.
+const ORB_AFTERWORD_TICKS: i64 = 60;
+
+/// Whether `orb`'s story is still being told: in the air, holding the husk,
+/// or just ended. The rules keep the last orb for the rest of the hunt.
+pub fn orb_told(orb: &OrbView) -> bool {
+	let ended = match orb.stage {
+		OrbStage::BrokeFree => {
+			let pulse = orb.broke_free_on.unwrap_or(1).clamp(1, 3);
+			CaptureRules::PULSE_TICKS[pulse as usize - 1]
+		}
+		OrbStage::Missed => CaptureRules::IMPACT_TICK,
+		_ => return true,
+	};
+	orb.ticks < ended + ORB_AFTERWORD_TICKS
+}
+
+/// The orb's story, while one is being told.
+fn orb_story(words: &dyn Messages, sim: &HuntSim) -> Option<String> {
+	let orb = sim.orb().filter(orb_told)?;
+	Some(match orb.stage {
+		OrbStage::Flight => words.hunt_orb_flight().to_owned(),
+		OrbStage::Drawing => words.hunt_orb_drawing().to_owned(),
+		OrbStage::Falling => words.hunt_orb_falling().to_owned(),
+		OrbStage::Pulsing => words.hunt_orb_pulse(orb.pulses.max(1)),
+		OrbStage::Breath => words.hunt_orb_breath().to_owned(),
+		OrbStage::Captured => {
+			match orb.grade {
+				CaptureGrade::Excellent => words.hunt_throw_excellent().to_owned(),
+				CaptureGrade::Great => words.hunt_throw_great().to_owned(),
+				CaptureGrade::Plain => words.hunt_throw_plain().to_owned(),
+			}
+		}
+		OrbStage::BrokeFree => words.hunt_orb_broke_free().to_owned(),
+		OrbStage::Missed => words.hunt_orb_missed().to_owned(),
+	})
+}
+
+/// What to do now, when nothing is more pressing.
+fn prompt<'a>(words: &'a dyn Messages, sim: &HuntSim, told: &Telling<'a>) -> &'a str {
 	let any_seal_open = (0..sim.vessel().seals().len()).any(|seal| sim.seal_open(seal));
-	let prompt = match phase {
-		HuntPhase::Stalk if turn_speed > HuntRules::STARTLE_SPEED => words.hunt_prompt_too_fast(),
+	let gun = Arsenal::archetype_of(sim.selected_slot()) == Some(Archetype::Gun);
+	match sim.phase() {
+		HuntPhase::Stalk if told.turn_speed > HuntRules::STARTLE_SPEED => {
+			words.hunt_prompt_too_fast()
+		}
 		HuntPhase::Stalk if sim.steadiness() > 0.05 => words.hunt_prompt_steady(),
-		HuntPhase::Stalk if follows_device => words.hunt_prompt_stalk(),
+		HuntPhase::Stalk if told.follows_device => words.hunt_prompt_stalk(),
 		HuntPhase::Stalk => words.hunt_prompt_stalk_drag(),
 		HuntPhase::Fight if sim.footing() == Footing::Hidden && !sim.leaping() => {
 			words.hunt_prompt_hidden()
@@ -252,6 +350,9 @@ pub fn status(
 		}
 		HuntPhase::Fight if sim.stunned() => words.hunt_prompt_stunned(),
 		HuntPhase::Fight if sim.orb_block().is_none() => words.hunt_prompt_throw(),
+		HuntPhase::Fight if gun && sim.rounds() == 0 && !sim.reloading() => {
+			words.hunt_teach_empty()
+		}
 		HuntPhase::Fight if sim.orb_block() == Some(OrbBlock::LowSoul) => {
 			words.hunt_prompt_low_soul()
 		}
@@ -262,13 +363,104 @@ pub fn status(
 		HuntPhase::Charge => words.hunt_prompt_charge(),
 		HuntPhase::Broken => words.hunt_prompt_broken(),
 		HuntPhase::Capture => words.hunt_prompt_capture(),
-		HuntPhase::Absorbed | HuntPhase::Escaped => afterword,
+		HuntPhase::Absorbed | HuntPhase::Escaped => told.afterword,
+	}
+}
+
+/// The words for the two states of the sight its shape does not explain.
+pub fn sight_words(words: &dyn Messages, sight: Sight) -> Option<&str> {
+	match sight {
+		Sight::Seal => Some(words.hunt_sight_seal()),
+		Sight::TooFar => Some(words.hunt_sight_too_far()),
+		Sight::Off | Sight::On => None,
+	}
+}
+
+/// The one line a fight says now, most pressing first: how to go on while it
+/// waits; a turn of the fight; a husk about to strike; an orb's story; a
+/// lesson; the blow just struck; what the sight rests on; what to do.
+fn line(words: &dyn Messages, sim: &HuntSim, told: &Telling) -> Option<Line> {
+	if let Some(pause) = told.pause {
+		return Some(Line::quiet(pause, Voice::Pause));
+	}
+	let phase = sim.phase();
+	let fighting = matches!(phase, HuntPhase::Fight | HuntPhase::Charge);
+	// A routine hit is said only while there is something to hit.
+	let banner = told
+		.banner
+		.as_ref()
+		.filter(|banner| !banner.strike || fighting);
+	if let Some(banner) = banner.filter(|banner| !banner.strike) {
+		return Some(Line {
+			loud: true,
+			..Line::quiet(&banner.text, Voice::Banner)
+		});
+	}
+	let prompt = prompt(words, sim, told);
+	let ring = sim.ring();
+	if phase == HuntPhase::Charge || phase == HuntPhase::Shriek {
+		return Some(Line {
+			loud: true,
+			signal: (phase == HuntPhase::Charge).then(|| ring_colour(ring)),
+			..Line::quiet(prompt, Voice::Prompt)
+		});
+	}
+	if let Some(story) = orb_story(words, sim) {
+		return Some(Line::quiet(story, Voice::Caption));
+	}
+	let warning = match ring {
+		HuskRing::DrawingBreath => Some(words.hunt_ring_drawing_breath()),
+		HuskRing::Charging => Some(words.hunt_ring_charging()),
+		HuskRing::Open | HuskRing::Stunned | HuskRing::Weakened => None,
 	};
+	if phase != HuntPhase::Stalk
+		&& let Some(warning) = warning
+	{
+		return Some(Line {
+			signal: Some(ring_colour(ring)),
+			..Line::quiet(warning, Voice::Caption)
+		});
+	}
+	let taught = matches!(
+		phase,
+		HuntPhase::Fight | HuntPhase::Windup | HuntPhase::Broken
+	);
+	if let Some(lesson) = told.lesson.filter(|_| taught) {
+		return Some(Line::quiet(lesson.text(words), Voice::Lesson));
+	}
+	if let Some(banner) = banner {
+		return Some(Line::quiet(&banner.text, Voice::Banner));
+	}
+	if phase == HuntPhase::Fight
+		&& let Some(sight) = sight_words(words, Sight::of(sim, told.aim))
+	{
+		return Some(Line::quiet(sight, Voice::Caption));
+	}
+	// The ring's own signal, beside the words that say what it means.
+	let signal = matches!(ring, HuskRing::Stunned | HuskRing::Weakened) && fighting;
+	(!prompt.is_empty()).then(|| {
+		Line {
+			signal: signal.then(|| ring_colour(ring)),
+			..Line::quiet(prompt, Voice::Prompt)
+		}
+	})
+}
+
+/// Rounds a fraction to a hundredth, so that the ledger is drawn again
+/// only when a meter moves by one.
+fn step(fraction: f64) -> f64 {
+	(fraction.clamp(0.0, 1.0) * 100.0).round() / 100.0
+}
+
+/// What the top of the fight shows for `sim`, as `told`.
+pub fn status(words: &dyn Messages, title: &str, sim: &HuntSim, told: &Telling) -> Status {
+	let phase = sim.phase();
+	let stats = sim.stats();
 	let gauge = match phase {
 		HuntPhase::Shriek => {
 			Some(Gauge::Steadiness {
-				fraction: step(turn_speed / stats.flinch_speed),
-				steady: turn_speed <= stats.flinch_speed,
+				fraction: step(told.turn_speed / stats.flinch_speed),
+				steady: told.turn_speed <= stats.flinch_speed,
 			})
 		}
 		HuntPhase::Broken if sim.broken_ticks() > 0 => {
@@ -278,9 +470,6 @@ pub fn status(
 		}
 		_ => None,
 	};
-	// A routine hit is said only while there is something to hit.
-	let banner = banner
-		.filter(|banner| !banner.strike || phase == HuntPhase::Fight || phase == HuntPhase::Charge);
 	Status {
 		title: title.to_owned(),
 		seconds: (phase != HuntPhase::Stalk && !sim.is_over())
@@ -292,159 +481,277 @@ pub fn status(
 		}),
 		resolve: sim.resolve(),
 		resolve_max: stats.resolve,
-		cadence: sim.cadence(),
-		cadence_left: step(
-			sim.cadence_ticks_left() as f64 / HuntRules::CADENCE_WINDOW_TICKS as f64,
-		),
-		banner,
 		gauge,
-		prompt: prompt.to_owned(),
-		loud: matches!(phase, HuntPhase::Shriek | HuntPhase::Charge),
+		line: line(words, sim, told),
 	}
 }
 
-fn thin_meter(fraction: f64, colour: Rgb) -> Element {
+/// The box a paper slip's rough edge is drawn in before it is stretched over
+/// the slip, and how far the edge is pulled past its corners.
+const SLIP: (f32, f32) = (280.0, 40.0);
+const SLIP_OVER: f32 = 2.0;
+
+/// Opaque paper with a rough key edge, for `children` in key: what every
+/// word of a hunt is set on (art bible §8). `seed` draws its edge.
+pub fn paper_slip(seed: &str) -> Element {
+	let (width, height) = SLIP;
 	View()
-		.class("w-full h-[3px] bg-[#ece3cf2e]")
-		.child(View().class(format!(
-			"h-full w-[{:.0}%] bg-[{}]",
-			fraction * 100.0,
-			colour.hex()
-		)))
+		.class(format!("relative bg-[{}]", PAPER.hex()))
+		.child(
+			Plate::new(width, height)
+				.stroke(
+					&Recipe::twice(Mark::frame(width, height, SLIP_OVER), seed_for(seed)),
+					KEY,
+					stroke::SLIP,
+				)
+				.over(),
+		)
 }
 
-/// The ledger over the fight, in the husk's own `light`. `company` is
-/// whoever else is in the fight, shown under the reaper's own standing.
-/// `on_leave` adds a retreat button to the top strip.
+/// How wide the ward's meter is drawn, and how tall.
+const METER: (f32, f32) = (104.0, 11.0);
+
+/// What is left of `fraction`, hatched in key on the slip's paper, in a box
+/// as wide as its parent.
+fn hatched(fraction: f64, seed: u32) -> Element {
+	let (width, height) = METER;
+	let mut plate = Plate::new(width, height);
+	let left = fraction.clamp(0.0, 1.0) as f32 * width;
+	if left > 1.0 {
+		plate = plate.stroke(
+			&Recipe::once(
+				Mark::hatch_box(0.0, 0.0, left, height, 2.4, 60),
+				seed.wrapping_add(1),
+			),
+			KEY,
+			1.1,
+		);
+	}
+	plate
+		.stroke(
+			&Recipe::once(Mark::frame(width, height, 1.5), seed),
+			KEY,
+			stroke::METER,
+		)
+		.over()
+}
+
+/// The marks of resolve: whole ones in key, lost ones an empty ring struck
+/// in wound.
+fn resolve_marks(words: &dyn Messages, resolve: i64, most: i64) -> Element {
+	const PITCH: f32 = 15.0;
+	const HEIGHT: f32 = 14.0;
+	const RADIUS: f32 = 4.8;
+	let seed = seed_for("hunt-resolve");
+	let mut plate = Plate::new(PITCH * most.max(1) as f32, HEIGHT);
+	for mark in 0..most {
+		let at = PITCH * (mark as f32 + 0.5);
+		let ring = Recipe::once(
+			Mark::circle(at, HEIGHT / 2.0, RADIUS),
+			seed.wrapping_add(mark as u32),
+		);
+		plate = if mark < resolve {
+			let whole = Mark::waxing(at, HEIGHT / 2.0, RADIUS, 1.0);
+			plate
+				.fill(&Recipe::once(whole, seed), KEY)
+				.stroke(&ring, KEY, stroke::LINK)
+		} else {
+			let strike = Mark::line(at - 6.0, HEIGHT - 2.0, at + 6.0, 2.0);
+			plate.stroke(&ring, KEY, stroke::METER).stroke(
+				&Recipe::once(strike, seed.wrapping_add(mark as u32)),
+				WOUND,
+				stroke::EMPHASIS,
+			)
+		};
+	}
+	View()
+		.role(leptoskit::native::Role::Img)
+		.accessibility_label(words.hunt_resolve_of(resolve, most))
+		.child(plate.sized())
+}
+
+/// The top slip: the way out, what is being fought and the clock, and under
+/// them what is left of its ward and of the reaper's resolve.
+fn top_slip(
+	words: &dyn Messages,
+	status: &Status,
+	on_leave: Option<Box<dyn Fn() + Send + Sync>>,
+) -> Element {
+	let mut first = View().class("flex-row items-center gap-2").child(
+		View()
+			.class("flex-1 min-w-0")
+			.child(figure(status.title.clone(), Step::S3.size(), KEY).class("truncate")),
+	);
+	if let Some(seconds) = status.seconds {
+		first = first.child(figure(words.hunt_seconds(seconds), Step::S3.size(), KEY));
+	}
+	let ward = format!("{:.0}%", status.ward * 100.0);
+	let second = View()
+		.class("flex-row items-center gap-2")
+		.child(figure(words.hunt_ward(), Step::S2.size(), KEY))
+		.child(
+			View()
+				.class(format!(
+					"relative flex-1 max-w-[{}px] h-[{}px]",
+					METER.0 * 1.5,
+					METER.1
+				))
+				.role(leptoskit::native::Role::Meter)
+				.accessibility_label(words.hunt_ward().to_owned())
+				.aria_value_now(status.ward * 100.0)
+				.aria_value_min(0.0)
+				.aria_value_max(100.0)
+				.aria_value_text(ward)
+				.child(hatched(status.ward, seed_for("hunt-ward"))),
+		)
+		.child(View().class("flex-1"))
+		.child(resolve_marks(words, status.resolve, status.resolve_max));
+	let mut slip = paper_slip("hunt-top")
+		.class("flex-row items-center pr-3 min-h-[52px]")
+		.test_id("hunt-top");
+	if let Some(leave) = on_leave {
+		slip = slip.child(leave_button(words, leave));
+	} else {
+		slip = slip.child(View().class("w-3"));
+	}
+	slip.child(
+		View()
+			.class("flex-1 min-w-0 gap-[3px] py-[6px]")
+			.child(first)
+			.child(second),
+	)
+}
+
+/// The way out of a hunt, on a paper slip.
+pub fn leave_button(words: &dyn Messages, leave: impl Fn() + Send + Sync + 'static) -> Element {
+	Pressable(words.hunt_retreat().to_owned())
+		.class("w-[48px] min-h-[48px] items-center justify-center")
+		.test_id("hunt-retreat")
+		.accessibility_label(words.hunt_retreat().to_owned())
+		.on_press(move || {
+			platform::tap();
+			leave();
+		})
+		.child(
+			Plate::new(18.0, 16.0)
+				.stroke(
+					&Recipe::once(Mark::line(16.5, 8.0, 2.0, 8.0), seed_for("hunt-retreat")),
+					KEY,
+					stroke::EMPHASIS,
+				)
+				.stroke(
+					&Recipe::once(
+						Mark::path(&[(8.5, 1.5), (2.0, 8.0), (8.5, 14.5)], false),
+						seed_for("hunt-retreat"),
+					),
+					KEY,
+					stroke::EMPHASIS,
+				)
+				.sized(),
+		)
+		.into_view()
+}
+
+/// The line, on a slip of its own.
+fn line_slip(line: &Line) -> Element {
+	let set = if line.loud {
+		display(line.text.clone(), Step::S6.size(), KEY)
+	} else {
+		body(line.text.clone(), Step::S3.size(), KEY).class("font-semibold")
+	};
+	let mut slip = paper_slip("hunt-line")
+		.class("max-w-[340px] flex-row items-center gap-2 px-3 py-[5px]")
+		.test_id(line.voice.test_id())
+		.aria_live(leptoskit::native::Live::Polite);
+	if let Some(signal) = line.signal {
+		// The signal's colour in a key ring: the words say what it means.
+		slip = slip.child(
+			Plate::new(14.0, 14.0)
+				.fill(
+					&Recipe::once(Mark::circle(7.0, 7.0, 5.0), seed_for("hunt-signal")),
+					signal,
+				)
+				.stroke(
+					&Recipe::once(Mark::circle(7.0, 7.0, 5.6), seed_for("hunt-signal")),
+					KEY,
+					stroke::EMPHASIS,
+				)
+				.sized(),
+		);
+	}
+	slip.child(
+		View()
+			.class("shrink min-w-0")
+			.child(set.class("text-center")),
+	)
+}
+
+/// The phase's meter, on a slip of its own: how steady the phone is, or
+/// what is left of the window.
+fn gauge_slip(words: &dyn Messages, gauge: &Gauge) -> Element {
+	let (name, fraction) = match gauge {
+		Gauge::Steadiness { fraction, steady } => {
+			(
+				if *steady {
+					words.hunt_motion_steady()
+				} else {
+					words.hunt_motion_unsteady()
+				},
+				*fraction,
+			)
+		}
+		Gauge::Broken { fraction } => (words.hunt_broken_window(), *fraction),
+	};
+	paper_slip("hunt-gauge")
+		.class("flex-row items-center gap-3 px-3 py-[6px]")
+		.test_id("hunt-gauge")
+		.child(figure(name, Step::S2.size(), KEY))
+		.child(
+			View()
+				.class(format!("relative w-[{}px] h-[{}px]", METER.0, METER.1))
+				.child(hatched(fraction, seed_for("hunt-gauge"))),
+		)
+}
+
+/// The top of a fight: the top slip, whoever else is in the fight
+/// (`company`), then the one line of words and the phase's meter. Nothing
+/// hangs lower: below it is the husk's, then the hand's and the thumbs'.
+/// `on_leave` adds a retreat button to the slip.
 pub fn status_view(
 	words: &dyn Messages,
 	status: &Status,
-	light: Rgb,
 	company: Option<Element>,
 	on_leave: Option<Box<dyn Fn() + Send + Sync>>,
 ) -> Element {
-	let mut top = View().class("flex-row items-center gap-2");
-	if let Some(leave) = on_leave {
-		top = top.child(
-			Pressable(words.hunt_retreat().to_owned())
-				.class("min-w-[48px] min-h-[48px] -ml-2 items-center justify-center")
-				.test_id("hunt-retreat")
-				.on_press(move || {
-					platform::tap();
-					leave();
-				})
-				.child(label("←", 15, BONE)),
-		);
-	}
-	top = top.child(
-		View()
-			.class("flex-1")
-			.child(display(status.title.clone(), 22, BONE)),
-	);
-	if let Some(seconds) = status.seconds {
-		top = top.child(figure(words.hunt_seconds(seconds), 13, BONE));
-	}
-	let mut resolve = View()
-		.class("flex-row items-center gap-[6px]")
-		.child(label(words.hunt_resolve(), 11, BONE))
-		.child(View().class("w-1"));
-	for pip in 0..status.resolve_max {
-		resolve = resolve.child(ledger_pip(pip < status.resolve, BONE));
-	}
-	resolve = resolve.child(View().class("flex-1"));
-	if status.cadence > 1 {
-		resolve = resolve.child(label(
-			&words.hunt_cadence(status.cadence),
-			11,
-			legible(light, INK),
-		));
-	}
-	// The ledger sits on ink, so that it reads over a bright room.
-	let mut ledger = View()
-		.class("px-3 pt-2 pb-3 rounded-[8px] bg-[#16121ab8]")
-		.child(top)
-		.child(gap(8))
-		.child(ledger_meter(words.hunt_ward(), status.ward, light))
-		.child(gap(10))
-		.child(resolve);
-	if status.cadence > 0 && status.seconds.is_some() {
-		ledger = ledger
-			.child(gap(6))
-			.child(thin_meter(status.cadence_left, light));
-	}
 	let mut column = View()
-		.class("absolute left-0 right-0 top-0 px-3 pt-2 pt-safe")
+		.class("px-4 pt-3 gap-2")
 		.test_id("hunt-status")
-		.child(ledger);
+		.child(top_slip(words, status, on_leave));
 	if let Some(company) = company {
-		column = column.child(gap(12)).child(company);
+		column = column.child(company);
 	}
-	// What to do now, and the phase's meter, under the ledger: the bottom
-	// of the screen is the thumbs'. A hint with nothing to say is not drawn.
-	column = column.child(gap(12));
-	if !status.prompt.is_empty() {
-		let prompt = if status.loud {
-			display(status.prompt.clone(), 28, BONE)
-		} else {
-			body(status.prompt.clone(), 14, BONE)
-		};
-		column = column.child(
-			View().class("items-center").child(
-				View()
-					.class("max-w-[320px] px-3 py-[5px] rounded-[6px] bg-[#16121ab8] items-center")
-					.test_id("hunt-prompt")
-					.child(prompt.class("text-center")),
-			),
-		);
+	if let Some(line) = &status.line {
+		column = column.child(View().class("items-center").child(line_slip(line)));
 	}
 	if let Some(gauge) = &status.gauge {
-		let (name, fraction, colour) = match gauge {
-			Gauge::Steadiness { fraction, steady } => {
-				(
-					if *steady {
-						words.hunt_motion_steady()
-					} else {
-						words.hunt_motion_unsteady()
-					},
-					*fraction,
-					if *steady { light } else { WOUND },
-				)
-			}
-			Gauge::Broken { fraction } => (words.hunt_broken_window(), *fraction, BONE),
-		};
-		column = column.child(gap(8)).child(
-			View()
-				.class("px-3 py-2 rounded-[6px] bg-[#16121ab8]")
-				.child(label(name, 11, BONE))
-				.child(gap(6))
-				.child(thin_meter(fraction, colour)),
-		);
+		column = column.child(View().class("items-center").child(gauge_slip(words, gauge)));
 	}
-	if let Some(banner) = &status.banner {
-		column = column.child(gap(18)).child(banner_view(banner));
-	}
-	column
+	at_top(column)
 }
 
-/// A banner: a blow that landed, small, or a turn of the fight, large.
-fn banner_view(banner: &Banner) -> Element {
-	let words_of_it = if banner.strike {
-		body(banner.text.clone(), 18, BONE)
-	} else {
-		display(banner.text.clone(), 40, BONE)
-	};
-	View().class("items-center").child(
-		View()
-			.class("px-4 py-1 rounded-[8px] bg-[#16121ab8] items-center")
-			.test_id("hunt-banner")
-			.child(words_of_it.class("text-center")),
-	)
+/// `content` under the top safe area. Its own padding goes on `content`: one
+/// box cannot be padded by the safe area and by a step of the scale as well.
+pub fn at_top(content: Element) -> Element {
+	View()
+		.class("absolute left-0 right-0 top-0 pt-safe")
+		.child(content)
 }
 
 #[cfg(test)]
 mod tests {
 	use reapers_rules::Difficulty;
 	use reapers_rules::EscapeCause;
+	use reapers_rules::HuntInput;
 	use reapers_rules::HuntLoadout;
 	use reapers_rules::HuntPlan;
 	use reapers_rules::HuntStats;
@@ -465,6 +772,42 @@ mod tests {
 			Difficulty::default(),
 		)
 		.unwrap()
+	}
+
+	/// Holds the sight on the husk until `until`.
+	fn hunted(sim: &mut HuntSim, until: impl Fn(&HuntSim) -> bool) {
+		while !until(sim) {
+			let input = HuntInput::still(sim.pose().direction(), 0.0);
+			sim.step(&input);
+			assert!(sim.tick() < 60 * 120, "it comes in time");
+		}
+	}
+
+	fn found(sim: &mut HuntSim) {
+		hunted(sim, |sim| sim.phase() != HuntPhase::Stalk);
+	}
+
+	fn telling() -> Telling<'static> {
+		Telling {
+			turn_speed: 0.0,
+			follows_device: true,
+			aim: Vec3::new(0.0, -1.0, 0.0),
+			banner: None,
+			lesson: None,
+			pause: None,
+			afterword: "",
+		}
+	}
+
+	fn said(sim: &HuntSim, told: &Telling) -> Line {
+		status(&En, "A husk", sim, told).line.expect("a line")
+	}
+
+	fn banner(strike: bool) -> Banner {
+		Banner {
+			text: "said".to_owned(),
+			strike,
+		}
 	}
 
 	#[test]
@@ -529,24 +872,103 @@ mod tests {
 	fn a_stalk_asks_for_stillness_and_says_how_to_look() {
 		let words = En;
 		let sim = sim();
-		let still = status(&words, "A husk", &sim, 0.0, true, None, "");
-		assert_eq!(still.prompt, words.hunt_prompt_stalk());
+		let still = status(&words, "A husk", &sim, &telling());
 		assert_eq!(still.seconds, None, "the clock starts with the fight");
 		assert_eq!(still.ward, 1.0);
-		let dragged = status(&words, "A husk", &sim, 0.0, false, None, "");
-		assert_eq!(dragged.prompt, words.hunt_prompt_stalk_drag());
-		let hurried = status(&words, "A husk", &sim, 9.0, true, None, "");
-		assert_eq!(hurried.prompt, words.hunt_prompt_too_fast());
+		let line = still.line.unwrap();
+		assert_eq!(
+			(line.text.as_str(), line.voice),
+			(words.hunt_prompt_stalk(), Voice::Prompt)
+		);
+		let dragged = Telling {
+			follows_device: false,
+			..telling()
+		};
+		assert_eq!(said(&sim, &dragged).text, words.hunt_prompt_stalk_drag());
+		let hurried = Telling {
+			turn_speed: 9.0,
+			..telling()
+		};
+		assert_eq!(said(&sim, &hurried).text, words.hunt_prompt_too_fast());
 	}
 
 	#[test]
-	fn a_strike_banner_waits_for_something_to_strike() {
-		let words = En;
-		let banner = Banner {
-			text: "6".to_owned(),
-			strike: true,
+	fn a_strike_is_said_only_while_there_is_something_to_strike() {
+		let mut sim = sim();
+		let struck = Telling {
+			banner: Some(banner(true)),
+			..telling()
 		};
-		let quiet = status(&words, "A husk", &sim(), 0.0, true, Some(banner), "");
-		assert_eq!(quiet.banner, None);
+		assert_eq!(said(&sim, &struck).voice, Voice::Prompt);
+		found(&mut sim);
+		let line = said(&sim, &struck);
+		assert_eq!((line.voice, line.loud), (Voice::Banner, false));
+	}
+
+	/// The slot is one line: each thing that could be said gives way to what
+	/// is more pressing, and a warning is hidden by nothing but the fight
+	/// itself turning or waiting.
+	#[test]
+	fn the_most_pressing_thing_takes_the_line() {
+		let words = En;
+		let mut sim = sim();
+		found(&mut sim);
+		assert_eq!(said(&sim, &telling()).voice, Voice::Prompt);
+		let mut told = Telling {
+			banner: Some(banner(true)),
+			lesson: Some(Prompt::Fire),
+			..telling()
+		};
+		let line = said(&sim, &told);
+		assert_eq!(
+			(line.text.as_str(), line.voice),
+			(words.hunt_teach_fire(), Voice::Lesson)
+		);
+		told.banner = Some(banner(false));
+		assert!(said(&sim, &told).loud, "a turn of the fight is loud");
+		told.pause = Some("wait");
+		assert_eq!(said(&sim, &told).voice, Voice::Pause);
+
+		hunted(&mut sim, |sim| {
+			matches!(sim.ring(), HuskRing::DrawingBreath | HuskRing::Charging)
+		});
+		(told.pause, told.banner) = (None, Some(banner(true)));
+		let line = said(&sim, &told);
+		assert_ne!(line.voice, Voice::Lesson, "no lesson hides a warning");
+		assert!(line.signal.is_some(), "and its ring's colour is beside it");
+	}
+
+	#[test]
+	fn an_ended_orb_is_told_for_a_moment_then_the_ring_again() {
+		let mut orb = OrbView {
+			thrown_at: 0,
+			ticks: CaptureRules::IMPACT_TICK + 10,
+			stage: OrbStage::Missed,
+			grade: CaptureGrade::Plain,
+			on_target: false,
+			pulses: 0,
+			target: Vec3::FORWARD,
+			chance: None,
+			broke_free_on: None,
+		};
+		assert!(orb_told(&orb));
+		orb.ticks = CaptureRules::IMPACT_TICK + ORB_AFTERWORD_TICKS;
+		assert!(!orb_told(&orb));
+		orb.stage = OrbStage::BrokeFree;
+		orb.broke_free_on = Some(2);
+		orb.ticks = CaptureRules::PULSE_TICKS[1] + 1;
+		assert!(orb_told(&orb));
+		orb.stage = OrbStage::Pulsing;
+		orb.ticks = 10_000;
+		assert!(orb_told(&orb), "a story under way is always told");
+	}
+
+	#[test]
+	fn every_state_of_the_sight_that_a_shape_cannot_explain_has_words() {
+		let words = En;
+		assert!(sight_words(&words, Sight::Seal).is_some());
+		assert!(sight_words(&words, Sight::TooFar).is_some());
+		assert!(sight_words(&words, Sight::On).is_none());
+		assert!(sight_words(&words, Sight::Off).is_none());
 	}
 }

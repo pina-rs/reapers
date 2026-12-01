@@ -740,6 +740,161 @@ fn a_first_practice_teaches_one_thing_at_a_time() {
 	assert!(taught > 0, "a first practice teaches");
 }
 
+/// Everything the hunt says in words, by test id.
+const HUNT_WORDS: [&str; 8] = [
+	"hunt-top",
+	"hunt-banner",
+	"hunt-caption",
+	"hunt-lesson",
+	"hunt-prompt",
+	"hunt-gauge",
+	"hunt-weapon",
+	"hunt-readout",
+];
+
+/// Every control of a fight, by test id.
+const HUNT_CONTROLS: [&str; 7] = [
+	"hunt-retreat",
+	"hunt-orb",
+	"hunt-fire",
+	"hunt-slot-0",
+	"hunt-slot-1",
+	"hunt-slot-2",
+	"hunt-slot-3",
+];
+
+/// The phones a fight is laid out for, and the safe areas at the top and
+/// the bottom of the largest of them, which these tests do not pad for.
+const PHONES: [(f32, f32); 4] = [
+	(360.0, 780.0),
+	(390.0, 844.0),
+	(400.0, 890.0),
+	(430.0, 932.0),
+];
+const SAFE_TOP: f64 = 47.0;
+const SAFE_BOTTOM: f64 = 34.0;
+
+/// Holds the fight on screen to the layout: no word and no control stands
+/// over the weapon in the hand or over the husk, with the phone's safe areas
+/// or without; every frame keeps off the edges; and every control is large
+/// enough for a thumb and clear of every other.
+fn fight_keeps_to_its_layout(harness: &Harness, phone: (f32, f32)) {
+	use reapers_app::hunt::layout::EDGE;
+	use reapers_app::hunt::layout::HAND;
+	use reapers_app::hunt::layout::HUSK;
+	let view = (f64::from(phone.0), f64::from(phone.1));
+	let frame = |id: &str| {
+		harness.tester.find(&Finder::test_id(id)).ok().map(|found| {
+			let frame = found.frame;
+			(
+				f64::from(frame.x),
+				f64::from(frame.y),
+				f64::from(frame.width),
+				f64::from(frame.height),
+			)
+		})
+	};
+	for id in HUNT_WORDS.into_iter().chain(HUNT_CONTROLS) {
+		let Some((x, y, width, height)) = frame(id) else {
+			continue;
+		};
+		let inset = if y > view.1 / 2.0 {
+			-SAFE_BOTTOM
+		} else {
+			SAFE_TOP
+		};
+		for y in [y, y + inset] {
+			let at = (x, y, width, height);
+			assert!(!HAND.meets(at, view), "{id} is over the hand: {at:?}");
+			assert!(!HUSK.meets(at, view), "{id} is over the husk: {at:?}");
+		}
+		assert!(
+			x >= EDGE && x + width <= view.0 - EDGE,
+			"{id} touches an edge of {phone:?}: {x} + {width}"
+		);
+		assert!(
+			y >= EDGE && y + height <= view.1 - EDGE,
+			"{id} touches an edge of {phone:?}: {y} + {height}"
+		);
+	}
+	let controls: Vec<_> = HUNT_CONTROLS
+		.into_iter()
+		.filter_map(|id| frame(id).map(|at| (id, at)))
+		.collect();
+	for (index, &(id, (x, y, width, height))) in controls.iter().enumerate() {
+		assert!(
+			width >= 44.0 && height >= 44.0,
+			"{id} is too small for a thumb: {width} by {height}"
+		);
+		for &(other, (ox, oy, owidth, oheight)) in &controls[..index] {
+			assert!(
+				x >= ox + owidth || ox >= x + width || y >= oy + oheight || oy >= y + height,
+				"{id} and {other} meet on {phone:?}"
+			);
+		}
+	}
+}
+
+/// A practice fight is laid out clear of the hand and the husk on every
+/// phone, through everything the fight says, from its first word to its last.
+#[test]
+fn a_fight_covers_neither_the_hand_nor_the_husk() {
+	let mut harness = Harness::autoplay();
+	harness.open(Route::Practice);
+	harness.tap("hunt-begin");
+	let mut said = std::collections::BTreeSet::new();
+	let mut fought = false;
+	for phone in PHONES.into_iter().cycle() {
+		if reapers_app::hunt::view::play_on(0.2) {
+			break;
+		}
+		harness.tester.resize(phone.0, phone.1).unwrap();
+		harness.settle();
+		if !harness.has("hunt-fire") {
+			continue;
+		}
+		fought = true;
+		said.extend(HUNT_WORDS.into_iter().filter(|id| harness.has(id)));
+		let lines = HUNT_WORDS[1..5].iter().filter(|id| harness.has(id)).count();
+		assert!(lines <= 1, "one line at a time\n{}", harness.tester.tree());
+		fight_keeps_to_its_layout(&harness, phone);
+	}
+	assert!(fought, "the practice comes to a fight");
+	for id in ["hunt-banner", "hunt-lesson", "hunt-prompt", "hunt-gauge"] {
+		assert!(said.contains(id), "{id} is never said: {said:?}");
+	}
+}
+
+/// Each weapon in hand, drawn by one press of its own slot, keeps to the same
+/// layout: the rail, its name and what is left of it.
+#[test]
+fn every_weapon_slot_is_one_press_and_keeps_clear_of_the_hand() {
+	let mut harness = Harness::offline();
+	harness.open(Route::Practice);
+	harness.tap("hunt-begin");
+	for _ in 0..40 {
+		reapers_app::hunt::view::play_on(0.25);
+		harness.settle();
+		if harness.has("hunt-fire") {
+			break;
+		}
+	}
+	for (slot, name) in [
+		(0, En.hunt_slot_pistol()),
+		(1, En.hunt_slot_knife()),
+		(2, En.weapon_scythe()),
+	] {
+		harness.tap(&format!("hunt-slot-{slot}"));
+		reapers_app::hunt::view::play_on(0.5);
+		for phone in PHONES {
+			harness.tester.resize(phone.0, phone.1).unwrap();
+			harness.settle();
+			assert!(harness.shows(name), "{name} is in hand");
+			fight_keeps_to_its_layout(&harness, phone);
+		}
+	}
+}
+
 #[test]
 fn a_finger_on_a_hunt_turns_it_holds_orb_and_lets_go() {
 	// The browser hands each gesture to the hunt while the hunt is

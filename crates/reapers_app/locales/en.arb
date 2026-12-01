@@ -370,7 +370,7 @@
   },
   "armoryOutfitNote": "An outfit changes how your reaper looks, never how it hunts.",
   "armoryArts": "Arts",
-  "armoryArtNote": "An art is never bought. Your reaper learns it by absorbing the creatures that carry it, and each one it absorbs takes it deeper. In a hunt, pick it on the weapon rail and fire: it flies at the crosshair.",
+  "armoryArtNote": "An art is never bought. Your reaper learns it by absorbing the creatures that carry it, and each one it absorbs takes it deeper. In a hunt, pick its mark beside FIRE and fire: it flies at the crosshair.",
   "armoryArtReady": "Ready",
   "armoryArtTake": "Make ready",
   "armoryArtUnlearned": "Not learned",
@@ -644,7 +644,7 @@
   "huntPracticeHow": "A stray is close. Rest the ring on the light and the stray will show itself.",
   "huntHowStalk": "Find it and hold the crosshair on it, still, to ambush it.",
   "huntHowFire": "Keep it in the crosshair and press FIRE. A lit seal takes twice the harm.",
-  "huntHowWeapons": "Tap the rail to change weapons: the pistol, the bone knife, your class weapon and your art.",
+  "huntHowWeapons": "Tap a weapon's mark to draw it: the pistol, the bone knife, your class weapon or your art.",
   "huntHowHold": "When its ring turns amber, freeze. Do not move and do not fire.",
   "huntHowCharge": "When its ring turns red and it runs at you, swing the phone hard across it.",
   "huntHowCapture": "When its ring turns gold, hold ORB and let go as the ring closes on it. That is the capture.",
@@ -653,15 +653,14 @@
   "difficultyNormal": "Normal",
   "difficultyHard": "Hard",
   "huntWard": "Ward",
-  "huntResolve": "Resolve",
+  "huntResolveOf": "Resolve {left} of {most}",
+  "@huntResolveOf": {
+    "placeholders": { "left": { "type": "int" }, "most": { "type": "int" } }
+  },
   "huntBrokenWindow": "Down",
   "huntSeconds": "{seconds}s",
   "@huntSeconds": {
     "placeholders": { "seconds": { "type": "int" } }
-  },
-  "huntCadence": "Cadence ×{hits}",
-  "@huntCadence": {
-    "placeholders": { "hits": { "type": "int" } }
   },
   "huntPromptStalk": "Turn slowly. It has not seen you.",
   "huntPromptStalkDrag": "Drag to look around. Move slowly: it has not seen you.",
@@ -752,14 +751,11 @@
   "huntDrawing": "Drawing",
   "huntInReach": "In reach",
   "huntOutOfReach": "Out of reach",
-  "huntRingOpen": "Open · attack",
   "huntRingDrawingBreath": "Amber · hold still",
   "huntRingCharging": "Red · swing to parry",
-  "huntRingStunned": "Blue · dive in",
-  "huntRingWeakened": "Gold · throw an orb",
   "huntTeachFire": "Centre it and press FIRE",
   "@huntTeachFire": {
-    "description": "The first practice hunt's first lesson, in the caption under the crosshair. It goes once a blow lands."
+    "description": "The first practice hunt's first lesson, on the words slip at the top of the screen. It goes once a blow lands."
   },
   "huntTeachEmpty": "Empty: press FIRE to reload",
   "@huntTeachEmpty": {
@@ -793,13 +789,13 @@
   "@huntOrbReady": {
     "description": "Over ORB when an orb can be thrown."
   },
-  "huntEmpty": "Empty · press FIRE",
+  "huntEmpty": "Empty",
   "@huntEmpty": {
-    "description": "Over FIRE when the pistol has no rounds left."
+    "description": "Inside FIRE when the pistol has no rounds left."
   },
   "huntRoundsBoosted": "{rounds} / {magazine} · boosted",
   "@huntRoundsBoosted": {
-    "description": "Over FIRE: rounds left in a magazine an active reload made hit harder.",
+    "description": "Inside FIRE: rounds left in a magazine an active reload made hit harder.",
     "placeholders": { "rounds": { "type": "int" }, "magazine": { "type": "int" } }
   },
   "huntThrowExcellent": "Excellent throw",
@@ -821,7 +817,7 @@
   "huntGusted": "Blown into the open",
   "huntArtMissed": "Missed",
   "huntShattered": "Shattered",
-  "huntArtLearned": "Your reaper has learned {art}. In a hunt, pick it on the rail and fire to throw it.",
+  "huntArtLearned": "Your reaper has learned {art}. In a hunt, pick its mark beside FIRE and fire to throw it.",
   "@huntArtLearned": {
     "placeholders": { "art": { "type": "String" } }
   },

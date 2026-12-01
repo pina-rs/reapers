@@ -1,6 +1,5 @@
 //! Everything drawn flat over the hunt that is anchored to the world: the
-//! veil's motes and horizon where there is no camera, the sigil hung in the
-//! room, the seals on the husk, the reap arc, the mark of each strike, and
+//! sigil hung in the room, the seals on the husk, the reap arc, the mark of each strike, and
 //! where to look when the husk is out of view. The Flutter `VeilBackdrop`,
 //! `SigilPainter` and `HuntHudPainter`, drawn as one `Vector`.
 //!
@@ -11,7 +10,6 @@
 use std::f64::consts::FRAC_PI_2;
 use std::f64::consts::PI;
 use std::f64::consts::TAU;
-use std::sync::LazyLock;
 
 use leptoskit::native::vector::PathCommand;
 use leptoskit::native::vector::Point;
@@ -190,6 +188,32 @@ impl Sketch {
 		self.push_commands(commands, None, Some((paint, width)));
 	}
 
+	/// The part of a ring with radii `rx` and `ry`, lying round something,
+	/// that is not behind it: open at the back, over the third of it that
+	/// what it rings stands in front of.
+	fn round_it(&mut self, at: (f64, f64), (rx, ry): (f64, f64), paint: Color, width: f64) {
+		const PARTS: usize = 3;
+		const FROM: f64 = -TAU / 12.0;
+		const STEP: f64 = TAU * 2.0 / 3.0 / PARTS as f64;
+		let point = |x: f64, y: f64| Point::new((at.0 + x * rx) as f32, (at.1 + y * ry) as f32);
+		let pull = (4.0 / 3.0) * (STEP / 4.0).tan();
+		let mut commands = Vec::with_capacity(1 + PARTS);
+		commands.push(PathCommand::MoveTo(point(FROM.cos(), FROM.sin())));
+		for part in 0..PARTS {
+			let start = FROM + STEP * part as f64;
+			let end = start + STEP;
+			commands.push(PathCommand::CubicTo {
+				control1: point(
+					start.cos() - pull * start.sin(),
+					start.sin() + pull * start.cos(),
+				),
+				control2: point(end.cos() + pull * end.sin(), end.sin() - pull * end.cos()),
+				to: point(end.cos(), end.sin()),
+			});
+		}
+		self.push_commands(commands, None, Some((paint, width)));
+	}
+
 	/// An arc of `sweep` radians from `start`, clockwise on the screen, with
 	/// 0 at three o'clock.
 	pub(crate) fn arc(
@@ -315,6 +339,11 @@ impl Sketch {
 			.aria_hidden(true)
 	}
 
+	/// Adds `paths` over what is drawn so far.
+	pub(crate) fn extend(&mut self, paths: impl IntoIterator<Item = VectorPath>) {
+		self.paths.extend(paths);
+	}
+
 	pub fn is_empty(&self) -> bool {
 		self.paths.is_empty()
 	}
@@ -325,77 +354,14 @@ impl Sketch {
 	}
 }
 
-/// The veil's motes pre-bucketed into three brightness bands so `veil()`
-/// scans each mote once instead of three times.
-type MoteBands = ([Vec<(Vec3, f64)>; 3], [f64; 3]);
-
-static MOTES: LazyLock<MoteBands> = LazyLock::new(|| {
-	let mut random = SeededRandom::new(0x7E11);
-	let mut bands: [Vec<(Vec3, f64)>; 3] = [Vec::new(), Vec::new(), Vec::new()];
-	for _ in 0..140 {
-		let yaw = random.next_range(-PI, PI);
-		let pitch = random.next_range(-0.85, 0.95).asin();
-		let dir = Vec3::from_angles(yaw, pitch);
-		let size = random.next_range(0.6, 2.4);
-		let glow = random.next_range(0.15, 0.8);
-		let band = if glow < 0.35 {
-			0
-		} else if glow < 0.6 {
-			1
-		} else {
-			2
-		};
-		bands[band].push((dir, size));
-	}
-	let alphas = [
-		f64::midpoint(0.0, 0.35) * 0.5,
-		f64::midpoint(0.35, 0.6) * 0.5,
-		f64::midpoint(0.6, 1.0) * 0.5,
-	];
-	(bands, alphas)
-});
-
-/// The frame a hunt or a rift is drawn in: the veil's ink under it, unless
-/// the platform draws its camera's picture behind the scene, which the
-/// room must show through.
+/// The frame a hunt or a rift is drawn in: the vigil page under it, which
+/// the drawn room is printed on ([`super::room`]), unless the platform draws
+/// its camera's picture behind the scene, which must show through.
 pub fn frame_class(camera: bool) -> &'static str {
 	if camera {
 		"relative w-full h-screen overflow-hidden"
 	} else {
-		"relative w-full h-screen overflow-hidden bg-[#16121a]"
-	}
-}
-
-/// The spirit realm with no world behind it: drifting motes and a faint
-/// horizon, for when there is no camera to look through. The motes are
-/// fixed in the hunt's space, so they slide across the screen as the view
-/// turns: that is what tells the player they are turning at all.
-pub fn veil(sketch: &mut Sketch, lens: &Lens) {
-	// A band of cold light where the ground would meet the sky.
-	let base_yaw = lens.pose.forward.yaw();
-	let mut level = [None; 25];
-	for (step, slot) in level.iter_mut().enumerate() {
-		let yaw = base_yaw + (step as f64 / 24.0 - 0.5) * PI;
-		*slot = lens.place(Vec3::from_angles(yaw, 0.0));
-	}
-	sketch.polyline(&level, colour(Rgb(0x6C, 0x84, 0xA0), 0.16), 26.0);
-	sketch.polyline(&level, colour(Rgb(0x9F, 0xB8, 0xD0), 0.22), 1.0);
-	// Motes in three pre-bucketed brightness bands, each drawn as one path.
-	let (bands, alphas) = &*MOTES;
-	let max_x = lens.width + 10.0;
-	let max_y = lens.height + 10.0;
-	for (band, &alpha) in bands.iter().zip(alphas) {
-		let mut commands = Vec::with_capacity(band.len() * 6);
-		for &(direction, size) in band {
-			let Some((x, y)) = lens.place(direction) else {
-				continue;
-			};
-			if x < -10.0 || y < -10.0 || x > max_x || y > max_y {
-				continue;
-			}
-			Sketch::append_circle(&mut commands, x, y, size);
-		}
-		sketch.push_commands(commands, Some(colour(BONE, alpha)), None);
+		"relative w-full h-screen overflow-hidden bg-[#342f33]"
 	}
 }
 
@@ -611,7 +577,7 @@ fn off_screen(lens: &Lens, x: f64, y: f64) -> bool {
 fn edge_pointer(sketch: &mut Sketch, lens: &Lens, target: Vec3, light: Rgb, pulse: f64) {
 	let angle = bearing(lens, target);
 	let (cx, cy) = lens.centre();
-	let (rx, ry) = (lens.width * 0.42, lens.height * 0.38);
+	let (rx, ry) = (lens.width * 0.42, lens.height * 0.30);
 	let tip = (cx + rx * angle.cos(), cy + ry * angle.sin());
 	let back = |side: f64| {
 		let spread = angle + PI + side * 0.45;
@@ -623,11 +589,51 @@ fn edge_pointer(sketch: &mut Sketch, lens: &Lens, target: Vec3, light: Rgb, puls
 	sketch.polyline(&points, colour(light, pulse), 3.0);
 }
 
-/// The radius of a seal on screen: at least 44 units across, however far
-/// away the husk is.
-const SEAL_RADIUS: f64 = 26.0;
+/// An open seal (art bible §10.3): its paper disc, its key ring inside, the
+/// circle its spot hatch is clipped to, and how far apart the hatch is.
+const SEAL_PAPER: f64 = 19.0;
+const SEAL_RING: f64 = 13.5;
+const SEAL_HATCH: f64 = 12.0;
+const SEAL_HATCH_GAP: f64 = 2.6;
 
-/// Everything over a fight: the ring under the husk, the seals, the
+/// The level guide's ring, the HOLD ring's own size (§10.4), and
+/// how far its spot plate drifts when the phone points straight up or down.
+const LEVEL_RING: f64 = 64.0;
+const LEVEL_DRIFT: f64 = 46.0;
+
+/// What a player is shown while the phone is finding where it faces: a key
+/// and paper ring at the middle of the view, and the same ring in the
+/// reaper's `light`, out of register by how far the phone is from level. It
+/// comes home as the phone does, whichever way that is.
+pub fn level_guide(sketch: &mut Sketch, lens: &Lens, light: Rgb) {
+	let (cx, cy) = lens.centre();
+	// The ring lies toward the horizon: below the middle when the phone
+	// points up, above it when it points down.
+	let drift = (lens.pose.forward.y * LEVEL_DRIFT).round();
+	sketch.ring((cx, cy), LEVEL_RING, colour(crate::ink::KEY, 1.0), 11.0);
+	sketch.ring((cx, cy), LEVEL_RING, colour(crate::ink::PAPER, 1.0), 6.6);
+	sketch.ring((cx, cy + drift), LEVEL_RING, colour(light, 1.0), 3.6);
+	// A level mark at each side, where the ring comes home to.
+	for side in [-1.0, 1.0] {
+		let from = (cx + side * (LEVEL_RING + 9.0), cy);
+		let to = (cx + side * (LEVEL_RING + 23.0), cy);
+		sketch.line(from, to, colour(crate::ink::KEY, 1.0), 6.0);
+		sketch.line(from, to, colour(crate::ink::PAPER, 1.0), 2.6);
+	}
+}
+
+/// Which way the husk's place lies, at the edge of the screen, while the
+/// light is not yet hung.
+pub fn point_to(sketch: &mut Sketch, lens: &Lens, target: Vec3, light: Rgb) {
+	if lens
+		.place(target)
+		.is_none_or(|(x, y)| off_screen(lens, x, y))
+	{
+		edge_pointer(sketch, lens, target, light, 1.0);
+	}
+}
+
+/// Everything over a fight but the ring under the husk: the seals, the
 /// shriek's edge, the orb's ring and the bruise of a blow. The orb itself is
 /// in the world, with the reaper's arms, and the crosshair is printed with
 /// the marks of their blows ([`crate::seams::viewmodel_marks`]), which step
@@ -642,7 +648,6 @@ pub fn fight(
 	show_order: bool,
 	paused: bool,
 ) {
-	let seconds = sim.tick() as f64 / HuntRules::TICK_RATE as f64;
 	let pose = sim.pose();
 	// How the husk is seen from where the camera is, not from the hunt's
 	// origin: the marks sit on what the player is shown.
@@ -661,8 +666,7 @@ pub fn fight(
 		}
 		HuntPhase::Fight | HuntPhase::Windup | HuntPhase::Charge => {
 			pointer(sketch);
-			husk_ring(sketch, lens, sim, seconds);
-			seals(sketch, lens, sim, light, seconds, show_order);
+			seals(sketch, lens, sim, light, show_order);
 			if !paused {
 				orb_ring(sketch, lens, sim);
 			}
@@ -676,39 +680,29 @@ pub fn fight(
 		}
 		HuntPhase::Shriek => {
 			pointer(sketch);
-			husk_ring(sketch, lens, sim, seconds);
 			shriek_ring(sketch, lens, sim, light);
 		}
 		HuntPhase::Broken => {
 			pointer(sketch);
-			husk_ring(sketch, lens, sim, seconds);
 			if !paused {
 				orb_ring(sketch, lens, sim);
 			}
 		}
-		HuntPhase::Capture => husk_ring(sketch, lens, sim, seconds),
-		HuntPhase::Absorbed | HuntPhase::Escaped => {}
+		HuntPhase::Capture | HuntPhase::Absorbed | HuntPhase::Escaped => {}
 	}
 	if matches!(sim.phase(), HuntPhase::Windup | HuntPhase::Shriek) {
-		// The world goes dark around the husk: a frame that closes in from
-		// the edges. It swells and holds; it never flashes, and it is never
-		// red.
+		// The world goes dark around the husk: ink that closes in from the
+		// edges. It swells and holds; it never flashes, and it is never red.
 		let depth = if sim.phase() == HuntPhase::Shriek {
 			1.0
 		} else {
 			sim.shriek_progress()
 		};
-		edge(
-			sketch,
-			lens,
-			Rgb(0x02, 0x02, 0x03),
-			0.55 * depth,
-			40.0 + 30.0 * depth,
-		);
+		edge(sketch, lens, crate::ink::KEY, 90.0 * depth);
 	}
 	if wound > 0.0 {
-		// A blow the reaper took: the edges bruise, and the bruise fades.
-		edge(sketch, lens, WOUND, 0.45 * wound, 26.0);
+		// A blow the reaper took: the edges bruise, and the bruise draws back.
+		edge(sketch, lens, WOUND, 34.0 * wound);
 	}
 }
 
@@ -747,36 +741,57 @@ fn shriek_ring(sketch: &mut Sketch, lens: &Lens, sim: &HuntSim, light: Rgb) {
 	sketch.arc(centre, 54.0, -FRAC_PI_2, sweep, colour(light, 0.95), 3.0);
 }
 
-/// A frame of `width` units round the screen.
-fn edge(sketch: &mut Sketch, lens: &Lens, tint: Rgb, alpha: f64, width: f64) {
-	let w = lens.width as f32;
-	let h = lens.height as f32;
-	let iw = width as f32;
-	let right = unit(lens.width - width);
-	let bottom = unit(lens.height - width);
-	let commands = vec![
-		PathCommand::MoveTo(Point::new(0.0, 0.0)),
-		PathCommand::LineTo(Point::new(w, 0.0)),
-		PathCommand::LineTo(Point::new(w, h)),
-		PathCommand::LineTo(Point::new(0.0, h)),
-		PathCommand::Close,
-		PathCommand::MoveTo(Point::new(iw, iw)),
-		PathCommand::LineTo(Point::new(iw, bottom)),
-		PathCommand::LineTo(Point::new(right, bottom)),
-		PathCommand::LineTo(Point::new(right, iw)),
-		PathCommand::Close,
-	];
-	sketch.push_commands(commands, Some(colour(tint, alpha)), None);
+/// Ink closing in from the edges of the view: tapering strokes in `tint`,
+/// each pointing at the middle, as long as `width` at most. They are printed
+/// opaque, so there is no grey frame over the room: what they cover is
+/// covered, and what stands between them is seen.
+fn edge(sketch: &mut Sketch, lens: &Lens, tint: Rgb, width: f64) {
+	const STROKES: u32 = 64;
+	let (cx, cy) = lens.centre();
+	let mut random = SeededRandom::new(0xED6E);
+	let mut commands = Vec::with_capacity(4 * STROKES as usize);
+	let round = 2.0 * (lens.width + lens.height);
+	let step = round / f64::from(STROKES);
+	// A point on the edge, `along` it clockwise from the top left.
+	let on_edge = |along: f64| {
+		let along = along.rem_euclid(round);
+		if along < lens.width {
+			(along, 0.0)
+		} else if along < lens.width + lens.height {
+			(lens.width, along - lens.width)
+		} else if along < 2.0 * lens.width + lens.height {
+			(2.0 * lens.width + lens.height - along, lens.height)
+		} else {
+			(0.0, round - along)
+		}
+	};
+	for stroke in 0..STROKES {
+		let middle = step * (f64::from(stroke) + random.next_range(0.2, 0.8));
+		let half = step * random.next_range(0.24, 0.46);
+		let long = width * random.next_range(0.45, 1.0);
+		let (x, y) = on_edge(middle);
+		let away = (cx - x).hypot(cy - y);
+		let tip = (x + (cx - x) / away * long, y + (cy - y) / away * long);
+		for (index, (x, y)) in [on_edge(middle - half), tip, on_edge(middle + half)]
+			.into_iter()
+			.enumerate()
+		{
+			let at = Point::new(unit(x), unit(y));
+			commands.push(if index == 0 {
+				PathCommand::MoveTo(at)
+			} else {
+				PathCommand::LineTo(at)
+			});
+		}
+		commands.push(PathCommand::Close);
+	}
+	sketch.push_commands(commands, Some(colour(tint, 1.0)), None);
 }
 
-fn seals(
-	sketch: &mut Sketch,
-	lens: &Lens,
-	sim: &HuntSim,
-	light: Rgb,
-	seconds: f64,
-	show_order: bool,
-) {
+/// The seals open on the husk: paper and key, with the reaper's light inside
+/// them, so they read on any husk and in any room by shape alone (§10.3).
+/// Nothing in them moves: they sit on a body that does.
+fn seals(sketch: &mut Sketch, lens: &Lens, sim: &HuntSim, light: Rgb, show_order: bool) {
 	let pose = sim.pose();
 	for index in 0..sim.vessel().seals().len() {
 		if !sim.seal_open(index) {
@@ -786,63 +801,68 @@ fn seals(
 			continue;
 		};
 		let rank = sim.seal_rank(index).unwrap_or(0);
-		let first = show_order && rank == 0;
-		let beat = 0.5 + 0.5 * (seconds * 5.0 + index as f64 * 1.7).sin();
-		let ring = colour(light, 0.75 + 0.25 * beat);
-		let ring_width = if first { 2.6 } else { 1.8 };
-		sketch.dot(at, SEAL_RADIUS * 1.5, colour(light, 0.14));
-		sketch.ring(
-			at,
-			SEAL_RADIUS - 3.0 * beat,
-			colour(SHADOW, 0.6),
-			ring_width + 2.4,
-		);
-		sketch.ring(at, SEAL_RADIUS - 3.0 * beat, ring, ring_width);
-		sketch.dot(at, 4.4, colour(SHADOW, 0.75));
-		sketch.dot(at, 3.2, colour(BONE, 1.0));
-		// Four ticks turning round the ring: a seal reads as a mechanism
-		// that is open, not as a button.
-		for tick in 0..4 {
-			let angle = seconds * 1.4 + index as f64 + f64::from(tick) * FRAC_PI_2;
-			let (dx, dy) = (angle.cos(), angle.sin());
-			let from = (
-				at.0 + dx * (SEAL_RADIUS + 3.0),
-				at.1 + dy * (SEAL_RADIUS + 3.0),
-			);
-			let to = (
-				at.0 + dx * (SEAL_RADIUS + 9.0),
-				at.1 + dy * (SEAL_RADIUS + 9.0),
-			);
-			sketch.line(from, to, colour(SHADOW, 0.6), 4.0);
-			sketch.line(from, to, ring, 1.8);
+		let key = colour(crate::ink::KEY, 1.0);
+		let paper = colour(crate::ink::PAPER, 1.0);
+		sketch.dot(at, SEAL_PAPER + 1.1, key);
+		sketch.dot(at, SEAL_PAPER - 1.1, paper);
+		sketch.push_commands(seal_hatch(at), None, Some((colour(light, 1.0), 1.7)));
+		sketch.ring(at, SEAL_RING, key, 1.2);
+		if show_order && rank == 0 {
+			// The first to strike is filled: its middle is the sight's dot.
+			sketch.dot(at, 4.2, key);
 		}
 		if show_order {
 			// The order, as pips under the ring: one for the first to strike.
-			for pip in 0..=rank.min(4) {
-				let pip_at = (
-					at.0 - 8.0 * rank.min(4) as f64 / 2.0 + 8.0 * pip as f64,
-					at.1 + SEAL_RADIUS + 16.0,
-				);
-				sketch.dot(pip_at, 3.6, colour(SHADOW, 0.7));
-				sketch.dot(pip_at, 2.4, colour(BONE, 0.9));
-			}
+			let last = rank.min(4);
+			let pip_at = |pip: usize| {
+				(
+					at.0 - 8.0 * last as f64 / 2.0 + 8.0 * pip as f64,
+					at.1 + SEAL_PAPER + 8.0,
+				)
+			};
+			sketch.dots((0..=last).map(pip_at), 3.8, key);
+			sketch.dots((0..=last).map(pip_at), 2.4, paper);
 		}
 	}
 }
 
+/// A seal's hatch round `at`: lines at 60° clipped to its circle.
+fn seal_hatch(at: (f64, f64)) -> Vec<PathCommand> {
+	let (along, across) = ((0.5, -0.866), (0.866, 0.5));
+	let lines = (SEAL_HATCH / SEAL_HATCH_GAP).floor() as i32;
+	let mut commands = Vec::with_capacity(2 * (2 * lines as usize + 1));
+	for line in -lines..=lines {
+		let out = f64::from(line) * SEAL_HATCH_GAP;
+		let half = (SEAL_HATCH * SEAL_HATCH - out * out).sqrt();
+		let end = |side: f64| {
+			Point::new(
+				(at.0 + across.0 * out + along.0 * half * side) as f32,
+				(at.1 + across.1 * out + along.1 * half * side) as f32,
+			)
+		};
+		commands.push(PathCommand::MoveTo(end(-1.0)));
+		commands.push(PathCommand::LineTo(end(1.0)));
+	}
+	commands
+}
+
 /// The gold of a husk weak enough for an orb, and of an excellent throw.
-const ORB_GOLD: Rgb = Rgb(0xE9, 0xC2, 0x5C);
+pub(crate) const ORB_GOLD: Rgb = Rgb(0xE9, 0xC2, 0x5C);
+/// The amber of a husk drawing breath.
+const AMBER: Rgb = Rgb(0xE3, 0xA2, 0x3B);
+/// The blue of a stunned husk.
+const STUN_BLUE: Rgb = Rgb(0x6F, 0xA9, 0xE6);
 
 /// The colour of the ring under the husk. These are signals, the same for
 /// every reaper, not the reaper's own light: white is open, amber is a
 /// shriek coming, red is a charge, blue is stunned, gold is weak enough for
 /// an orb.
-fn ring_colour(ring: HuskRing) -> Rgb {
+pub(crate) const fn ring_colour(ring: HuskRing) -> Rgb {
 	match ring {
 		HuskRing::Open => BONE,
-		HuskRing::DrawingBreath => Rgb(0xE3, 0xA2, 0x3B),
+		HuskRing::DrawingBreath => AMBER,
 		HuskRing::Charging => WOUND,
-		HuskRing::Stunned => Rgb(0x6F, 0xA9, 0xE6),
+		HuskRing::Stunned => STUN_BLUE,
 		HuskRing::Weakened => ORB_GOLD,
 	}
 }
@@ -856,36 +876,50 @@ fn orb_grade_colour(grade: reapers_rules::CaptureGrade) -> Rgb {
 	}
 }
 
-/// The ring under a husk that says what it is about to do.
-fn husk_ring(sketch: &mut Sketch, lens: &Lens, sim: &HuntSim, seconds: f64) {
+/// The flattest the ring under a husk is drawn, as a share of how wide it
+/// is: seen level with the floor it would be a line across the body.
+const RING_FLATTEST: f64 = 0.22;
+
+/// The ring under a husk that says what it is about to do, lying flat under
+/// its feet and open behind them, so it rings them and never crosses its
+/// body. It lies on the room's floor, so it is drawn under the reaper's
+/// arms, unlike the rest of the fight's marks.
+pub fn husk_ring(lens: &Lens, sim: &HuntSim) -> Element {
+	let mut sketch = Sketch::default();
+	draw_husk_ring(&mut sketch, lens, sim);
+	sketch.into_view(lens.width, lens.height)
+}
+
+fn draw_husk_ring(sketch: &mut Sketch, lens: &Lens, sim: &HuntSim) {
+	if matches!(
+		sim.phase(),
+		HuntPhase::Stalk | HuntPhase::Absorbed | HuntPhase::Escaped
+	) {
+		return;
+	}
+	let seconds = sim.tick() as f64 / HuntRules::TICK_RATE as f64;
 	let pose = sim.pose();
-	let half_width = pose.half_width();
-	let half_height = pose.half_height();
-	// Two points of the room the ring is drawn round: under the middle of
-	// the body, and a half a body out to one side, placed as the eye that
-	// draws the scene sees them.
-	let below = pose.position - Vec3::new(0.0, half_height * 0.85, 0.0);
-	let across = below + Vec3::new(half_width * 1.3, 0.0, 0.0);
+	let below = pose.position - Vec3::new(0.0, pose.half_height() * 0.95, 0.0);
+	let across = below + lens.pose.right * pose.half_width() * 1.15;
 	let (Some(at), Some(edge)) = (lens.place_point(below), lens.place_point(across)) else {
 		return;
 	};
-	let radius = f64::max(28.0, (edge.0 - at.0).hypot(edge.1 - at.1));
+	let wide = (edge.0 - at.0).hypot(edge.1 - at.1);
+	let down = (below - lens.eye).normalized().y.abs();
+	let flat = down.clamp(RING_FLATTEST, 1.0);
 	let ring = sim.ring();
 	let beat = 0.5 + 0.5 * (seconds * if ring == HuskRing::Open { 3.0 } else { 8.0 }).sin();
-	let paint = colour(ring_colour(ring), 0.55 + 0.4 * beat);
-
-	sketch.ring(
-		at,
-		radius + 6.0,
-		colour(ring_colour(ring), 0.12 + 0.12 * beat),
-		8.0,
-	);
-	sketch.ring(
-		at,
-		radius,
-		paint,
-		if ring == HuskRing::Open { 1.4 } else { 2.6 },
-	);
+	let paint = colour(ring_colour(ring), 0.7 + 0.3 * beat);
+	let width = if ring == HuskRing::Open { 2.0 } else { 3.2 };
+	let key = colour(crate::ink::KEY, 1.0);
+	sketch.round_it(at, (wide, wide * flat), key, width + 3.0);
+	sketch.round_it(at, (wide, wide * flat), paint, width);
+	if ring != HuskRing::Open {
+		// Any other state rings it twice, so it is told by shape as well.
+		let outer = (wide * 1.2, wide * 1.2 * flat);
+		sketch.round_it(at, outer, key, 4.0);
+		sketch.round_it(at, outer, paint, 1.6);
+	}
 }
 
 /// What a press now would do, as the crosshair shows it. Each state has a
@@ -1251,7 +1285,6 @@ mod tests {
 		);
 		let draw = || {
 			let mut sketch = Sketch::default();
-			veil(&mut sketch, &lens());
 			sigil(&mut sketch, &lens(), &trace, BONE);
 			sketch.paths
 		};

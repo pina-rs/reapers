@@ -164,7 +164,7 @@ impl Teacher {
 		if !matches!(
 			sim.phase(),
 			HuntPhase::Fight | HuntPhase::Windup | HuntPhase::Charge | HuntPhase::Broken
-		) || sim.orb().as_ref().is_some_and(super::controls::orb_told)
+		) || sim.orb().as_ref().is_some_and(super::hud::orb_told)
 		{
 			return None;
 		}

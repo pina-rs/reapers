@@ -35,6 +35,7 @@ use crate::hunt::controller::HuntController;
 use crate::hunt::controls::SCRIM;
 use crate::hunt::controls::legible;
 use crate::hunt::hud::Banner;
+use crate::hunt::hud::Telling;
 use crate::hunt::hud::banner_for;
 use crate::hunt::hud::knock_for;
 use crate::hunt::hud::status;
@@ -43,8 +44,9 @@ use crate::hunt::overlay::Lens;
 use crate::hunt::overlay::Sketch;
 use crate::hunt::overlay::fight;
 use crate::hunt::overlay::frame_class;
-use crate::hunt::overlay::veil;
+use crate::hunt::overlay::husk_ring;
 use crate::hunt::pose::Tracking;
+use crate::hunt::room::room;
 use crate::hunt::xr::Shared;
 use crate::hunt::xr::follow;
 use crate::l10n::Messages;
@@ -561,7 +563,7 @@ impl RiftState {
 			(quantum(husk.x), quantum(husk.y), quantum(husk.z)).hash(&mut hasher);
 		}
 		// The camera's picture and its question change what is drawn while
-		// the phone stands still: the picture replaces the veil, and each
+		// the phone stands still: the picture replaces the drawn room, and each
 		// step of the question is its own panel.
 		self.shared.live.borrow().camera.hash(&mut hasher);
 		std::mem::discriminant(&self.camera.stage()).hash(&mut hasher);
@@ -670,9 +672,8 @@ fn thumbs(
 		slot: controller.slot(),
 		carried: std::array::from_fn(|slot| controller.carries(slot)),
 		weapon: state.loadout.weapon.kind,
-		light: state.light,
+		spot: state.arena.spot,
 		aim: state.arena.pose(live.pose()).forward,
-		lesson: None,
 		touchable: !controller.plays_itself(),
 		on_fire: fire,
 		on_slot: select_slot,
@@ -709,11 +710,11 @@ pub fn rift_view(props: &RiftViewProps) -> Element {
 	let words = use_l10n();
 	let lens = state.lens();
 	// Where the platform draws its camera's picture behind the scene, the
-	// room shows through: no veil, and nothing opaque under the scene.
+	// room shows through: none is drawn, and nothing opaque under the scene.
 	let camera = state.shared.live.borrow().camera;
 	let mut sketch = Sketch::default();
 	if !camera {
-		veil(&mut sketch, &lens);
+		room(&mut sketch, &lens);
 	}
 	let mut root = View()
 		.class(frame_class(camera))
@@ -731,6 +732,7 @@ pub fn rift_view(props: &RiftViewProps) -> Element {
 	match (&state.arena.controller, &props.frame) {
 		(Some(controller), Some(frame)) if !over => {
 			let arms = state.arena.viewmodel();
+			root = root.child(husk_ring(&lens, controller.sim()));
 			if let Some(arms) = &arms {
 				root = root.child(viewmodel_view(arms));
 			}
@@ -750,14 +752,20 @@ pub fn rift_view(props: &RiftViewProps) -> Element {
 				}
 				_ => "",
 			};
+			let pose = state.arena.pose(live.pose());
 			let shown = status(
 				&*words,
 				props.site.title(),
 				controller.sim(),
-				state.arena.pose(live.pose()).turn_speed,
-				live.tracking() != Tracking::Drag,
-				state.banner.as_ref().map(|(banner, _)| banner.clone()),
-				afterword,
+				&Telling {
+					turn_speed: pose.turn_speed,
+					follows_device: live.tracking() != Tracking::Drag,
+					aim: pose.forward,
+					banner: state.banner.as_ref().map(|(banner, _)| banner.clone()),
+					lesson: None,
+					pause: None,
+					afterword,
+				},
 			);
 			let controls = thumbs(&*words, &state, controller, &live);
 			let leave = props.on_leave.clone();
@@ -767,7 +775,6 @@ pub fn rift_view(props: &RiftViewProps) -> Element {
 					.child(status_view(
 						&*words,
 						&shown,
-						state.light,
 						Some(circle(&*words, frame, state.light)),
 						Some(Box::new(move || leave())),
 					))
@@ -843,7 +850,7 @@ fn fight_marks(state: &RiftState, lens: &Lens, sim: &HuntSim) -> Element {
 		&mut marks,
 		lens,
 		sim,
-		state.light,
+		state.arena.spot,
 		state.arena.wound,
 		state.loadout.reaper_class.perk() == ClassPerk::Measure,
 		false,

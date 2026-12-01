@@ -47,7 +47,7 @@ pub trait Messages: Send + Sync {
 	fn armory_anima(&self, amount: i64) -> String;
 	/// `{count, plural, =1{One more to go deeper} other{{count} more to go deeper}}`
 	fn armory_art_next(&self, count: i64) -> String;
-	/// `An art is never bought. Your reaper learns it by absorbing the creatures that carry it, and each one it absorbs takes it deeper. In a hunt, pick it on the weapon rail and fire: it flies at the crosshair.`
+	/// `An art is never bought. Your reaper learns it by absorbing the creatures that carry it, and each one it absorbs takes it deeper. In a hunt, pick its mark beside FIRE and fire: it flies at the crosshair.`
 	fn armory_art_note(&self) -> &'static str;
 	/// `Rank {rank} of 3`
 	fn armory_art_rank(&self, rank: i64) -> String;
@@ -579,7 +579,7 @@ pub trait Messages: Send + Sync {
 	fn hunt_ambush_bonus(&self) -> &'static str;
 	/// `{art} runs deeper: rank {rank} of 3.`
 	fn hunt_art_deepened(&self, art: &str, rank: i64) -> String;
-	/// `Your reaper has learned {art}. In a hunt, pick it on the rail and fire to throw it.`
+	/// `Your reaper has learned {art}. In a hunt, pick its mark beside FIRE and fire to throw it.`
 	fn hunt_art_learned(&self, art: &str) -> String;
 	/// `Missed`
 	fn hunt_art_missed(&self) -> &'static str;
@@ -591,8 +591,6 @@ pub trait Messages: Send + Sync {
 	fn hunt_broken_window(&self) -> &'static str;
 	/// `It burns`
 	fn hunt_burning(&self) -> &'static str;
-	/// `Cadence ×{hits}`
-	fn hunt_cadence(&self, hits: i64) -> String;
 	/// `Captured`
 	fn hunt_captured(&self) -> &'static str;
 	/// `Captured`
@@ -603,9 +601,9 @@ pub trait Messages: Send + Sync {
 	fn hunt_dives(&self, charges: i64) -> String;
 	/// `Drawing`
 	fn hunt_drawing(&self) -> &'static str;
-	/// Over FIRE when the pistol has no rounds left.
+	/// Inside FIRE when the pistol has no rounds left.
 	///
-	/// `Empty · press FIRE`
+	/// `Empty`
 	fn hunt_empty(&self) -> &'static str;
 	/// `It was left lying without an orb too often, and got up and ran. It is still out there.`
 	fn hunt_escaped_lapsed(&self) -> &'static str;
@@ -663,7 +661,7 @@ pub trait Messages: Send + Sync {
 	fn hunt_how_sigil(&self) -> &'static str;
 	/// `Find it and hold the crosshair on it, still, to ambush it.`
 	fn hunt_how_stalk(&self) -> &'static str;
-	/// `Tap the rail to change weapons: the pistol, the bone knife, your class weapon and your art.`
+	/// `Tap a weapon's mark to draw it: the pistol, the bone knife, your class weapon or your art.`
 	fn hunt_how_weapons(&self) -> &'static str;
 	/// `In reach`
 	fn hunt_in_reach(&self) -> &'static str;
@@ -781,23 +779,17 @@ pub trait Messages: Send + Sync {
 	fn hunt_reload_perfect(&self) -> &'static str;
 	/// `Reloading`
 	fn hunt_reloading(&self) -> &'static str;
-	/// `Resolve`
-	fn hunt_resolve(&self) -> &'static str;
+	/// `Resolve {left} of {most}`
+	fn hunt_resolve_of(&self, left: i64, most: i64) -> String;
 	/// `Retreat`
 	fn hunt_retreat(&self) -> &'static str;
 	/// `Red · swing to parry`
 	fn hunt_ring_charging(&self) -> &'static str;
 	/// `Amber · hold still`
 	fn hunt_ring_drawing_breath(&self) -> &'static str;
-	/// `Open · attack`
-	fn hunt_ring_open(&self) -> &'static str;
-	/// `Blue · dive in`
-	fn hunt_ring_stunned(&self) -> &'static str;
-	/// `Gold · throw an orb`
-	fn hunt_ring_weakened(&self) -> &'static str;
 	/// `{rounds} / {magazine}`
 	fn hunt_rounds(&self, rounds: i64, magazine: i64) -> String;
-	/// Over FIRE: rounds left in a magazine an active reload made hit harder.
+	/// Inside FIRE: rounds left in a magazine an active reload made hit harder.
 	///
 	/// `{rounds} / {magazine} · boosted`
 	fn hunt_rounds_boosted(&self, rounds: i64, magazine: i64) -> String;
@@ -845,7 +837,7 @@ pub trait Messages: Send + Sync {
 	///
 	/// `Empty: press FIRE to reload`
 	fn hunt_teach_empty(&self) -> &'static str;
-	/// The first practice hunt's first lesson, in the caption under the crosshair. It goes once a blow lands.
+	/// The first practice hunt's first lesson, on the words slip at the top of the screen. It goes once a blow lands.
 	///
 	/// `Centre it and press FIRE`
 	fn hunt_teach_fire(&self) -> &'static str;
@@ -2164,7 +2156,7 @@ impl Messages for En {
 	}
 
 	fn armory_art_note(&self) -> &'static str {
-		"An art is never bought. Your reaper learns it by absorbing the creatures that carry it, and each one it absorbs takes it deeper. In a hunt, pick it on the weapon rail and fire: it flies at the crosshair."
+		"An art is never bought. Your reaper learns it by absorbing the creatures that carry it, and each one it absorbs takes it deeper. In a hunt, pick its mark beside FIRE and fire: it flies at the crosshair."
 	}
 
 	fn armory_art_rank(&self, rank: i64) -> String {
@@ -3174,7 +3166,7 @@ impl Messages for En {
 
 	fn hunt_art_learned(&self, art: &str) -> String {
 		format!(
-			"Your reaper has learned {art}. In a hunt, pick it on the rail and fire to throw it."
+			"Your reaper has learned {art}. In a hunt, pick its mark beside FIRE and fire to throw it."
 		)
 	}
 
@@ -3198,10 +3190,6 @@ impl Messages for En {
 		"It burns"
 	}
 
-	fn hunt_cadence(&self, hits: i64) -> String {
-		format!("Cadence ×{hits}")
-	}
-
 	fn hunt_captured(&self) -> &'static str {
 		"Captured"
 	}
@@ -3223,7 +3211,7 @@ impl Messages for En {
 	}
 
 	fn hunt_empty(&self) -> &'static str {
-		"Empty · press FIRE"
+		"Empty"
 	}
 
 	fn hunt_escaped_lapsed(&self) -> &'static str {
@@ -3331,7 +3319,7 @@ impl Messages for En {
 	}
 
 	fn hunt_how_weapons(&self) -> &'static str {
-		"Tap the rail to change weapons: the pistol, the bone knife, your class weapon and your art."
+		"Tap a weapon's mark to draw it: the pistol, the bone knife, your class weapon or your art."
 	}
 
 	fn hunt_in_reach(&self) -> &'static str {
@@ -3562,8 +3550,8 @@ impl Messages for En {
 		"Reloading"
 	}
 
-	fn hunt_resolve(&self) -> &'static str {
-		"Resolve"
+	fn hunt_resolve_of(&self, left: i64, most: i64) -> String {
+		format!("Resolve {left} of {most}")
 	}
 
 	fn hunt_retreat(&self) -> &'static str {
@@ -3576,18 +3564,6 @@ impl Messages for En {
 
 	fn hunt_ring_drawing_breath(&self) -> &'static str {
 		"Amber · hold still"
-	}
-
-	fn hunt_ring_open(&self) -> &'static str {
-		"Open · attack"
-	}
-
-	fn hunt_ring_stunned(&self) -> &'static str {
-		"Blue · dive in"
-	}
-
-	fn hunt_ring_weakened(&self) -> &'static str {
-		"Gold · throw an orb"
 	}
 
 	fn hunt_rounds(&self, rounds: i64, magazine: i64) -> String {

@@ -1,12 +1,11 @@
-//! The thumbs' half of a hunt: FIRE under the right thumb, with the weapon
-//! rail and what the weapon in hand has left above it; ORB under the left,
-//! ringed by the soul it has; and a caption under the crosshair that says
-//! what the ring means, what the orb is doing, or, in a first practice, the
-//! one thing to learn next. The Flutter `HuntControls`.
+//! The thumbs' half of a hunt: ORB under the left, ringed by the soul it
+//! has; FIRE under the right, with what the weapon in hand has left; and the
+//! weapons between them. They stand in one band along the foot of the screen,
+//! so nothing covers the weapon in the reaper's hand over it.
 //!
 //! The phone aims; these only say when. They are read over a camera's
-//! picture of any brightness, so every word sits on a dark scrim, and every
-//! state is said in words as well as in colour.
+//! picture of any brightness, so every word is on opaque ink or paper, and
+//! every state is said in words or shape as well as in colour.
 
 use std::f64::consts::FRAC_PI_2;
 use std::f64::consts::TAU;
@@ -16,21 +15,16 @@ use reapers_rules::Archetype;
 use reapers_rules::Arsenal;
 use reapers_rules::ArtSkill;
 use reapers_rules::BladeRules;
-use reapers_rules::CaptureGrade;
 use reapers_rules::CaptureRules;
 use reapers_rules::GunRules;
-use reapers_rules::HuntPhase;
 use reapers_rules::HuntSim;
-use reapers_rules::HuskRing;
 use reapers_rules::OrbBlock;
-use reapers_rules::OrbStage;
-use reapers_rules::OrbView;
 use reapers_rules::Vec3;
 use reapers_rules::WeaponKind;
 
 use super::controller::HuntController;
-use super::lessons::Prompt;
-use super::overlay::Sight;
+use super::hud::paper_slip;
+use super::overlay::ORB_GOLD;
 use super::overlay::Sketch;
 use super::overlay::colour;
 use super::pose::LivePose;
@@ -40,47 +34,39 @@ use crate::lookups::weapon_name;
 use crate::render::pointer::Gesture;
 use crate::theme::ASH;
 use crate::theme::BONE;
-use crate::theme::INK;
+use crate::theme::KEY;
+use crate::theme::PAPER;
 use crate::theme::Rgb;
+use crate::theme::Step;
 use crate::theme::WOUND;
-use crate::ui::body;
-use crate::ui::display;
+use crate::theme::seed_for;
+use crate::theme::space;
+use crate::theme::stroke;
+use crate::ui::display_words;
 use crate::ui::figure;
-use crate::ui::gap;
-use crate::ui::label;
+use crate::ui::ink::Ink;
+use crate::ui::ink::Mark;
+use crate::ui::ink::Plate;
+use crate::ui::ink::Recipe;
 
 /// The smallest a thumb button is drawn, across, in points.
 pub const BUTTON: f64 = 92.0;
 
-/// The gold of a husk weak enough for an orb, and of an excellent throw.
-pub const ORB_GOLD: Rgb = Rgb::from_hex(0x00E9_C25C);
-
 /// The side of the square a thumb button and its dial are drawn in: wide
 /// enough for the active-reload band and orb cost notch without clipping.
-const DIAL: f64 = BUTTON + 32.0;
+pub const DIAL: f64 = BUTTON + 28.0;
 /// The radius of the dial's ring, just outside the button.
 const DIAL_RADIUS: f64 = BUTTON / 2.0 + 7.0;
 /// How thick the dial's ring is.
 const DIAL_WIDTH: f64 = 5.0;
-/// The smallest a touch target is, either way, in points.
-const TARGET: f64 = 48.0;
 /// How opaque the ground under every word over the room is: enough that
 /// the words hold over the brightest room, or the reaper's bone-white arms.
 const GROUND_ALPHA: f64 = 0.9;
 /// The ink every word over the room sits on, at `GROUND_ALPHA`.
 pub const SCRIM: &str = "bg-[#16121ae6]";
-/// How much of a state's colour a lit button's ground carries.
-const TINT: f64 = 0.25;
 /// The contrast every word over the room holds at the worst, with white
 /// behind its ground: WCAG's for body text.
 const LEGIBLE: f64 = 4.5;
-/// The amber of a husk drawing breath.
-const AMBER: Rgb = Rgb::from_hex(0x00E3_A23B);
-/// The blue of a stunned husk.
-const STUN_BLUE: Rgb = Rgb::from_hex(0x006F_A9E6);
-/// How long the caption keeps saying how an orb ended, in ticks.
-const ORB_AFTERWORD_TICKS: i64 = 60;
-
 /// Whether a point, from 0 to 1 across and down the view, falls on ORB.
 pub fn orb_area(x: f64, y: f64) -> bool {
 	x <= 0.36 && y >= 0.5
@@ -140,127 +126,6 @@ pub fn slot_name(
 	}
 }
 
-/// The colour of the ring under the husk: the same signal for every reaper.
-const fn ring_colour(ring: HuskRing) -> Rgb {
-	match ring {
-		HuskRing::Open => BONE,
-		HuskRing::DrawingBreath => AMBER,
-		HuskRing::Charging => WOUND,
-		HuskRing::Stunned => STUN_BLUE,
-		HuskRing::Weakened => ORB_GOLD,
-	}
-}
-
-/// The colour of an orb thrown at `grade`.
-pub fn grade_colour(grade: CaptureGrade) -> Rgb {
-	match grade {
-		CaptureGrade::Plain => ASH,
-		CaptureGrade::Great => BONE.lerp(ORB_GOLD, 0.5),
-		CaptureGrade::Excellent => ORB_GOLD,
-	}
-}
-
-/// Whether `orb`'s story is still being told: in the air, holding the husk,
-/// or just ended. The rules keep the last orb for the rest of the hunt.
-pub fn orb_told(orb: &OrbView) -> bool {
-	let ended = match orb.stage {
-		OrbStage::BrokeFree => {
-			let pulse = orb.broke_free_on.unwrap_or(1).clamp(1, 3);
-			CaptureRules::PULSE_TICKS[pulse as usize - 1]
-		}
-		OrbStage::Missed => CaptureRules::IMPACT_TICK,
-		_ => return true,
-	};
-	orb.ticks < ended + ORB_AFTERWORD_TICKS
-}
-
-/// One line under the crosshair.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Caption {
-	pub text: String,
-	pub colour: Rgb,
-	/// Whether it teaches, rather than reports.
-	pub teaching: bool,
-}
-
-/// What the caption under the crosshair says: the orb's story while one is
-/// being told; the ring's meaning while the husk is fought, unless the
-/// player has `lesson` to learn and the husk is not about to strike.
-pub fn caption(words: &dyn Messages, sim: &HuntSim, lesson: Option<Prompt>) -> Option<Caption> {
-	if let Some(orb) = sim.orb().filter(orb_told) {
-		let text = match orb.stage {
-			OrbStage::Flight => words.hunt_orb_flight().to_owned(),
-			OrbStage::Drawing => words.hunt_orb_drawing().to_owned(),
-			OrbStage::Falling => words.hunt_orb_falling().to_owned(),
-			OrbStage::Pulsing => words.hunt_orb_pulse(orb.pulses.max(1)),
-			OrbStage::Breath => words.hunt_orb_breath().to_owned(),
-			OrbStage::Captured => {
-				match orb.grade {
-					CaptureGrade::Excellent => words.hunt_throw_excellent().to_owned(),
-					CaptureGrade::Great => words.hunt_throw_great().to_owned(),
-					CaptureGrade::Plain => words.hunt_throw_plain().to_owned(),
-				}
-			}
-			OrbStage::BrokeFree => words.hunt_orb_broke_free().to_owned(),
-			OrbStage::Missed => words.hunt_orb_missed().to_owned(),
-		};
-		let colour = match orb.stage {
-			OrbStage::BrokeFree => WOUND,
-			OrbStage::Missed => ASH,
-			_ => grade_colour(orb.grade),
-		};
-		return Some(Caption {
-			text,
-			colour,
-			teaching: false,
-		});
-	}
-
-	if !matches!(
-		sim.phase(),
-		HuntPhase::Fight
-			| HuntPhase::Windup
-			| HuntPhase::Shriek
-			| HuntPhase::Charge
-			| HuntPhase::Broken
-	) {
-		return None;
-	}
-
-	let ring = sim.ring();
-	let danger = matches!(ring, HuskRing::DrawingBreath | HuskRing::Charging);
-	if let Some(lesson) = lesson.filter(|_| !danger) {
-		return Some(Caption {
-			text: lesson.text(words).to_owned(),
-			colour: BONE,
-			teaching: true,
-		});
-	}
-	let text = match ring {
-		HuskRing::Open => words.hunt_ring_open(),
-		HuskRing::DrawingBreath => words.hunt_ring_drawing_breath(),
-		HuskRing::Charging => words.hunt_ring_charging(),
-		HuskRing::Stunned => words.hunt_ring_stunned(),
-		HuskRing::Weakened => words.hunt_ring_weakened(),
-	};
-
-	Some(Caption {
-		text: text.to_owned(),
-		colour: ring_colour(ring),
-		teaching: false,
-	})
-}
-
-/// The words beside the crosshair, for the two states a shape alone does
-/// not explain.
-pub fn sight_words(words: &dyn Messages, sight: Sight, light: Rgb) -> Option<(&str, Rgb)> {
-	match sight {
-		Sight::Seal => Some((words.hunt_sight_seal(), light)),
-		Sight::TooFar => Some((words.hunt_sight_too_far(), ASH)),
-		Sight::Off | Sight::On => None,
-	}
-}
-
 /// Why an orb cannot be thrown right now, in words.
 fn orb_reason(words: &dyn Messages, block: OrbBlock) -> String {
 	match block {
@@ -272,55 +137,25 @@ fn orb_reason(words: &dyn Messages, block: OrbBlock) -> String {
 }
 
 /// What the weapon in hand has left, and whether it is ready.
-fn readout(words: &dyn Messages, sim: &HuntSim, light: Rgb, aim: Vec3) -> (String, Rgb) {
+fn readout(words: &dyn Messages, sim: &HuntSim, aim: Vec3) -> String {
 	if sim.draw_ticks_left() > 0 {
-		return (words.hunt_drawing().to_owned(), ASH);
+		return words.hunt_drawing().to_owned();
 	}
-	let reach = sim.in_reach(aim);
-
 	match Arsenal::archetype_of(sim.selected_slot()) {
-		Some(Archetype::Gun) if sim.reload_jammed() => (words.hunt_jammed().to_owned(), WOUND),
-		Some(Archetype::Gun) if sim.in_active_reload() => {
-			(words.hunt_reload_now().to_owned(), ORB_GOLD)
-		}
-		Some(Archetype::Gun) if sim.reloading() => (words.hunt_reloading().to_owned(), BONE),
-		Some(Archetype::Gun) if sim.rounds() == 0 => (words.hunt_empty().to_owned(), WOUND),
+		Some(Archetype::Gun) if sim.reload_jammed() => words.hunt_jammed().to_owned(),
+		Some(Archetype::Gun) if sim.in_active_reload() => words.hunt_reload_now().to_owned(),
+		Some(Archetype::Gun) if sim.reloading() => words.hunt_reloading().to_owned(),
+		Some(Archetype::Gun) if sim.rounds() == 0 => words.hunt_empty().to_owned(),
 		Some(Archetype::Gun) if sim.magazine_boosted() => {
-			(
-				words.hunt_rounds_boosted(sim.rounds(), GunRules::ROUNDS),
-				ORB_GOLD,
-			)
+			words.hunt_rounds_boosted(sim.rounds(), GunRules::ROUNDS)
 		}
-		Some(Archetype::Gun) => (words.hunt_rounds(sim.rounds(), GunRules::ROUNDS), BONE),
-		Some(Archetype::Blade) => {
-			(
-				words.hunt_dives(sim.dive_charges()),
-				if reach { light } else { BONE },
-			)
-		}
-		Some(Archetype::Heavy) if reach => (words.hunt_in_reach().to_owned(), light),
-		Some(Archetype::Heavy) => (words.hunt_out_of_reach().to_owned(), ASH),
-		Some(Archetype::Art) => (words.hunt_throws(sim.art_charges()), BONE),
-		None => (String::new(), ASH),
+		Some(Archetype::Gun) => words.hunt_rounds(sim.rounds(), GunRules::ROUNDS),
+		Some(Archetype::Blade) => words.hunt_dives(sim.dive_charges()),
+		Some(Archetype::Heavy) if sim.in_reach(aim) => words.hunt_in_reach().to_owned(),
+		Some(Archetype::Heavy) => words.hunt_out_of_reach().to_owned(),
+		Some(Archetype::Art) => words.hunt_throws(sim.art_charges()),
+		None => String::new(),
 	}
-}
-
-/// A word over the room: small capitals on a dark scrim.
-fn tag(text: &str, size: u32, colour: Rgb) -> Element {
-	View()
-		.class(format!("px-2 py-[3px] rounded-[4px] {SCRIM}"))
-		.child(label(text, size, legible(colour, INK)))
-}
-
-/// A lit button's ground: `colour` mixed into the ink, so that the words
-/// on it hold whatever is behind.
-fn tinted(colour: Rgb) -> Rgb {
-	INK.lerp(colour, TINT)
-}
-
-/// The class for a ground of `colour`, at `GROUND_ALPHA`.
-fn ground(colour: Rgb) -> String {
-	format!("bg-[{}]", colour.hex_alpha(GROUND_ALPHA))
 }
 
 /// Precomputed sRGB-to-linear luminance lookup table for 8-bit colour channels,
@@ -387,7 +222,7 @@ fn segments(sketch: &mut Sketch, count: i64, lit: i64, part: f64, paint: Rgb) {
 			DIAL_RADIUS,
 			start,
 			sweep,
-			colour(BONE, 0.18),
+			colour(PAPER, 0.3),
 			DIAL_WIDTH,
 		);
 		let fill = match index.cmp(&lit) {
@@ -411,7 +246,7 @@ fn segments(sketch: &mut Sketch, count: i64, lit: i64, part: f64, paint: Rgb) {
 /// A dial that fills clockwise from twelve o'clock.
 fn sweep(sketch: &mut Sketch, fraction: f64, paint: Rgb) {
 	let centre = (DIAL / 2.0, DIAL / 2.0);
-	sketch.ring(centre, DIAL_RADIUS, colour(BONE, 0.18), DIAL_WIDTH);
+	sketch.ring(centre, DIAL_RADIUS, colour(PAPER, 0.3), DIAL_WIDTH);
 	sketch.arc(
 		centre,
 		DIAL_RADIUS,
@@ -424,7 +259,7 @@ fn sweep(sketch: &mut Sketch, fraction: f64, paint: Rgb) {
 
 /// The ring round FIRE: the rounds left, a reload and its bright band, the
 /// knife's dives, the class weapon's reach, or the art's next throw.
-fn fire_dial(sim: &HuntSim, light: Rgb, aim: Vec3) -> Sketch {
+fn fire_dial(sim: &HuntSim, spot: Rgb, aim: Vec3) -> Sketch {
 	let mut sketch = Sketch::default();
 	let centre = (DIAL / 2.0, DIAL / 2.0);
 	if sim.draw_ticks_left() > 0 {
@@ -439,7 +274,7 @@ fn fire_dial(sim: &HuntSim, light: Rgb, aim: Vec3) -> Sketch {
 			let band_from = share(GunRules::ACTIVE_FROM_TICK);
 			let band_to = share(GunRules::ACTIVE_UNTIL_TICK + 1);
 			let jammed = sim.reload_jammed();
-			sketch.ring(centre, DIAL_RADIUS, colour(BONE, 0.18), DIAL_WIDTH);
+			sketch.ring(centre, DIAL_RADIUS, colour(PAPER, 0.3), DIAL_WIDTH);
 			sketch.arc(
 				centre,
 				DIAL_RADIUS,
@@ -449,7 +284,7 @@ fn fire_dial(sim: &HuntSim, light: Rgb, aim: Vec3) -> Sketch {
 				DIAL_WIDTH + 6.0,
 			);
 			let progress = sim.reload_progress().clamp(0.0, 1.0);
-			let paint = if jammed { WOUND } else { BONE };
+			let paint = if jammed { WOUND } else { PAPER };
 			sketch.arc(
 				centre,
 				DIAL_RADIUS,
@@ -463,14 +298,14 @@ fn fire_dial(sim: &HuntSim, light: Rgb, aim: Vec3) -> Sketch {
 				centre.0 + DIAL_RADIUS * angle.cos(),
 				centre.1 + DIAL_RADIUS * angle.sin(),
 			);
-			sketch.dot(head, 6.0, colour(Rgb(0x02, 0x02, 0x03), 0.8));
+			sketch.dot(head, 6.0, colour(KEY, 1.0));
 			sketch.dot(head, 4.5, colour(paint, 1.0));
 		}
 		Some(Archetype::Gun) => {
 			let paint = if sim.magazine_boosted() {
 				ORB_GOLD
 			} else {
-				BONE
+				PAPER
 			};
 			segments(&mut sketch, GunRules::ROUNDS, sim.rounds(), 0.0, paint);
 		}
@@ -480,7 +315,7 @@ fn fire_dial(sim: &HuntSim, light: Rgb, aim: Vec3) -> Sketch {
 				BladeRules::DIVE_CHARGES,
 				sim.dive_charges(),
 				sim.dive_recharge(),
-				light,
+				spot,
 			);
 		}
 		Some(Archetype::Heavy) => {
@@ -492,7 +327,7 @@ fn fire_dial(sim: &HuntSim, light: Rgb, aim: Vec3) -> Sketch {
 				} else {
 					1.0
 				},
-				if reach { light } else { ASH },
+				if reach { spot } else { ASH },
 			);
 		}
 		Some(Archetype::Art) => {
@@ -503,7 +338,7 @@ fn fire_dial(sim: &HuntSim, light: Rgb, aim: Vec3) -> Sketch {
 					charges,
 					sim.art_charges(),
 					1.0 - sim.art_recharge(),
-					BONE,
+					PAPER,
 				);
 			}
 		}
@@ -530,20 +365,70 @@ fn orb_dial(sim: &HuntSim, ready: bool) -> Sketch {
 			centre.0 + dx * (DIAL_RADIUS + 6.0),
 			centre.1 + dy * (DIAL_RADIUS + 6.0),
 		),
-		colour(BONE, 0.9),
+		colour(PAPER, 0.9),
 		2.0,
 	);
 	sketch
 }
 
-/// A thumb button inside its dial.
+/// A thumb button inside its dial, the dial over a key ground of its own so
+/// its arcs hold over any room.
 fn dialled(dial: Sketch, button: Element) -> Element {
+	let mut ground = Sketch::default();
+	ground.ring(
+		(DIAL / 2.0, DIAL / 2.0),
+		DIAL_RADIUS,
+		colour(KEY, 0.9),
+		DIAL_WIDTH + 5.0,
+	);
+	let paths = ground.into_paths().into_iter().chain(dial.into_paths());
+	let mut drawn = Sketch::default();
+	drawn.extend(paths);
 	View()
 		.class(format!(
 			"relative w-[{DIAL}px] h-[{DIAL}px] items-center justify-center"
 		))
-		.child(dial.into_view(DIAL, DIAL))
+		.child(drawn.into_view(DIAL, DIAL))
 		.child(button)
+}
+
+/// A thumb button's disc in `ground`, with a rough ring in `ink`, and, where
+/// the button takes `presses` of its own, a hatch in `ink` while it is held.
+fn disc(ground: Rgb, ink: Rgb, presses: bool, seed: &str) -> (String, Element) {
+	let (side, middle) = (BUTTON as f32, BUTTON as f32 / 2.0);
+	let seed = seed_for(seed);
+	let radius = middle - 2.0;
+	let inside: Vec<(f32, f32)> = (0..12)
+		.map(|step| {
+			let angle = std::f32::consts::TAU * step as f32 / 12.0;
+			(
+				middle + (radius - 5.0) * angle.cos(),
+				middle + (radius - 5.0) * angle.sin(),
+			)
+		})
+		.collect();
+	let plate = Plate::new(side, side)
+		.stroke(
+			&Recipe::once(Mark::hatch(&inside, 7.0, 60), seed.wrapping_add(1)),
+			Ink::Current,
+			1.2,
+		)
+		.stroke(
+			&Recipe::twice(Mark::circle(middle, middle, radius), seed),
+			ink,
+			stroke::PRIMARY,
+		)
+		.over();
+	let class = format!(
+		"relative w-[{BUTTON}px] h-[{BUTTON}px] rounded-full items-center justify-center bg-[{}] text-[#00000000] {}",
+		ground.hex(),
+		if presses {
+			format!("active:text-[{}]", ink.hex())
+		} else {
+			String::new()
+		}
+	);
+	(class, plate)
 }
 
 /// Everything the thumbs' controls are drawn from.
@@ -555,12 +440,10 @@ pub struct Thumbs<'a> {
 	pub carried: [bool; Arsenal::SLOTS],
 	/// The class weapon.
 	pub weapon: WeaponKind,
-	/// The husk's light.
-	pub light: Rgb,
+	/// The reaper's spot.
+	pub spot: Rgb,
 	/// Where the crosshair points.
 	pub aim: Vec3,
-	/// What the caption teaches, in a first practice.
-	pub lesson: Option<Prompt>,
 	/// False for a hunt that plays itself: the controls show and cannot be
 	/// pressed.
 	pub touchable: bool,
@@ -568,201 +451,150 @@ pub struct Thumbs<'a> {
 	pub on_slot: fn(usize),
 }
 
-/// The controls over a fight, for a thumb.
+/// The controls over a fight, for a thumb: one band along the foot of the
+/// screen, ORB to the left, FIRE to the right and the weapons between them,
+/// and nothing above it. The weapon in the reaper's hand rests over the band
+/// (see [`super::layout`]).
 pub fn controls(words: &dyn Messages, thumbs: &Thumbs) -> Element {
-	let mut view = View().class("absolute inset-0");
-	let sight = Sight::of(thumbs.sim, thumbs.aim);
-	if thumbs.sim.phase() != HuntPhase::Stalk
-		&& let Some((text, paint)) = sight_words(words, sight, thumbs.light)
-	{
-		// Beside the crosshair, on the right of the middle of the view.
-		view = view.child(
-			View()
-				.class("absolute inset-0 flex-row items-center")
-				.aria_hidden(true)
-				.child(View().class("flex-1"))
-				.child(
-					View()
-						.class("flex-1 items-start pl-[30px]")
-						.test_id("hunt-sight")
-						.child(tag(text, 11, paint)),
-				),
-		);
-	}
-	if let Some(line) = caption(words, thumbs.sim, thumbs.lesson) {
-		// The caption sits under the crosshair, where the eye already is.
-		let words_of_it = if line.teaching {
-			View()
-				.class(format!(
-					"max-w-[300px] px-4 py-2 rounded-[6px] border border-[{}] {SCRIM} items-center",
-					BONE.hex_alpha(0.6)
-				))
-				.child(
-					body(line.text, 15, legible(line.colour, INK))
-						.class("text-center font-semibold"),
-				)
-		} else {
-			View()
-				.class(format!(
-					"flex-row items-center gap-2 px-3 py-[5px] rounded-full {SCRIM}"
-				))
-				.child(View().class(format!("w-2 h-2 rounded-full bg-[{}]", line.colour.hex())))
-				.child(label(&line.text, 12, legible(line.colour, INK)))
-		};
-		view = view.child(
-			View()
-				.class("absolute left-6 right-6 top-[55%] items-center")
-				.test_id(if line.teaching {
-					"hunt-lesson"
-				} else {
-					"hunt-caption"
-				})
-				.aria_live(leptoskit::native::Live::Polite)
-				.child(words_of_it),
-		);
-	}
-	view.child(orb(words, thumbs.sim))
+	View()
+		.class("absolute inset-0")
+		.child(orb(words, thumbs.sim))
+		.child(rail(words, thumbs))
 		.child(fire(words, thumbs))
 }
 
 fn orb(words: &dyn Messages, sim: &HuntSim) -> Element {
 	let block = sim.orb_block();
-	let ready = block.is_none();
 	let soul = sim.soul().floor() as i64;
-	let paint = if ready { ORB_GOLD } else { ASH };
-	let state = block.map_or_else(
-		|| words.hunt_orb_ready().to_owned(),
-		|block| orb_reason(words, block),
-	);
-	let under = if ready { tinted(ORB_GOLD) } else { INK };
-	let mut button = View()
-		.class(format!(
-			"w-[{BUTTON}px] h-[{BUTTON}px] rounded-full border-2 items-center justify-center {} border-[{}]",
-			ground(under),
-			paint.hex()
-		))
+	let (class, plate) = disc(PAPER, KEY, false, "hunt-orb");
+	let button = View()
+		.class(class)
 		.role(leptoskit::native::Role::Button)
 		.test_id("hunt-orb")
 		.accessibility_label(words.hunt_orb_semantics(soul))
-		.child(display(
-			words.hunt_orb(),
-			20,
-			legible(if ready { ORB_GOLD } else { BONE }, under),
+		.aria_description(block.map_or_else(
+			|| words.hunt_orb_ready().to_owned(),
+			|block| orb_reason(words, block),
 		))
-		.child(figure(soul.to_string(), 12, legible(paint, under)));
-	if let Some(block) = block {
-		button = button.aria_description(orb_reason(words, block));
-	}
+		.child(plate)
+		.child(display_words(words.hunt_orb(), Step::S5.size(), KEY))
+		.child(figure(soul.to_string(), Step::S2.size(), KEY));
 	// ORB is heard by the view's gestures: the whole lower left is its hold.
 	View()
-		.class("absolute left-3 bottom-4 pb-safe items-center")
-		.child(
-			View()
-				.test_id("hunt-orb-state")
-				.child(tag(&state, 11, paint)),
-		)
-		.child(gap(4))
-		.child(dialled(orb_dial(sim, ready), button))
+		.class("absolute left-3 bottom-4 pb-safe")
+		.child(dialled(orb_dial(sim, block.is_none()), button))
 }
 
 fn fire(words: &dyn Messages, thumbs: &Thumbs) -> Element {
 	let sim = thumbs.sim;
-	let art = sim.stats().art;
-	// Two to a row, so the rail stays below the caption and above ORB.
-	let mut rail = View().class("flex-row flex-wrap justify-end gap-1 max-w-[300px]");
-	for index in (0..Arsenal::SLOTS).filter(|&index| thumbs.carried[index]) {
-		rail = rail.child(chip(words, thumbs, index, art));
-	}
-	let (text, paint) = readout(words, sim, thumbs.light, thumbs.aim);
-	let window = sim.in_active_reload();
+	let text = readout(words, sim, thumbs.aim);
 	let ready = sim.cooldown_ticks() == 0 && !sim.reloading() && sim.draw_ticks_left() == 0;
-	let edge = if window {
-		ORB_GOLD
-	} else if ready {
-		thumbs.light
-	} else {
-		ASH
-	};
-	let under = if window {
-		tinted(ORB_GOLD)
-	} else if ready {
-		tinted(thumbs.light)
-	} else {
-		INK
-	};
+	let held = ready || sim.in_active_reload();
+	let (class, plate) = disc(KEY, if held { PAPER } else { ASH }, true, "hunt-fire");
 	let mut button = Pressable(words.hunt_fire())
-		.class(format!(
-			"w-[{BUTTON}px] h-[{BUTTON}px] rounded-full border-2 items-center justify-center {} border-[{}]",
-			ground(under),
-			edge.hex()
-		))
+		.class(class)
 		.test_id("hunt-fire")
 		.accessibility_label(words.hunt_fire_semantics(&slot_name(
 			words,
 			thumbs.slot,
 			thumbs.weapon,
-			art,
+			sim.stats().art,
 		)))
 		.aria_description(text.clone())
-		.child(display(
-			words.hunt_fire(),
-			20,
-			legible(if window { ORB_GOLD } else { BONE }, under),
-		));
+		.child(plate)
+		.child(display_words(words.hunt_fire(), Step::S5.size(), PAPER))
+		.child(
+			View()
+				.class("max-w-[80px]")
+				.test_id("hunt-readout")
+				.child(figure(text, Step::S2.size(), PAPER).class("text-center")),
+		);
 	if thumbs.touchable {
 		button = button.on_press(thumbs.on_fire);
 	}
 	View()
-		.class("absolute right-3 bottom-4 pb-safe items-end")
-		.child(rail)
-		.child(gap(8))
-		.child(
-			View()
-				.class("items-center")
-				.child(View().test_id("hunt-readout").child(tag(&text, 12, paint)))
-				.child(gap(4))
-				.child(dialled(fire_dial(sim, thumbs.light, thumbs.aim), button)),
-		)
-		.into_view()
+		.class("absolute right-3 bottom-4 pb-safe")
+		.child(dialled(
+			fire_dial(sim, thumbs.spot, thumbs.aim),
+			button.into_view(),
+		))
 }
 
-/// One slot on the rail: its name, and whether it is in hand, in words and
-/// in light.
+/// The weapons, two to a row between the dials, under the name of the one in
+/// hand. Where the dials leave too little room for two they stand in one
+/// column.
+fn rail(words: &dyn Messages, thumbs: &Thumbs) -> Element {
+	let art = thumbs.sim.stats().art;
+	let mut slots = View().class(format!(
+		"flex-row flex-wrap justify-center gap-[6px] max-w-[{}px]",
+		2 * space::TARGET + 6
+	));
+	for index in (0..Arsenal::SLOTS).filter(|&index| thumbs.carried[index]) {
+		slots = slots.child(chip(words, thumbs, index, art));
+	}
+	let name = slot_name(words, thumbs.slot, thumbs.weapon, art);
+	let side = DIAL as u32 + space::S3;
+	View()
+		.class(format!(
+			"absolute left-[{side}px] right-[{side}px] bottom-4 pb-safe items-center gap-1"
+		))
+		.test_id("hunt-rail")
+		.child(
+			paper_slip("hunt-weapon")
+				.class("px-[6px] py-[1px] max-w-full")
+				.test_id("hunt-weapon")
+				.aria_hidden(true)
+				.child(figure(name, Step::S2.size(), KEY).class("text-center")),
+		)
+		.child(slots)
+}
+
+/// One slot: the mark of what it holds. The one in hand is printed on paper.
 fn chip(words: &dyn Messages, thumbs: &Thumbs, index: usize, art: Option<ArtSkill>) -> Element {
+	const SIDE: f32 = space::TARGET as f32;
 	let name = slot_name(words, index, thumbs.weapon, art);
 	let selected = index == thumbs.slot;
 	let enabled = Arsenal::archetype_of(index) != Some(Archetype::Art) || art.is_some();
-	let (text, under, edge) = if !enabled {
-		(ASH, INK, "border-transparent".to_owned())
+	let (ground, ink) = if !enabled {
+		(KEY, ASH)
 	} else if selected {
-		(
-			BONE,
-			tinted(thumbs.light),
-			format!("border-[{}]", thumbs.light.hex()),
-		)
+		(PAPER, KEY)
 	} else {
-		(BONE, INK, "border-transparent".to_owned())
+		(KEY, PAPER)
 	};
-	let back = ground(under);
-	let mut chip = Pressable(words.hunt_slot_semantics(&name, index as i64 + 1))
+	let seed = seed_for("hunt-chip").wrapping_add(index as u32 * 31);
+	let edge = Recipe::once(Mark::frame(SIDE, SIDE, 1.5), seed);
+	let plate = Plate::new(SIDE, SIDE).stroke(
+		&Recipe::once(
+			Mark::hatch_box(3.0, 3.0, SIDE - 6.0, SIDE - 6.0, 5.0, 60),
+			seed.wrapping_add(1),
+		),
+		Ink::Current,
+		1.0,
+	);
+	let plate = if enabled {
+		plate.stroke(&edge, ink, stroke::SLIP)
+	} else {
+		plate.dashed(&edge, ink, stroke::SLIP, 4.0, 4.0)
+	};
+	let semantics = words.hunt_slot_semantics(&name, index as i64 + 1);
+	let mut chip = Pressable(semantics.clone())
 		.class(format!(
-			"flex-row items-center gap-2 min-h-[{TARGET}px] min-w-[{TARGET}px] px-3 rounded-full border {back} {edge}"
+			"relative w-[{SIDE}px] h-[{SIDE}px] items-center justify-center bg-[{}] text-[#00000000] active:text-[{}]",
+			ground.hex(),
+			ink.hex()
 		))
 		.test_id(format!("hunt-slot-{index}"))
-		.accessibility_label(words.hunt_slot_semantics(&name, index as i64 + 1))
+		.accessibility_label(semantics)
 		.aria_selected(selected)
 		.enabled(enabled && thumbs.touchable)
-		.child(figure((index + 1).to_string(), 11, legible(ASH, under)))
-		.child(label(
-			&name,
-			if selected { 13 } else { 12 },
-			legible(text, under),
-		));
+		.child(plate.over())
+		.child(super::slots::mark(index, thumbs.weapon, art, ink));
 	if enabled && thumbs.touchable {
 		let on_slot = thumbs.on_slot;
 		chip = chip.on_press(move || on_slot(index));
 	}
-	chip
+	chip.into_view()
 }
 
 #[cfg(test)]
@@ -790,13 +622,6 @@ mod tests {
 		.unwrap()
 	}
 
-	fn found(sim: &mut HuntSim) {
-		while sim.phase() == HuntPhase::Stalk {
-			let input = reapers_rules::HuntInput::still(sim.pose().direction(), 0.0);
-			sim.step(&input);
-		}
-	}
-
 	#[test]
 	fn fire_and_the_weapon_rail_are_controls_the_phone_can_press() {
 		use leptoskit_testing::Finder;
@@ -811,9 +636,8 @@ mod tests {
 						slot: 0,
 						carried: [true; 4],
 						weapon: WeaponKind::Scythe,
-						light: BONE,
+						spot: BONE,
 						aim: -sim.pose().direction(),
-						lesson: None,
 						touchable: true,
 						on_fire: || {},
 						on_slot: |_| {},
@@ -843,8 +667,6 @@ mod tests {
 			ASH,
 			WOUND,
 			ORB_GOLD,
-			AMBER,
-			STUN_BLUE,
 			white,
 			Rgb(0, 0, 0),
 			Rgb(0, 0, 255),
@@ -852,8 +674,7 @@ mod tests {
 			Rgb(0x7A, 0x3C, 0xFF),
 			Rgb(0xC8, 0xFF, 0x6A),
 		];
-		let grounds = std::iter::once(INK).chain(colours.iter().map(|&colour| tinted(colour)));
-		for under in grounds {
+		for under in [KEY] {
 			let worst = under.lerp(white, 1.0 - GROUND_ALPHA);
 			for colour in colours {
 				let words = legible(colour, under);
@@ -861,10 +682,10 @@ mod tests {
 				assert!(ratio >= LEGIBLE, "{colour:?} on {under:?}: {ratio:.2}");
 			}
 		}
-		assert_eq!(SCRIM, ground(INK), "the scrim is the ink's ground");
-		assert_eq!(legible(BONE, INK), BONE, "bone needs no lifting");
-		assert_eq!(legible(ORB_GOLD, INK), ORB_GOLD, "nor does gold on ink");
-		assert!((contrast(BONE, INK) - contrast(INK, BONE)).abs() < 1e-12);
+		assert_eq!(SCRIM, format!("bg-[{}]", KEY.hex_alpha(GROUND_ALPHA)));
+		assert_eq!(legible(BONE, KEY), BONE, "bone needs no lifting");
+		assert_eq!(legible(ORB_GOLD, KEY), ORB_GOLD, "nor does gold on ink");
+		assert!((contrast(BONE, KEY) - contrast(KEY, BONE)).abs() < 1e-12);
 	}
 
 	#[test]
@@ -913,69 +734,5 @@ mod tests {
 		assert_eq!(names[3], words.hunt_slot_no_art());
 		assert!(orb_area(0.1, 0.9));
 		assert!(!orb_area(0.9, 0.9));
-	}
-
-	#[test]
-	fn the_caption_says_what_the_ring_means() {
-		let words = En;
-		let mut sim = sim();
-		// A husk that has not been found says nothing.
-		assert!(caption(&words, &sim, None).is_none());
-		found(&mut sim);
-		assert_eq!(
-			caption(&words, &sim, None).map(|line| line.text),
-			Some(words.hunt_ring_open().to_owned())
-		);
-	}
-
-	#[test]
-	fn a_lesson_takes_the_caption_unless_the_husk_is_about_to_strike() {
-		let words = En;
-		let mut sim = sim();
-		found(&mut sim);
-		let line = caption(&words, &sim, Some(Prompt::Fire)).unwrap();
-		assert!(line.teaching);
-		assert_eq!(line.text, words.hunt_teach_fire());
-		while !matches!(sim.ring(), HuskRing::DrawingBreath | HuskRing::Charging) {
-			let input = reapers_rules::HuntInput::still(sim.pose().direction(), 0.0);
-			sim.step(&input);
-			assert!(sim.tick() < 60 * 120, "the husk draws breath in time");
-		}
-		let line = caption(&words, &sim, Some(Prompt::Fire)).unwrap();
-		assert!(!line.teaching, "a warning is never hidden by a lesson");
-	}
-
-	#[test]
-	fn an_ended_orb_is_told_for_a_moment_then_the_ring_again() {
-		let mut orb = OrbView {
-			thrown_at: 0,
-			ticks: CaptureRules::IMPACT_TICK + 10,
-			stage: OrbStage::Missed,
-			grade: CaptureGrade::Plain,
-			on_target: false,
-			pulses: 0,
-			target: Vec3::FORWARD,
-			chance: None,
-			broke_free_on: None,
-		};
-		assert!(orb_told(&orb));
-		orb.ticks = CaptureRules::IMPACT_TICK + ORB_AFTERWORD_TICKS;
-		assert!(!orb_told(&orb));
-		orb.stage = OrbStage::BrokeFree;
-		orb.broke_free_on = Some(2);
-		orb.ticks = CaptureRules::PULSE_TICKS[1] + 1;
-		assert!(orb_told(&orb));
-		orb.stage = OrbStage::Pulsing;
-		orb.ticks = 10_000;
-		assert!(orb_told(&orb), "a story under way is always told");
-	}
-
-	#[test]
-	fn every_state_of_the_sight_that_a_shape_cannot_explain_has_words() {
-		let words = En;
-		assert!(sight_words(&words, Sight::Seal, BONE).is_some());
-		assert!(sight_words(&words, Sight::TooFar, BONE).is_some());
-		assert!(sight_words(&words, Sight::On, BONE).is_none());
-		assert!(sight_words(&words, Sight::Off, BONE).is_none());
 	}
 }
