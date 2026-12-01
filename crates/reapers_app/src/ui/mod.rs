@@ -19,6 +19,7 @@ pub use ledger::ledger_notice;
 pub use ledger::ledger_page;
 pub use ledger::ledger_pip;
 pub use ledger::ledger_row;
+pub use ledger::ledger_step;
 pub use overlay::dialog;
 pub use overlay::sheet;
 pub use text::aside;

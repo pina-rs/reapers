@@ -145,6 +145,21 @@ fn leader() -> Element {
 		.aria_hidden(true)
 }
 
+/// One numbered step of a list of instructions: its numeral in a margin and
+/// its words beside it. Android sets a numeral larger with the reader's text
+/// size, so the margin holds "VII" at a third over its size, with every row's
+/// words in line, and grows past that before a numeral breaks.
+pub fn ledger_step(numeral: &str, words: &str) -> Element {
+	View()
+		.class("flex-row pb-2")
+		.child(
+			View()
+				.class("min-w-[40px] shrink-0 pr-2")
+				.child(figure(numeral, 13, ASH)),
+		)
+		.child(View().class("flex-1 min-w-0").child(body(words, 15, BONE)))
+}
+
 /// A thin bar with a name: how much of something is left, from 0 to 1.
 pub fn ledger_meter(name: &str, fraction: f64, colour: Rgb) -> Element {
 	let percent = (fraction.clamp(0.0, 1.0) * 100.0).round() as u32;
@@ -152,7 +167,7 @@ pub fn ledger_meter(name: &str, fraction: f64, colour: Rgb) -> Element {
 		.class("flex-row items-center")
 		.accessibility_label(name.to_owned())
 		.aria_value_text(format!("{percent}%"))
-		.child(View().class("w-[62px]").child(margin(name)))
+		.child(View().class("min-w-[62px] shrink-0").child(margin(name)))
 		.child(
 			View()
 				.class("relative flex-1 h-[5px]")
@@ -249,4 +264,35 @@ pub fn ledger_page(
 /// Space between entries, in layout units.
 pub fn gap(height: u32) -> Element {
 	View().class(format!("h-[{height}px]"))
+}
+
+#[cfg(test)]
+mod tests {
+	use leptoskit_testing::Finder;
+	use leptoskit_testing::WidgetTester;
+
+	use super::*;
+
+	#[test]
+	fn a_steps_numeral_never_breaks() {
+		// The tests' phone has no text size to turn up: a numeral twice as
+		// long stands in for one drawn at twice the size.
+		for numeral in ["VIIVII", "VII", "I"] {
+			let width = |row: fn(&str) -> Element| {
+				let tester = WidgetTester::new(move || row(numeral), 344.0, 200.0)
+					.expect("the numeral mounts");
+				tester.find(&Finder::text(numeral)).unwrap().frame.width
+			};
+			let needed = width(|numeral| {
+				View()
+					.class("flex-row")
+					.child(View().class("shrink-0").child(figure(numeral, 13, ASH)))
+			});
+			let given = width(|numeral| ledger_step(numeral, "Keep it in the crosshair."));
+			assert!(
+				given >= needed,
+				"{numeral} needs {needed} points and has {given}"
+			);
+		}
+	}
 }

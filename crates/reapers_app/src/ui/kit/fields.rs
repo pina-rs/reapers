@@ -353,11 +353,11 @@ impl Toggle {
 			.role(role)
 			.aria_checked(self.on)
 			.child(control)
-			.child(
-				View()
-					.class("w-[30px]")
-					.child(label(word, Step::S1.size(), word_colour)),
-			)
+			.child(View().class("min-w-[30px] shrink-0").child(label(
+				word,
+				Step::S1.size(),
+				word_colour,
+			)))
 			.child(body(self.label, 17, name).class("flex-1"));
 		if let Some(id) = self.test_id {
 			toggle = toggle.test_id(id);

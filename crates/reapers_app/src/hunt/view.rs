@@ -83,6 +83,7 @@ use crate::ui::figure;
 use crate::ui::gap;
 use crate::ui::label;
 use crate::ui::ledger_row;
+use crate::ui::ledger_step;
 
 /// How long acquisition gets before the player is offered another way in.
 /// In practice this includes the time before the first light can hang.
@@ -1900,16 +1901,7 @@ fn briefing(state: &HuntState, props: &HuntViewProps) -> Element {
 	.into_iter()
 	.enumerate()
 	{
-		column = column.child(
-			View()
-				.class("flex-row pb-2")
-				.child(View().class("w-[26px]").child(figure(
-					roman_numeral(step as i64 + 1),
-					13,
-					ASH,
-				)))
-				.child(View().class("flex-1").child(body(line, 15, BONE))),
-		);
+		column = column.child(ledger_step(&roman_numeral(step as i64 + 1), line));
 	}
 	column = column
 		.child(gap(10))
