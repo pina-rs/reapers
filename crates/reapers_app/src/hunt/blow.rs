@@ -41,6 +41,8 @@ pub const fn beat(frame: i64) -> i64 {
 /// A splat's radius on a seal and on the body, and its satellites' (§11.1).
 pub const SEAL_SPLAT: f64 = 21.0;
 pub const BODY_SPLAT: f64 = 12.0;
+/// A stab's, anywhere but a seal.
+pub const STAB_SPLAT: f64 = 17.0;
 const SATELLITE: (f64, f64) = (2.4, 6.0);
 /// The splat's key edge, and how far out of register it prints: 2 pt left
 /// and 1.5 pt down.
@@ -248,7 +250,8 @@ pub fn keep_clear(wanted: At, view: At, slip: At) -> At {
 pub struct Splat {
 	/// Where it struck, on the screen.
 	pub at: At,
-	/// Its blob's radius: [`SEAL_SPLAT`] or [`BODY_SPLAT`].
+	/// Its blob's radius: [`SEAL_SPLAT`], [`BODY_SPLAT`] or
+	/// [`STAB_SPLAT`].
 	pub radius: f64,
 	/// The way the shot travelled across the screen, as a unit vector: its
 	/// drops are thrown this way, and it wipes off from this side.

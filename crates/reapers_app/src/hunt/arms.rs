@@ -23,6 +23,7 @@ use reapers_rules::WeaponKind;
 
 use crate::render::arms::CONTACT_TICKS;
 use crate::render::arms::JAM_SECONDS;
+use crate::render::arms::STAB_KINDS;
 use crate::render::arms::STAB_SECONDS;
 use crate::render::arms::THROW_RELEASE;
 use crate::render::arms::TICKS_PER_SECOND;
@@ -68,7 +69,7 @@ pub struct Arms {
 	action_tick: i64,
 	juice: Juice,
 	hit: Option<HitView>,
-	/// Which side the next stab comes in from.
+	/// Which of the knife's stabs is next.
 	next_stab: u8,
 	/// The latest stab's tick, so a dive comes out once it has landed.
 	last_stab: i64,
@@ -214,7 +215,7 @@ impl Arms {
 		match weapon {
 			Archetype::Blade => {
 				let nth = self.next_stab;
-				self.next_stab = (nth + 1) % 2;
+				self.next_stab = (nth + 1) % STAB_KINDS;
 				self.last_stab = tick;
 				self.play(ViewAction::Stab { nth, dived }, tick);
 			}
@@ -261,7 +262,7 @@ impl Arms {
 					// Out once the window has closed and the last thrust is
 					// home.
 					let window = dive.start + BladeRules::IN_TICKS + BladeRules::WINDOW_TICKS;
-					let out = window.max(self.last_stab + STAB_CONTACT_TICKS * 2);
+					let out = window.max(self.last_stab + BladeRules::STAB_INTERVAL_TICKS);
 					if now >= out {
 						self.play(ViewAction::DiveOut, out);
 					}

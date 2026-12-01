@@ -30,10 +30,12 @@ use reapers_rules::OrbView;
 use reapers_rules::Vec3;
 use reapers_rules::WeaponKind;
 
+use crate::hunt::arms::STAB_CONTACT_TICKS;
 use crate::hunt::overlay::Sight;
 use crate::l10n::use_l10n;
 use crate::render::arms::CONTACT_TICKS;
 use crate::render::arms::RELOAD_SECONDS;
+use crate::render::arms::STAB_KINDS;
 use crate::render::arms::THROW_RELEASE;
 use crate::render::arms::TICKS_PER_SECOND;
 use crate::render::husk::HuskMood;
@@ -319,7 +321,7 @@ impl Bench {
 					self.recharge = 0.0;
 				}
 			}
-			ViewAction::Stab { .. } => self.blow(now + 5, 9, Jolt::Stab),
+			ViewAction::Stab { .. } => self.blow(now + STAB_CONTACT_TICKS, 9, Jolt::Stab),
 			ViewAction::Swing { .. } => self.blow(now + CONTACT_TICKS, 38, Jolt::Heavy(HEAVY)),
 			ViewAction::Strike => self.blow(now, 38, Jolt::Heavy(HEAVY)),
 			ViewAction::Parry => self.juice.land(Jolt::Parry, now + 5),
@@ -385,7 +387,7 @@ impl Bench {
 	/// one, or in arm's reach.
 	pub fn stab(&mut self) {
 		let nth = self.stabs;
-		self.stabs = (self.stabs + 1) % 3;
+		self.stabs = (self.stabs + 1) % STAB_KINDS;
 		let dived = self.dived();
 		self.play(ViewAction::Stab { nth, dived });
 	}

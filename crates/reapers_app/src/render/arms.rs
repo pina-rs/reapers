@@ -229,12 +229,19 @@ pub const FLOURISH_SECONDS: f32 = 0.3;
 pub const JAM_SECONDS: f32 = GunRules::JAM_TICKS as f32 / TICKS_PER_SECOND;
 /// The tick a jam stops a reload on, unless the reload it cut short says.
 const JAMMED_AT: f32 = 42.0;
-/// The knife: the rules' 13 ticks in, a 25 cm stab in 90 ms, their 18
-/// ticks out.
+/// The knife: the rules' 13 ticks in, their 18 ticks out.
 pub const DIVE_IN_SECONDS: f32 = BladeRules::IN_TICKS as f32 / TICKS_PER_SECOND;
 pub const DIVE_OUT_SECONDS: f32 = BladeRules::OUT_TICKS as f32 / TICKS_PER_SECOND;
-pub const STAB_REACH: f32 = 0.25;
-pub const STAB_SECONDS: f32 = 0.09;
+/// How long a stab takes to reach the husk from where it is coiled. It is
+/// two ticks: the knife's sound plays on the stab's own tick, heard from the
+/// next, with its attack in its first two.
+pub const STAB_SECONDS: f32 = 2.0 / TICKS_PER_SECOND;
+/// How long after a stab its hand is out again and coiled for the next: the
+/// ten ticks the rules keep between two, less what a landed one is held.
+pub const STAB_OUT_SECONDS: f32 = 5.5 / TICKS_PER_SECOND;
+/// The stabs a flurry goes through: no two in a row alike, and three to a
+/// dive, so no dive is like the last.
+pub const STAB_KINDS: u8 = 4;
 /// A heavy swing: a wind-up, then a 120° strike in 180 ms.
 pub const WIND_UP: f32 = 0.12;
 pub const STRIKE_SECONDS: f32 = 0.18;
@@ -273,12 +280,18 @@ pub fn pose(manner: Swing, action: ViewAction, since: f32, clock: f32) -> Pose {
 				manner,
 				sample(LUNGE, since / DIVE_IN_SECONDS),
 			);
+			if manner == Swing::Stab {
+				WIND_UP_IN.lay(&mut pose.arm, sample(COIL_IN, since * TICKS_PER_SECOND));
+			}
 		}
 		ViewAction::Stab { nth, dived } => {
-			if dived {
-				dive(&mut pose.arm, manner, 1.0);
-			}
-			stab(&mut pose.arm, since, nth);
+			let tick = since * TICKS_PER_SECOND;
+			dive(
+				&mut pose.arm,
+				manner,
+				if dived { 1.0 } else { sample(LEAN, tick) },
+			);
+			stab(&mut pose.arm, tick, nth, dived);
 		}
 		ViewAction::DiveOut => {
 			let out = Ease::InOut.apply(since / DIVE_OUT_SECONDS);
@@ -578,7 +591,7 @@ pub fn duration(manner: Swing, action: ViewAction) -> f32 {
 		ViewAction::ActiveReload => FLOURISH_SECONDS,
 		ViewAction::Jam => JAM_SECONDS,
 		ViewAction::DiveIn => DIVE_IN_SECONDS,
-		ViewAction::Stab { .. } => end(THRUST),
+		ViewAction::Stab { .. } => end(FLUNG) / TICKS_PER_SECOND,
 		ViewAction::DiveOut => DIVE_OUT_SECONDS,
 		ViewAction::Swing { .. } => shape(manner).end,
 		ViewAction::Strike => shape(manner).end - CONTACT,
@@ -1125,12 +1138,157 @@ fn jam(pose: &mut Pose, tick: f32, since: f32) {
 
 /// The knife's lunge in, as a share of the dive.
 const LUNGE: Keys = &[key(0.0, 0.0), eased(0.55, 1.12, Ease::Out), key(1.0, 1.0)];
-/// One stab, from the ready pose: out in 90 ms and back in 120 ms.
-const THRUST: Keys = &[
+/// The wind-up a dive with the knife ends in, in its ticks: the rules land
+/// the first stab as it arrives.
+const COIL_IN: Keys = &[
+	key(4.0, 0.0),
+	eased(BladeRules::IN_TICKS as f32, 1.0, Ease::Out),
+];
+
+/// The hand and arm moved together, as offsets: a coil, a blow.
+#[derive(Clone, Copy)]
+struct Throw {
+	/// The hand's place: right, up, away.
+	at: [f32; 3],
+	/// The hand at the wrist: pitch, yaw, roll.
+	wrist: [f32; 3],
+	/// How far the elbow drops under the hand, so that the sleeve of an arm
+	/// driven out never hides the blade.
+	elbow: [f32; 2],
+}
+
+impl Throw {
+	/// Lays `share` of it on `arm`.
+	fn lay(&self, arm: &mut ArmPose, share: f32) {
+		arm.x += self.at[0] * share;
+		arm.y += self.at[1] * share;
+		arm.z += self.at[2] * share;
+		arm.wrist_pitch += self.wrist[0] * share;
+		arm.wrist_yaw += self.wrist[1] * share;
+		arm.wrist_roll += self.wrist[2] * share;
+		arm.elbow_yaw += self.elbow[0] * share;
+		arm.elbow_pitch += self.elbow[1] * share;
+	}
+}
+
+/// A stab: how it is coiled, where it lands, and how the blade is wrenched
+/// in the wound, turned at the wrist and dragged.
+struct StabKind {
+	coil: Throw,
+	blow: Throw,
+	wrench: f32,
+	drag: [f32; 2],
+}
+
+/// The wind-up every dive ends in, whichever stab is first.
+const WIND_UP_IN: &Throw = &STABS[0].coil;
+
+/// Down from over the shoulder; up from under, hooked; straight in, the
+/// blade laid flat; across, from the other side.
+const STABS: [StabKind; STAB_KINDS as usize] = [
+	StabKind {
+		coil: Throw {
+			at: [0.0, 0.02, -0.06],
+			wrist: [0.65, 0.0, 0.2],
+			elbow: [-0.1, 0.3],
+		},
+		blow: Throw {
+			at: [0.01, -0.03, 0.24],
+			wrist: [0.3, 0.0, -0.1],
+			elbow: [-0.2, 0.45],
+		},
+		wrench: 0.7,
+		drag: [0.02, -0.02],
+	},
+	StabKind {
+		coil: Throw {
+			at: [-0.03, -0.02, -0.05],
+			wrist: [0.4, 0.0, -0.45],
+			elbow: [-0.2, 0.2],
+		},
+		blow: Throw {
+			at: [-0.11, -0.01, 0.24],
+			wrist: [0.25, 0.0, 0.9],
+			elbow: [-0.3, 0.4],
+		},
+		wrench: -0.8,
+		drag: [-0.015, 0.02],
+	},
+	StabKind {
+		coil: Throw {
+			at: [-0.02, 0.0, -0.06],
+			wrist: [0.5, 0.1, 0.35],
+			elbow: [0.0, 0.2],
+		},
+		blow: Throw {
+			at: [0.06, 0.05, 0.25],
+			wrist: [0.2, 0.3, -0.8],
+			elbow: [0.0, 0.35],
+		},
+		wrench: -0.5,
+		drag: [0.0, -0.03],
+	},
+	StabKind {
+		coil: Throw {
+			at: [-0.02, 0.04, -0.05],
+			wrist: [0.55, -0.1, -0.4],
+			elbow: [-0.2, 0.2],
+		},
+		blow: Throw {
+			at: [-0.12, 0.03, 0.24],
+			wrist: [0.2, -0.3, 1.1],
+			elbow: [-0.35, 0.4],
+		},
+		wrench: -0.7,
+		drag: [0.02, 0.01],
+	},
+];
+
+/// The tick of a stab its blow lands on.
+const LANDS: f32 = STAB_SECONDS * TICKS_PER_SECOND;
+/// The tick its hand is out again.
+const OUT: f32 = STAB_OUT_SECONDS * TICKS_PER_SECOND;
+
+// A stab's curves, in its ticks on the arms' own clock, which the hit-stop
+// holds on the tick it lands.
+
+/// The coil it starts from: let go, and gone as it lands. One pressed from
+/// rest has only its first tick to cock itself in.
+const COILED: Keys = &[key(0.0, 1.0), eased(LANDS, 0.0, Ease::In)];
+const COCKED: Keys = &[key(0.0, 0.0), eased(0.9, 0.8, Ease::Out), key(LANDS, 0.0)];
+/// How far into the dive's ready pose a stab from rest leans: in with the
+/// blow, and back with the arm let down.
+const LEAN: Keys = &[
 	key(0.0, 0.0),
-	eased(STAB_SECONDS, 1.0, Ease::Out),
-	key(STAB_SECONDS + 0.03, 0.96),
-	key(STAB_SECONDS + 0.15, 0.0),
+	eased(LANDS, 1.0, Ease::In),
+	key(OUT + 4.0, 1.0),
+	key(OUT + 13.0, 0.0),
+];
+/// The drive: slow off the mark, at its fastest into the husk, stopped dead
+/// there, and, let go by the hit-stop, sunk deeper before it is ripped out.
+const DRIVE: Keys = &[
+	key(0.0, 0.0),
+	eased(1.0, 0.3, Ease::In),
+	eased(LANDS, 1.0, Ease::Linear),
+	eased(LANDS + 0.8, 1.1, Ease::Out),
+	key(LANDS + 1.6, 1.06),
+	eased(OUT, 0.0, Ease::In),
+];
+/// The blade wrenched in the wound, and still turned as it comes out.
+const WRENCH: Keys = &[
+	key(LANDS, 0.0),
+	eased(LANDS + 1.5, 1.0, Ease::Out),
+	key(OUT - 1.0, 0.8),
+	key(OUT + 2.0, 0.0),
+];
+/// The rip out, flung back past the next stab's coil, held there shaking a
+/// moment for the next press, and let down.
+const FLUNG: Keys = &[
+	key(LANDS + 2.0, 0.0),
+	eased(OUT, 1.15, Ease::Out),
+	key(OUT + 1.5, 1.0),
+	key(OUT + 4.0, 0.95),
+	key(OUT + 13.0, 0.0),
 ];
 
 /// How far in a swing begun in a dive is held, `since` seconds into it:
@@ -1163,15 +1321,25 @@ fn dive(arm: &mut ArmPose, manner: Swing, ready: f32) {
 	}
 }
 
-fn stab(arm: &mut ArmPose, since: f32, nth: u8) {
-	let thrust = sample(THRUST, since);
-	// Each stab comes in from the other side.
-	let side = if nth % 2 == 1 { 1.0 } else { -1.0 };
-	arm.z += STAB_REACH * thrust;
-	arm.x -= (0.045 + 0.01 * side) * thrust;
-	arm.y += 0.02 * thrust;
-	arm.wrist_pitch -= 0.1 * thrust;
-	arm.wrist_roll += 0.12 * side * thrust;
+/// A stab at its `tick`, the `nth` of a flurry, from the dive's ready pose
+/// when `dived` or from rest: its coil let go into the blow, the blade
+/// wrenched and ripped back out into the coil of the stab after it.
+fn stab(arm: &mut ArmPose, tick: f32, nth: u8, dived: bool) {
+	let kind = |nth: u8| &STABS[usize::from(nth % STAB_KINDS)];
+	let (now, next) = (kind(nth), kind(nth.wrapping_add(1)));
+	now.coil
+		.lay(arm, sample(if dived { COILED } else { COCKED }, tick));
+	now.blow.lay(arm, sample(DRIVE, tick));
+	next.coil.lay(arm, sample(FLUNG, tick));
+	let wrench = sample(WRENCH, tick);
+	arm.wrist_roll += now.wrench * wrench;
+	arm.roll += now.wrench * 0.05 * wrench;
+	arm.x += now.drag[0] * wrench;
+	arm.y += now.drag[1] * wrench;
+	// The whole arm shakes with it while the blade is in.
+	let shake = (tick * 5.1).sin() * wrench * 0.03;
+	arm.wrist_yaw += shake;
+	arm.roll += 0.4 * shake;
 }
 
 /// Shares a big turn of the weapon between the arm, about the elbow, and
@@ -1525,6 +1693,99 @@ mod tests {
 			lively_pose(Swing::Sweep, swing, 0.35, 0.0, false),
 			pose(Swing::Sweep, swing, 0.35, 0.0)
 		);
+	}
+
+	/// Where a stab has the hand at its `tick`.
+	fn stabbing(nth: u8, dived: bool, tick: f32) -> [f32; 3] {
+		let stab = ViewAction::Stab { nth, dived };
+		let arm = pose(Swing::Stab, stab, tick / TICKS_PER_SECOND, 0.0).arm;
+		[arm.x, arm.y, arm.z]
+	}
+
+	/// How fast the hand of a dived stab is going at its `tick`, in metres a
+	/// second.
+	fn stab_speed(nth: u8, tick: f32) -> f32 {
+		const HALF: f32 = 0.05;
+		let (from, to) = (
+			stabbing(nth, true, tick - HALF),
+			stabbing(nth, true, tick + HALF),
+		);
+		let moved = [0, 1, 2].map(|axis| (to[axis] - from[axis]).powi(2));
+		moved.iter().sum::<f32>().sqrt() / (2.0 * HALF) * TICKS_PER_SECOND
+	}
+
+	#[test]
+	fn a_stab_is_fastest_into_the_husk_and_stopped_dead_there() {
+		for nth in 0..STAB_KINDS {
+			let drive = stabbing(nth, true, LANDS)[2] - stabbing(nth, true, 0.0)[2];
+			assert!(drive > 0.28, "stab {nth} is driven {drive} m");
+			let speed = stab_speed(nth, LANDS - 0.1);
+			assert!(speed > 10.0, "stab {nth} lands at {speed} m/s");
+			for step in 1..18 {
+				let earlier = stab_speed(nth, step as f32 * 0.1);
+				assert!(earlier <= speed * 1.05, "stab {nth}: {earlier} m/s");
+			}
+			// What is left once the hit-stop lets go sinks it a little deeper.
+			let after = stab_speed(nth, LANDS + 0.2);
+			assert!(after < 0.4 * speed, "stab {nth} goes on at {after} m/s");
+			let deepest = stabbing(nth, true, LANDS + 0.8)[2];
+			assert!(deepest > stabbing(nth, true, LANDS)[2] + 0.01);
+			// Then out, before the rules let the next one be pressed.
+			assert!(stabbing(nth, true, OUT)[2] < deepest - 0.2);
+		}
+		assert!(OUT + 5.0 > BladeRules::STAB_INTERVAL_TICKS as f32);
+		assert!(OUT < BladeRules::STAB_INTERVAL_TICKS as f32);
+	}
+
+	#[test]
+	fn a_stab_lands_within_its_sounds_attack() {
+		// `sfx/blade.ogg` is loudest at its start, in its ticks 0 and 1, and is
+		// heard from the stab's tick 1.
+		assert!((1.0..=3.0).contains(&LANDS));
+		assert_eq!(LANDS.fract(), 0.0);
+	}
+
+	#[test]
+	fn each_stab_flows_into_the_next_and_ends_exactly_where_it_began() {
+		for nth in 0..STAB_KINDS {
+			// A dive's end, and the stab before, leave it in the coil of the
+			// one that follows.
+			let stab = |nth, since| {
+				pose(
+					Swing::Stab,
+					ViewAction::Stab { nth, dived: true },
+					since,
+					0.0,
+				)
+			};
+			let flung = stab(nth, (OUT + 1.5) / TICKS_PER_SECOND);
+			let coiled = stab((nth + 1) % STAB_KINDS, 0.0);
+			let gap = arm_channels(&flung.arm)
+				.into_iter()
+				.zip(arm_channels(&coiled.arm))
+				.map(|(a, b)| (a - b).abs())
+				.fold(0.0, f32::max);
+			assert!(gap < 0.25, "stab {nth} leaves the next {gap} to make up");
+			for (dived, settled) in [
+				(false, pose(Swing::Stab, ViewAction::Idle, 0.0, 0.0)),
+				(true, pose(Swing::Stab, ViewAction::DiveOut, 0.0, 0.0)),
+			] {
+				let action = ViewAction::Stab { nth, dived };
+				let over = duration(Swing::Stab, action);
+				assert_eq!(pose(Swing::Stab, action, over, 0.0), settled);
+			}
+		}
+		let dived = pose(Swing::Stab, ViewAction::DiveIn, DIVE_IN_SECONDS, 0.0);
+		let first = pose(
+			Swing::Stab,
+			ViewAction::Stab {
+				nth: 0,
+				dived: true,
+			},
+			0.0,
+			0.0,
+		);
+		assert_eq!(dived, first);
 	}
 
 	/// The arms at the `tick` of a reload.

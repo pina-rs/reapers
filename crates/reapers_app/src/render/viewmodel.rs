@@ -1089,6 +1089,46 @@ mod tests {
 	}
 
 	#[test]
+	fn a_stab_points_at_the_sight_from_a_side_of_its_own() {
+		use crate::render::arms::STAB_KINDS;
+		use crate::render::arms::STAB_SECONDS;
+		let landed: Vec<[(f32, f32); 2]> = (0..STAB_KINDS)
+			.map(|nth| {
+				let stab = ViewAction::Stab { nth, dived: true };
+				let weapon = place(
+					Archetype::Blade,
+					&posed(Archetype::Blade, stab, STAB_SECONDS),
+				)
+				.weapon;
+				[on_phone(weapon.at), on_phone(weapon.point(KNIFE_TIP))]
+			})
+			.collect();
+		for (nth, [grip, tip]) in landed.iter().enumerate() {
+			let from_sight = (tip.0 - SIGHT.0).hypot(tip.1 - SIGHT.1);
+			assert!(
+				(40.0..180.0).contains(&from_sight),
+				"stab {nth} lands {from_sight} pt from the sight"
+			);
+			let blade = (tip.0 - grip.0).hypot(tip.1 - grip.1);
+			assert!(blade > 90.0, "stab {nth}'s blade is drawn {blade} pt long");
+			assert!(
+				tip.0 > 0.0 && tip.0 < 390.0 && grip.0 > 0.0 && grip.0 < 390.0,
+				"stab {nth} lands off the view"
+			);
+			// The next one's blade comes in at another angle.
+			let [next_grip, next_tip] = landed[(nth + 1) % landed.len()];
+			let angle = |grip: (f32, f32), tip: (f32, f32)| (tip.1 - grip.1).atan2(tip.0 - grip.0);
+			let between = (angle(*grip, *tip) - angle(next_grip, next_tip))
+				.abs()
+				.to_degrees();
+			assert!(
+				between > 30.0,
+				"stab {nth} and the next are {between}° apart"
+			);
+		}
+	}
+
+	#[test]
 	fn the_scythe_is_over_the_middle_when_it_lands() {
 		// A phone held upright, about 390 by 844 points.
 		let aspect = 390.0 / 844.0;

@@ -51,12 +51,12 @@ impl Jolt {
 		match self {
 			Self::Shot => 0.1,
 			Self::SealShot | Self::ArtHit => 0.2,
-			Self::Stab | Self::OrbImpact => 0.4,
+			Self::OrbImpact => 0.4,
 			Self::Heavy(kind) if heft(kind) == 0 => 0.45,
 			Self::Heavy(_) => 0.55,
 			Self::Parry => 0.3,
 			Self::Kill | Self::OrbBreak => 0.7,
-			Self::Struck => 0.5,
+			Self::Stab | Self::Struck => 0.5,
 		}
 	}
 
@@ -203,8 +203,8 @@ mod tests {
 	#[test]
 	fn trauma_stacks_drains_and_shakes_with_its_square() {
 		let mut juice = Juice::default();
-		juice.land(Jolt::Stab, 0);
-		juice.land(Jolt::Stab, 0);
+		juice.land(Jolt::OrbImpact, 0);
+		juice.land(Jolt::OrbImpact, 0);
 		assert!((juice.trauma_at(0.0) - 0.8).abs() < 1.0e-6);
 		// Drains at 1.5 a second: gone in under 0.6 s.
 		assert!(juice.trauma_at(36.0) < 1.0e-6);

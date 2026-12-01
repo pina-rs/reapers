@@ -55,6 +55,7 @@ use reapers_rules::OrbView;
 use reapers_rules::WeaponKind;
 use reapers_world::pose::to_platform;
 
+use crate::hunt::arms::STAB_CONTACT_TICKS;
 use crate::hunt::blow;
 use crate::hunt::blow::TagLook;
 use crate::hunt::marks;
@@ -81,6 +82,8 @@ use crate::render::turn::rotate;
 use crate::render::turn::sub;
 use crate::render::turn::view_turn;
 use crate::render::viewmodel::Counts;
+use crate::render::viewmodel::DRUM;
+use crate::render::viewmodel::KNIFE_TIP;
 use crate::render::viewmodel::MUZZLE;
 use crate::render::viewmodel::VIEWMODEL_FOV;
 use crate::render::viewmodel::ViewmodelRig;
@@ -232,6 +235,8 @@ struct Landed {
 	from_husk: Point,
 	/// The way the shot crossed the screen, as a unit vector.
 	toward: marks::At,
+	/// Its splat's radius.
+	radius: f64,
 	/// Where the middle of its tag stands before it rises, and the slip's
 	/// size.
 	tag: marks::At,
@@ -536,15 +541,28 @@ impl Seam {
 		let Some(at) = screen_point(world, hit.at, view) else {
 			return;
 		};
-		// The shot crossed the screen from the muzzle; anything else is
-		// taken to come up from the hand, low and to the right.
-		let toward = on_screen(place(props.archetype, pose).muzzle, view)
-			.map(|from| (at.0 - from.0, at.1 - from.1))
-			.filter(|(across, down)| across.hypot(*down) > 1.0)
-			.map_or((-0.6, -0.8), |(across, down)| {
-				let length = across.hypot(down);
-				(across / length, down / length)
-			});
+		// A stab goes the way its blade points. A shot crossed the screen
+		// from the muzzle; anything else is taken to come up from the hand,
+		// low and to the right.
+		let stabbed =
+			props.archetype == Archetype::Blade && matches!(props.action, ViewAction::Stab { .. });
+		let driven = stabbed
+			.then(|| stab_heading(props.manner(), props.action, view))
+			.flatten();
+		let toward = driven.unwrap_or_else(|| {
+			on_screen(place(props.archetype, pose).muzzle, view)
+				.map(|from| (at.0 - from.0, at.1 - from.1))
+				.filter(|(across, down)| across.hypot(*down) > 1.0)
+				.map_or((-0.6, -0.8), |(across, down)| {
+					let length = across.hypot(down);
+					(across / length, down / length)
+				})
+		});
+		let radius = match (hit.seal, stabbed) {
+			(true, _) => blow::SEAL_SPLAT,
+			(false, true) => blow::STAB_SPLAT,
+			(false, false) => blow::BODY_SPLAT,
+		};
 		let figure = crate::app::messages().hunt_hit_figure(hit.damage);
 		let slip = blow::slip_size(figure.chars().count(), blow::figure_size(hit.cadence));
 		let tag = match self.landed.last() {
@@ -559,6 +577,7 @@ impl Seam {
 			hit,
 			from_husk: sub(hit.at, world.husk),
 			toward,
+			radius,
 			tag,
 			slip,
 		});
@@ -592,11 +611,7 @@ impl Seam {
 			{
 				print.splats.push(blow::Splat {
 					at,
-					radius: if hit.seal {
-						blow::SEAL_SPLAT
-					} else {
-						blow::BODY_SPLAT
-					},
+					radius: landed.radius,
 					toward: landed.toward,
 					seed: hit.tick,
 					beat,
@@ -731,14 +746,14 @@ fn on_screen(point: Point, view: marks::At) -> Option<marks::At> {
 	))
 }
 
-/// A shot, as the arms show it on one frame: what its marks are worked out
-/// from.
+/// A shot, a stab or a reload, as the arms show it on one frame: what its
+/// marks are worked out from.
 struct Shot<'a> {
 	props: &'a ViewmodelProps,
-	/// Seconds into the shot, and the arms' own clock, as the frame shows them.
+	/// Seconds into it, and the arms' own clock, as the frame shows them.
 	since: f32,
 	clock: f32,
-	/// What the shot cut short.
+	/// What it cut short.
 	cut: Option<arms::Cut>,
 	/// Whether the arms move freely: not for a player who asks for less
 	/// motion.
@@ -748,8 +763,9 @@ struct Shot<'a> {
 impl Shot<'_> {
 	/// What is printed over `world` at the hunt's tick `shown`, with the arms
 	/// at `pose`, which trails the view's turn, and at `untrailed` before it
-	/// did: the pistol's burst at its muzzle, and the smear of its kick from
-	/// where the muzzle was the three frames before.
+	/// did: the pistol's burst at its muzzle and the smear of its kick; a
+	/// stab's smear, speed lines and star; and the ring of a crane slammed
+	/// shut, with the burst of one an active reload slams.
 	fn print(
 		&self,
 		world: &WorldView,
@@ -763,46 +779,127 @@ impl Shot<'_> {
 			f64::from(world.height),
 		);
 		let mut print = marks::Print::blank(view, props.spot);
-		if props.archetype != Archetype::Gun || props.action != ViewAction::Fire {
-			return print;
-		}
 		let frame = marks::frames_since(shown, props.action_tick);
-		let muzzle = |pose: &arms::Pose| on_screen(place(props.archetype, pose).muzzle, view);
-		let Some(now) = muzzle(pose) else {
-			return print;
-		};
-		if marks::burst_shows(frame, self.lively) {
-			print.burst = Some((
-				burst_at(props.archetype, pose, view).unwrap_or(now),
-				props.action_tick,
-			));
-		}
-		if marks::smear_shows(frame, self.lively) {
-			// Where the muzzle was each frame before, without the trail, moved
-			// as far as the trail moves it now.
-			let Some(still) = muzzle(untrailed) else {
-				return print;
-			};
-			let trail = (now.0 - still.0, now.1 - still.1);
-			let mut points = [now; 4];
-			for (back, point) in points.iter_mut().enumerate().skip(1) {
-				let ago = back as f32 / TICKS_PER_SECOND;
-				let then = arms::flowing(
-					props.manner(),
-					props.action,
-					(self.since - ago).max(0.0),
-					self.clock - ago,
-					self.cut,
-					self.lively,
-				);
-				if let Some(at) = muzzle(&then) {
-					*point = (at.0 + trail.0, at.1 + trail.1);
+		match (props.archetype, props.action) {
+			(Archetype::Gun, ViewAction::Fire) => {
+				let Some(now) = on_screen(place(props.archetype, pose).muzzle, view) else {
+					return print;
+				};
+				if marks::burst_shows(frame, self.lively) {
+					print.burst = Some((
+						burst_at(props.archetype, pose, view).unwrap_or(now),
+						props.action_tick,
+					));
+				}
+				if marks::smear_shows(frame, self.lively) {
+					print.smear = self.trail(MUZZLE, view, untrailed, pose);
 				}
 			}
-			print.smear = Some(points);
+			(Archetype::Gun, ViewAction::Reload | ViewAction::ActiveReload) => {
+				let slammed = slammed_frame(props.action);
+				if marks::clack_shows(frame, slammed, self.lively) {
+					let weapon = place(props.archetype, pose).weapon;
+					let drum = on_screen(weapon.point(DRUM), view);
+					print.clack = drum.map(|at| (at, props.action_tick));
+					if props.action == ViewAction::ActiveReload {
+						print.burst = print.clack;
+					}
+				}
+			}
+			(Archetype::Blade, ViewAction::Stab { .. }) => {
+				print.stab = self.stab(frame, view, untrailed, pose);
+			}
+			_ => {}
 		}
 		print
 	}
+
+	/// The stab on its `frame`, while any of its marks show.
+	fn stab(
+		&self,
+		frame: i64,
+		view: marks::At,
+		untrailed: &arms::Pose,
+		pose: &arms::Pose,
+	) -> Option<marks::Stab> {
+		let props = self.props;
+		let struck = props
+			.hit
+			.is_some_and(|hit| hit.tick == props.action_tick + STAB_CONTACT_TICKS)
+			&& marks::strike_shows(frame, self.lively);
+		let driven = marks::stab_shows(frame, self.lively);
+		if !struck && !driven {
+			return None;
+		}
+		Some(marks::Stab {
+			tip: on_screen(place(props.archetype, pose).weapon.point(KNIFE_TIP), view)?,
+			heading: stab_heading(props.manner(), props.action, view)?,
+			seed: props.action_tick,
+			trail: if driven {
+				self.trail(KNIFE_TIP, view, untrailed, pose)
+			} else {
+				None
+			},
+			struck,
+		})
+	}
+
+	/// Where `point` of the weapon is drawn now, and was the three frames
+	/// before: without the trail behind the view's turn, moved as far as
+	/// that moves it now. `None` behind the eye.
+	fn trail(
+		&self,
+		point: Point,
+		view: marks::At,
+		untrailed: &arms::Pose,
+		pose: &arms::Pose,
+	) -> Option<[marks::At; 4]> {
+		let props = self.props;
+		let drawn =
+			|pose: &arms::Pose| on_screen(place(props.archetype, pose).weapon.point(point), view);
+		let (now, still) = (drawn(pose)?, drawn(untrailed)?);
+		let moved = (now.0 - still.0, now.1 - still.1);
+		let mut points = [now; 4];
+		for (back, at) in points.iter_mut().enumerate().skip(1) {
+			let ago = back as f32 / TICKS_PER_SECOND;
+			let then = arms::flowing(
+				props.manner(),
+				props.action,
+				(self.since - ago).max(0.0),
+				self.clock - ago,
+				self.cut,
+				self.lively,
+			);
+			if let Some(was) = drawn(&then) {
+				*at = (was.0 + moved.0, was.1 + moved.1);
+			}
+		}
+		Some(points)
+	}
+}
+
+/// The frame of a reload, normal or active, on which its crane slams shut:
+/// the first that shows the arms there.
+const fn slammed_frame(action: ViewAction) -> i64 {
+	let tick = match action {
+		ViewAction::ActiveReload => arms::SLAM_TICK,
+		_ => arms::SHUT_TICK,
+	};
+	tick as i64 - 1
+}
+
+/// The way a stab's blade points across a view `view` points big as it
+/// lands, from its grip to its point, as a unit vector.
+fn stab_heading(manner: arms::Swing, stab: ViewAction, view: marks::At) -> Option<marks::At> {
+	let pose = arms::pose(manner, stab, arms::STAB_SECONDS, 0.0);
+	let weapon = place(Archetype::Blade, &pose).weapon;
+	let (from, to) = (
+		on_screen(weapon.at, view)?,
+		on_screen(weapon.point(KNIFE_TIP), view)?,
+	);
+	let (across, down) = (to.0 - from.0, to.1 - from.1);
+	let length = across.hypot(down);
+	(length > 1.0).then(|| (across / length, down / length))
 }
 
 /// Where a shot's burst is printed with the arms at `pose`, on a view `view`
@@ -895,6 +992,9 @@ pub fn viewmodel_view(props: &ViewmodelProps) -> Element {
 				.aria_hidden(true),
 		)
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod proof;
 
 #[cfg(test)]
 mod tests {
@@ -1047,6 +1147,86 @@ mod tests {
 		assert!(smear[3].1 > smear[0].1, "the muzzle rose: {smear:?}");
 		// Only the pistol fires so.
 		assert!(shot_print(Archetype::Blade, 101.0, true).is_blank());
+	}
+
+	#[test]
+	fn a_stab_prints_its_smear_for_two_frames_and_a_star_where_it_strikes() {
+		let print = |shown: f64, struck: bool| {
+			let mut world = world();
+			world.height = 844.0;
+			world.aspect = 390.0 / 844.0;
+			let mut props =
+				ViewmodelProps::at_rest(Archetype::Blade, WeaponKind::Scythe, shown.floor() as i64);
+			props.action = ViewAction::Stab {
+				nth: 0,
+				dived: true,
+			};
+			props.action_tick = 100;
+			if struck {
+				let (shot, _) = seal_shot();
+				props.hit = shot.hit.map(|hit| {
+					HitView {
+						tick: 100 + STAB_CONTACT_TICKS,
+						..hit
+					}
+				});
+			}
+			let since = props.action_seconds(shown);
+			let pose = arms::flowing(props.manner(), props.action, since, since, None, true);
+			let shot = Shot {
+				props: &props,
+				since,
+				clock: since,
+				cut: None,
+				lively: true,
+			};
+			shot.print(&world, shown, &pose, &pose)
+		};
+		assert!(print(100.0, true).is_blank(), "not yet heard");
+		let driven = print(101.0, true).stab.unwrap();
+		assert!(driven.trail.is_some() && !driven.struck);
+		// It strikes on the frame it lands on, and a miss does not.
+		let landed = print(102.0, true).stab.unwrap();
+		assert!(landed.trail.is_some() && landed.struck);
+		assert!(!print(102.0, false).stab.unwrap().struck);
+		let held = print(103.0, true).stab.unwrap();
+		assert!(held.trail.is_none() && held.struck);
+		assert!(print(103.0, false).is_blank());
+		assert!(print(105.0, true).is_blank());
+	}
+
+	#[test]
+	fn a_crane_rings_as_it_shuts_and_an_active_reloads_bursts() {
+		let print = |action: ViewAction, shown: f64| {
+			let mut world = world();
+			world.height = 844.0;
+			world.aspect = 390.0 / 844.0;
+			let mut props =
+				ViewmodelProps::at_rest(Archetype::Gun, WeaponKind::Scythe, shown.floor() as i64);
+			props.action = action;
+			props.action_tick = 100;
+			let since = props.action_seconds(shown);
+			let pose = arms::flowing(props.manner(), props.action, since, since, None, true);
+			let shot = Shot {
+				props: &props,
+				since,
+				clock: since,
+				cut: None,
+				lively: true,
+			};
+			shot.print(&world, shown, &pose, &pose)
+		};
+		let shut = 100.0 + f64::from(arms::SHUT_TICK);
+		assert!(print(ViewAction::Reload, shut - 1.0).is_blank());
+		for shown in [shut, shut + 1.0] {
+			let ring = print(ViewAction::Reload, shown);
+			assert!(ring.clack.is_some() && ring.burst.is_none(), "at {shown}");
+		}
+		assert!(print(ViewAction::Reload, shut + 2.0).is_blank());
+		let slam = 100.0 + f64::from(arms::SLAM_TICK);
+		assert!(print(ViewAction::ActiveReload, slam - 1.0).is_blank());
+		let slammed = print(ViewAction::ActiveReload, slam);
+		assert!(slammed.clack.is_some() && slammed.burst.is_some());
 	}
 
 	/// A seal shot on tick 100 for 27, its pistol at rest, on a phone.

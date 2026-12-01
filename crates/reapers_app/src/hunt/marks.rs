@@ -72,6 +72,70 @@ pub const fn smear_shows(frame: i64, lively: bool) -> bool {
 	lively && frame == 0
 }
 
+/// How wide a stab's smear is at its widest, each side of its middle, how
+/// far back it goes at most, the shares of that and the bows, in points, it
+/// may be drawn with, and the steps it is drawn in.
+const STAB_WIDTH: f64 = 15.0;
+const STAB_LENGTH: f64 = 300.0;
+const STAB_SHARES: [f64; 4] = [1.0, 0.75, 0.55, 0.4];
+const STAB_BOWS: [f64; 6] = [24.0, 40.0, 56.0, 72.0, 88.0, 104.0];
+const STAB_STEPS: usize = 16;
+/// A stab's speed lines (§11.3): paper on a wider key, how many, how long at
+/// the least and most, and how far to either side of the blade's path the
+/// nearest and furthest run.
+const LINE_PAPER: f64 = 2.2;
+const LINE_KEY: f64 = 4.8;
+const LINES: usize = 6;
+const LINE_LENGTH: (f64, f64) = (40.0, 90.0);
+const LINE_ASIDE: (f64, f64) = (26.0, 84.0);
+/// The star a stab that strikes bursts in at its point: how many tips, the
+/// least and most of them along the thrust, and the notches between them.
+const STRIKE_TIPS: usize = 9;
+const STRIKE_OUTER: (f64, f64) = (26.0, 52.0);
+const STRIKE_INNER: f64 = 11.0;
+const STRIKE_EDGE: f64 = 2.4;
+/// The lines a crane slammed shut rings with: how many, and how far from the
+/// drum's middle they begin and end.
+const CLACK_LINES: usize = 7;
+const CLACK_REACH: (f64, f64) = (36.0, 58.0);
+/// A mark's frames, counted from its first.
+const CLACK_FRAMES: i64 = 2;
+
+/// Whether a stab's smear and speed lines are printed on its `frame`: the
+/// drive's two (§11.4), and never for a player who asks for less motion
+/// (§14).
+pub const fn stab_shows(frame: i64, lively: bool) -> bool {
+	lively && matches!(frame, 0 | 1)
+}
+
+/// Whether the star of a stab that struck is printed on its `frame`: from
+/// the one it lands on, held three with the arms, or only that one for a
+/// player who asks for less motion.
+pub const fn strike_shows(frame: i64, lively: bool) -> bool {
+	frame == 1 || (lively && matches!(frame, 2 | 3))
+}
+
+/// Whether the ring of a crane slammed shut on an action's `slammed` frame
+/// is printed on its `frame`.
+pub const fn clack_shows(frame: i64, slammed: i64, lively: bool) -> bool {
+	lively && frame >= slammed && frame < slammed + CLACK_FRAMES
+}
+
+/// A stab as it is printed: the knife's point, the way the blade points
+/// across the screen as it lands, as a unit vector, and what its marks are
+/// turned by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stab {
+	pub tip: At,
+	pub heading: At,
+	pub seed: i64,
+	/// Where the point was, now and the three frames before, while its smear
+	/// and its speed lines show.
+	pub trail: Option<[At; 4]>,
+	/// Whether the star of its strike shows.
+	pub struck: bool,
+}
+
 /// What is printed over a fight on one frame, in the view's points.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Print {
@@ -86,6 +150,10 @@ pub struct Print {
 	/// The smear of the pistol's kick: the muzzle now, then where it was the
 	/// three frames before.
 	pub smear: Option<[At; 4]>,
+	/// The knife's stab.
+	pub stab: Option<Stab>,
+	/// The ring of a crane slammed shut round the drum, and its seed.
+	pub clack: Option<(At, i64)>,
 	/// The sight at the middle of the view, while there is one: what a press
 	/// would do, and how far its arms stand out.
 	pub sight: Option<(Sight, f64)>,
@@ -100,6 +168,8 @@ impl Print {
 			splats: Vec::new(),
 			burst: None,
 			smear: None,
+			stab: None,
+			clack: None,
 			sight: None,
 		}
 	}
@@ -109,6 +179,8 @@ impl Print {
 		self.splats.is_empty()
 			&& self.burst.is_none()
 			&& self.smear.is_none()
+			&& self.stab.is_none()
+			&& self.clack.is_none()
 			&& self.sight.is_none()
 	}
 }
@@ -116,8 +188,16 @@ impl Print {
 /// The marks of `print`, filling their parent: the splats on the husk, the
 /// smear and the burst at the muzzle, and the sight over them all.
 pub fn print_view(print: &Print) -> Element {
+	sketch(print).into_view(print.view.0, print.view.1)
+}
+
+/// The marks of `print`, as [`print_view`] shows them.
+pub(crate) fn sketch(print: &Print) -> Sketch {
 	let mut sketch = Sketch::default();
 	let centre = (print.view.0 / 2.0, print.view.1 / 2.0);
+	if let Some(stab) = &print.stab {
+		drive(&mut sketch, stab, centre, print.spot);
+	}
 	let mut plates = Plates::default();
 	for each in &print.splats {
 		splat(&mut plates, each);
@@ -126,13 +206,16 @@ pub fn print_view(print: &Print) -> Element {
 	if let Some(trail) = print.smear {
 		smear(&mut sketch, trail, centre);
 	}
+	if let Some((at, seed)) = print.clack {
+		clack(&mut sketch, at, seed, centre);
+	}
 	if let Some((at, seed)) = print.burst {
 		burst(&mut sketch, at, seed, print.spot);
 	}
 	if let Some((sight, out)) = print.sight {
 		crosshair(&mut sketch, centre, sight, out);
 	}
-	sketch.into_view(print.view.0, print.view.1)
+	sketch
 }
 
 /// `at`, as a point of a path.
@@ -153,17 +236,23 @@ pub(super) fn outline(commands: &mut Vec<PathCommand>, corners: &[At]) {
 /// `at`, moved straight out from `centre` to the edge of the clear circle
 /// if it was inside.
 pub(super) fn clear_of(at: At, centre: At) -> At {
+	kept_out(at, centre, CLEAR)
+}
+
+/// `at`, moved straight out from `centre` until it is `reach` from it, if it
+/// was nearer.
+fn kept_out(at: At, centre: At, reach: f64) -> At {
 	let (dx, dy) = (at.0 - centre.0, at.1 - centre.1);
 	let distance = dx.hypot(dy);
-	if distance >= CLEAR {
+	if distance >= reach {
 		return at;
 	}
 	if distance < 1.0e-9 {
-		return (centre.0, centre.1 + CLEAR);
+		return (centre.0, centre.1 + reach);
 	}
 	(
-		centre.0 + dx / distance * CLEAR,
-		centre.1 + dy / distance * CLEAR,
+		centre.0 + dx / distance * reach,
+		centre.1 + dy / distance * reach,
 	)
 }
 
@@ -189,6 +278,192 @@ pub fn burst(sketch: &mut Sketch, at: At, seed: i64, spot: Rgb) {
 		Some(colour(spot, 1.0)),
 		Some((colour(ink::KEY, 1.0), BURST_EDGE)),
 	);
+}
+
+/// The marks of `stab`: the star it strikes in, the smear of the blade and
+/// the lines of its speed, kept out of the sight's clear circle round
+/// `centre`.
+pub fn drive(sketch: &mut Sketch, stab: &Stab, centre: At, spot: Rgb) {
+	if stab.struck {
+		strike(sketch, stab, centre, spot);
+	}
+	if let Some(trail) = stab.trail {
+		speed_lines(sketch, stab, centre);
+		slash(sketch, trail, centre);
+	}
+}
+
+/// The smear of a stab: a crescent from the knife's point back toward where
+/// it was three frames before, bowed round the clear circle, and as long as
+/// that lets it be. A point that has not moved leaves none.
+fn slash(sketch: &mut Sketch, trail: [At; 4], centre: At) {
+	let reach = CLEAR + SMEAR_EDGE + STAB_WIDTH;
+	let tip = kept_out(trail[0], centre, reach);
+	let (dx, dy) = (trail[3].0 - tip.0, trail[3].1 - tip.1);
+	let length = dx.hypot(dy);
+	if length < 1.5 {
+		return;
+	}
+	let Some(path) = STAB_SHARES.into_iter().find_map(|share| {
+		let share = share * STAB_LENGTH.min(length) / length;
+		let tail = kept_out((tip.0 + dx * share, tip.1 + dy * share), centre, reach);
+		bowed(tip, tail, centre, reach)
+	}) else {
+		return;
+	};
+	// One only just begun is a sliver, not a blob.
+	let widest = STAB_WIDTH.min(length / 7.0);
+	let width = |step: usize| {
+		let t = step as f64 / STAB_STEPS as f64;
+		widest * (PI * t.powf(0.6)).sin().max(0.0)
+	};
+	let mut near = Vec::with_capacity(path.len() * 2);
+	let mut far = Vec::with_capacity(path.len());
+	for (step, at) in path.iter().enumerate() {
+		let from = path[step.saturating_sub(1)];
+		let to = path[(step + 1).min(STAB_STEPS)];
+		let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+		let run = dx.hypot(dy).max(1.0e-9);
+		let aside = (-dy / run * width(step), dx / run * width(step));
+		near.push((at.0 + aside.0, at.1 + aside.1));
+		far.push((at.0 - aside.0, at.1 - aside.1));
+	}
+	near.extend(far.into_iter().rev());
+	let mut commands = Vec::with_capacity(near.len() + 1);
+	outline(&mut commands, &near);
+	sketch.push_commands(
+		commands,
+		Some(colour(ink::KEY, 1.0)),
+		Some((colour(ink::PAPER, 1.0), SMEAR_EDGE)),
+	);
+}
+
+/// The curve from `tip` to `tail`, bowed as little as keeps it `reach` from
+/// `centre`, if [`STAB_BOWS`] has enough.
+fn bowed(tip: At, tail: At, centre: At, reach: f64) -> Option<Vec<At>> {
+	let middle = (tip.0.midpoint(tail.0), tip.1.midpoint(tail.1));
+	let (x, y) = (middle.0 - centre.0, middle.1 - centre.1);
+	let far = x.hypot(y);
+	// Away from the sight, or, through its middle, below it.
+	let out = if far < 1.0 {
+		(0.0, 1.0)
+	} else {
+		(x / far, y / far)
+	};
+	STAB_BOWS
+		.into_iter()
+		.map(|bow| {
+			let control = (middle.0 + out.0 * bow, middle.1 + out.1 * bow);
+			(0..=STAB_STEPS)
+				.map(|step| {
+					let t = step as f64 / STAB_STEPS as f64;
+					let at = |from: f64, by: f64, to: f64| {
+						(1.0 - t) * (1.0 - t) * from + 2.0 * t * (1.0 - t) * by + t * t * to
+					};
+					(at(tip.0, control.0, tail.0), at(tip.1, control.1, tail.1))
+				})
+				.collect::<Vec<At>>()
+		})
+		.find(|path| {
+			path.iter()
+				.all(|at| (at.0 - centre.0).hypot(at.1 - centre.1) >= reach - 0.5)
+		})
+}
+
+/// The star a stab strikes in: jagged, longest along the thrust, in the
+/// reaper's `spot` and edged in key.
+fn strike(sketch: &mut Sketch, stab: &Stab, centre: At, spot: Rgb) {
+	let mut random = SeededRandom::new(stab.seed);
+	let heading = stab.heading.1.atan2(stab.heading.0);
+	let step = PI / STRIKE_TIPS as f64;
+	let corners: Vec<At> = (0..STRIKE_TIPS * 2)
+		.map(|corner| {
+			let angle = heading + corner as f64 * step;
+			let (angle, radius) = if corner % 2 == 0 {
+				let along = (angle - heading).cos().abs();
+				let reach = STRIKE_OUTER.0 + (STRIKE_OUTER.1 - STRIKE_OUTER.0) * along;
+				let jag = random.next_range(0.75, 1.1);
+				(angle + random.next_range(-0.12, 0.12), reach * jag)
+			} else {
+				(angle, STRIKE_INNER)
+			};
+			clear_of(
+				(
+					stab.tip.0 + radius * angle.cos(),
+					stab.tip.1 + radius * angle.sin(),
+				),
+				centre,
+			)
+		})
+		.collect();
+	let mut commands = Vec::with_capacity(corners.len() + 1);
+	outline(&mut commands, &corners);
+	sketch.push_commands(
+		commands,
+		Some(colour(spot, 1.0)),
+		Some((colour(ink::KEY, 1.0), STRIKE_EDGE)),
+	);
+}
+
+/// The lines of a stab's speed, along the blade to either side of it, back
+/// past the hand. One that would cross the clear circle is left out.
+fn speed_lines(sketch: &mut Sketch, stab: &Stab, centre: At) {
+	let mut random = SeededRandom::new(stab.seed);
+	let heading = stab.heading;
+	let across = (-heading.1, heading.0);
+	let mut commands = Vec::with_capacity(LINES * 2);
+	for line in 0..LINES {
+		let side = if line % 2 == 0 { 1.0 } else { -1.0 };
+		let aside = side * random.next_range(LINE_ASIDE.0, LINE_ASIDE.1);
+		let length = random.next_range(LINE_LENGTH.0, LINE_LENGTH.1);
+		let back = random.next_range(10.0, 110.0);
+		let end = (
+			stab.tip.0 + across.0 * aside - heading.0 * back,
+			stab.tip.1 + across.1 * aside - heading.1 * back,
+		);
+		let start = (end.0 - heading.0 * length, end.1 - heading.1 * length);
+		if nearest(start, end, centre) >= CLEAR + LINE_KEY / 2.0 {
+			commands.push(PathCommand::MoveTo(point(start)));
+			commands.push(PathCommand::LineTo(point(end)));
+		}
+	}
+	struck_lines(sketch, &commands);
+}
+
+/// The ring of a crane slammed shut: short lines out from the drum, at
+/// `at`, turned by `seed`. One that would cross the clear circle round
+/// `centre` is left out.
+fn clack(sketch: &mut Sketch, at: At, seed: i64, centre: At) {
+	let turn = SeededRandom::new(seed).next_range(0.0, TAU / CLACK_LINES as f64);
+	let mut commands = Vec::with_capacity(CLACK_LINES * 2);
+	for line in 0..CLACK_LINES {
+		let angle = turn + line as f64 * TAU / CLACK_LINES as f64;
+		let reach = |out: f64| (at.0 + out * angle.cos(), at.1 + out * angle.sin());
+		let (start, end) = (reach(CLACK_REACH.0), reach(CLACK_REACH.1));
+		if nearest(start, end, centre) >= CLEAR + LINE_KEY / 2.0 {
+			commands.push(PathCommand::MoveTo(point(start)));
+			commands.push(PathCommand::LineTo(point(end)));
+		}
+	}
+	struck_lines(sketch, &commands);
+}
+
+/// Lines in paper on a wider key, if there are any.
+fn struck_lines(sketch: &mut Sketch, commands: &[PathCommand]) {
+	if commands.is_empty() {
+		return;
+	}
+	for (tint, width) in [(ink::KEY, LINE_KEY), (ink::PAPER, LINE_PAPER)] {
+		sketch.push_commands(commands.to_vec(), None, Some((colour(tint, 1.0), width)));
+	}
+}
+
+/// How near the line from `start` to `end` comes to `to`.
+fn nearest(start: At, end: At, to: At) -> f64 {
+	let (dx, dy) = (end.0 - start.0, end.1 - start.1);
+	let along = ((to.0 - start.0) * dx + (to.1 - start.1) * dy) / (dx * dx + dy * dy).max(1.0e-9);
+	let along = along.clamp(0.0, 1.0);
+	(start.0 + dx * along - to.0).hypot(start.1 + dy * along - to.1)
 }
 
 /// The smear of the pistol's kick: a ribbon from the muzzle, `trail[0]`,
@@ -318,6 +593,65 @@ mod tests {
 			still.is_empty(),
 			"a muzzle that has not moved leaves no smear"
 		);
+	}
+
+	#[test]
+	fn a_stabs_marks_keep_to_the_bibles_frames() {
+		let shown = |shows: fn(i64, bool) -> bool, lively| {
+			(-2..12)
+				.filter(|frame| shows(*frame, lively))
+				.collect::<Vec<i64>>()
+		};
+		assert_eq!(shown(stab_shows, true), [0, 1], "two frames");
+		assert_eq!(shown(strike_shows, true), [1, 2, 3], "from its contact");
+		// With less motion: the star for one frame, and no smear or lines.
+		assert_eq!(shown(stab_shows, false), [] as [i64; 0]);
+		assert_eq!(shown(strike_shows, false), [1]);
+		assert!((-2..99).all(|frame| !clack_shows(frame, 73, false)));
+		let clack: Vec<i64> = (0..99)
+			.filter(|frame| clack_shows(*frame, 73, true))
+			.collect();
+		assert_eq!(clack, [73, 74]);
+	}
+
+	#[test]
+	fn a_stabs_marks_stay_out_of_the_sights_circle_wherever_it_is_driven() {
+		let centre = (195.0, 422.0);
+		let mut random = SeededRandom::new(7);
+		for seed in 0..200 {
+			let mut place = || {
+				(
+					random.next_range(0.0, 390.0),
+					random.next_range(150.0, 844.0),
+				)
+			};
+			let trail = [place(), place(), place(), place()];
+			let angle = f64::from(seed as i32);
+			let stab = Stab {
+				tip: trail[0],
+				heading: (angle.cos(), angle.sin()),
+				seed,
+				trail: Some(trail),
+				struck: true,
+			};
+			let mut sketch = Sketch::default();
+			drive(&mut sketch, &stab, centre, ink::LANTERN);
+			assert!(!sketch.is_empty());
+			for path in sketch.into_paths() {
+				let mut from = centre;
+				for command in path.data().commands() {
+					if let PathCommand::MoveTo(at) | PathCommand::LineTo(at) = command {
+						let at = (f64::from(at.x), f64::from(at.y));
+						let distance = (at.0 - centre.0).hypot(at.1 - centre.1);
+						assert!(
+							distance >= CLEAR - 0.6,
+							"{stab:?} prints {distance} pt from the sight, at {at:?} after {from:?}"
+						);
+						from = at;
+					}
+				}
+			}
+		}
 	}
 
 	#[test]
