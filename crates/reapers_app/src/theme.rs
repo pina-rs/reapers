@@ -572,6 +572,9 @@ pub fn seed_for(text: &str) -> u32 {
 
 #[cfg(test)]
 mod tests {
+	use reapers_rules::REAPER_GIVEN_NAMES;
+	use reapers_rules::reaper_epithets;
+
 	use super::*;
 
 	#[test]
@@ -804,6 +807,22 @@ mod tests {
 		// Nothing is set under s5, however little room there is.
 		assert_eq!(fit_display("Umbra of the Slow Water", 40.0, Step::S7), 22);
 		assert_eq!(fit_display("IV", 70.0, Step::S7), 40);
+	}
+
+	#[test]
+	fn every_name_a_reaper_draws_fits_two_lines_in_the_sanctum() {
+		// A 390 pt phone less its margins, the level stamp and their gap.
+		const ROOM: f32 = 268.0;
+		for class in ReaperClass::ALL {
+			for given in REAPER_GIVEN_NAMES {
+				for epithet in reaper_epithets(class) {
+					let name = format!("{given} {epithet}");
+					// s5 is also what a name too long for two lines falls back to.
+					let size = fit_display(&name, ROOM, Step::S7);
+					assert!(size > Step::S5.size(), "{name}: {size}");
+				}
+			}
+		}
 	}
 
 	#[test]

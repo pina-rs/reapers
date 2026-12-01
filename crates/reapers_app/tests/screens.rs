@@ -14,6 +14,9 @@ use reactive_graph::owner::Owner;
 use reactive_graph::owner::provide_context;
 use reactive_graph::traits::GetUntracked;
 use reactive_graph::traits::Set;
+use reapers_app::backend::GameBackend;
+use reapers_app::backend::LocalBackend;
+use reapers_app::backend::SeededDice;
 use reapers_app::config::BuildFlags;
 use reapers_app::l10n::En;
 use reapers_app::l10n::L10n;
@@ -27,6 +30,7 @@ use reapers_app::routes::Rift;
 use reapers_app::routes::Route;
 use reapers_app::state::Books;
 use reapers_app::state::Game;
+use reapers_app::theme::Step;
 use reapers_rules::Nft;
 use reapers_rules::NftCollection;
 use reapers_rules::RiftSite;
@@ -48,13 +52,29 @@ impl Harness {
 
 	/// The game in `flags`, its router at `route`, and a tester on its screen.
 	fn starting_at(route: Route, flags: BuildFlags) -> Self {
+		Self::opening(route, flags, Rc::new(MemoryPrefs::new()))
+	}
+
+	/// The offline game of a player whose oath was drawn from `seed`. The
+	/// oath screen draws from the device's dice, so a test that measures
+	/// what depends on the reaper's name names its reaper this way.
+	fn sworn(seed: i64) -> Self {
+		let prefs = Rc::new(MemoryPrefs::new());
+		let keeper = LocalBackend::new(prefs.clone()).with_dice(SeededDice::new(seed));
+		block_on(keeper.take_oath()).expect("a new player may take the oath");
+		Self::opening(Route::Index, BuildFlags::default(), prefs)
+	}
+
+	/// The game in `flags` on what `prefs` keeps, its router at `route`, and
+	/// a tester on its screen.
+	fn opening(route: Route, flags: BuildFlags, prefs: Rc<MemoryPrefs>) -> Self {
 		let owner = Owner::new();
 		let navigation = Navigation::new(route);
 		let game = owner.with(|| {
 			L10n::new(&[]).provide();
 			reapers_app::screens::install_navigation(navigation.clone());
 			provide_context(navigation.clone());
-			let game = Game::new(flags, Rc::new(MemoryPrefs::new()));
+			let game = Game::new(flags, prefs);
 			provide_context(game);
 			block_on(game.open());
 			game.arrived.set(true);
@@ -409,8 +429,12 @@ fn a_landscape_phone_keeps_room_to_scroll_the_sanctum_menu() {
 
 #[test]
 fn a_phone_shows_all_that_is_loose_above_the_primary() {
-	let mut harness = Harness::offline();
-	harness.take_oath();
+	// Maud of the Slow Water. Every name a reaper can draw sets in two lines
+	// at most (`theme::fit_display`, and its test over every name), and hers
+	// is as tall as two lines come. The tester has no fonts: it sets every
+	// character, spaces too, in one fixed cell, which breaks about a quarter
+	// of the names into a third line no phone sets. Hers it breaks in two.
+	let mut harness = Harness::sworn(15);
 	for number in 1..=3 {
 		harness.open(Route::Vault);
 		harness.tap(&format!(
@@ -433,6 +457,12 @@ fn a_phone_shows_all_that_is_loose_above_the_primary() {
 	harness.tester.resize(400.0, 866.0).unwrap();
 	harness.settle();
 	let frame = |id: Finder| harness.tester.find(&id).unwrap().frame;
+	assert_eq!(player.genome().name(), "Maud of the Slow Water");
+	let name = frame(Finder::test_id("sanctum-name"));
+	assert!(
+		(name.height - 2.0 * Step::S7.leading() as f32).abs() < 0.02,
+		"the name takes its most room, two lines at s7: {name:?}"
+	);
 	let menu = frame(Finder::test_id("sanctum-menu"));
 	let fold = menu.y + menu.height;
 	for sighting in player.sightings() {
