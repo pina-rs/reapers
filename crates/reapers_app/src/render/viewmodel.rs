@@ -221,7 +221,7 @@ const fn hold(archetype: Archetype) -> Hold {
 				lean: 0.5,
 				twist: 0.0,
 				scale: 1.0,
-				rest: [0.0, -0.005, 0.0],
+				rest: [0.01, 0.07, 0.24],
 				turn: [0.0; 3],
 				wrist: [0.0, -0.35, 0.0],
 			}
@@ -231,7 +231,7 @@ const fn hold(archetype: Archetype) -> Hold {
 				lean: 0.95,
 				twist: -0.4,
 				scale: 0.42,
-				rest: [0.01, -0.03, 0.0],
+				rest: [0.015, 0.05, 0.2],
 				turn: [0.0, -0.1, 0.0],
 				wrist: [0.0; 3],
 			}
@@ -934,6 +934,29 @@ mod tests {
 						"{seconds} s in ({second:?}) the {part} is at {point:?}"
 					);
 				}
+			}
+		}
+	}
+
+	/// The weapon and the hand are drawn where the HUD leaves them room: every
+	/// weapon's grip at rest, and the whole of the pistol through a shot, is in
+	/// the hand's part of the view, which no word and no control stands in.
+	#[test]
+	fn the_hand_is_drawn_where_the_hud_leaves_it_room() {
+		let held = |point: (f32, f32)| {
+			crate::hunt::layout::HAND.holds((point.0.into(), point.1.into()), (390.0, 844.0))
+		};
+		for archetype in HELD {
+			let placed = place(archetype, &posed(archetype, ViewAction::Idle, 0.0));
+			let grip = on_phone(placed.grip);
+			assert!(held(grip), "{archetype:?}'s grip rests at {grip:?}");
+		}
+		for step in 0..=400 {
+			let seconds = step as f32 / 1000.0;
+			let placed = place(Archetype::Gun, &shooting(seconds, None));
+			let drawn = barrel().into_iter().map(|point| placed.weapon.point(point));
+			for point in drawn.chain([placed.grip]).map(on_phone) {
+				assert!(held(point), "{seconds} s in, the pistol is at {point:?}");
 			}
 		}
 	}
