@@ -610,7 +610,7 @@ You never see your reaper in the hunt: you are it, and the arm is the only reape
 
 | Aspect | Brief |
 | --- | --- |
-| Silhouette | Bone hand and forearm out of a ragged sleeve in the class cloth. The torn cuff has five tongues of unequal length (`cloth_alt`, 7 mm solidify), the longest on the outside. |
+| Silhouette | Bone hand and forearm out of a ragged sleeve in the class cloth. The torn cuff has five tongues of unequal length (`cloth_alt`, 7 mm solidify), the longest on the outside. It is sewn on 12 cm behind the wrist, so the hand, the wrist and the mechanism it works are never behind cloth. |
 | Proportions | The bone hand at 1.6× anatomical, so fingers are at least 9 pt wide on screen. Four metacarpals to the knuckles; three-phalanx fingers wrapped round the grip with the index on the trigger. The thumb runs along the frame's left side under the drum, radii 7–9.5 mm. Three carpals. |
 | Asymmetry | The cuff's tongues, the sleeve's folds (ring-deformed on 40 sides in the study), and the thumb high and the fingers low. |
 | What to cut | Inner faces; the sleeve's far side beyond the view; nails; carpal detail (merge to three); sleeve sides from 40 to 24; capsule sides from 10 to 8. The study is 50 meshes and 7832 triangles. Merge to at most **6 meshes and 6000 triangles**: right sleeve and forearm (1), right hand (1, pivot `vm_wrist_r`), weapon body (1), pistol drum (1), left arm (1), effects (1). |
@@ -621,6 +621,7 @@ You never see your reaper in the hunt: you are it, and the arm is the only reape
 | --- | --- |
 | Silhouette | A coffin-plan shroud: an irregular six-sided profile `[(−.55, .80), (.55, .80), (1, .20), (.66, −1), (−.66, −1), (−1, .20)]` swept along the barrel. Rings at y .046, .085, .125, .17 and .205, with radii .021, .030, .027, .021 and .017: widest behind the drum, tapering to a bone muzzle. Nails on the lid; a short sight; a spot band (`gold`) round the shroud's widest ring. |
 | Proportions | A hex drum of radius .034 holding **six chambers** at r .02. A chamber is spot (`accent`, with halo) while loaded and `void` when spent. **The ammunition count lives on the gun.** The frame starts at y −.008; hammer, guard and trigger. The grip is four `metal` vertebrae along (0, −0.40, −1.0). |
+| Mechanism | The drum swings out to the left on a **crane**: a knuckle on the frame's left, a bar in front of the drum and a pin through it, held by a thumb latch behind. The crane's swing is a morph of the pistol, so it costs no draw; the drum follows the same hinge. The spare drum is the pistol's own with every chamber lit. |
 | Asymmetry | The hammer and the nails sit right of centre; the drum's loaded chamber is at the top. |
 | What to cut | Nail heads under 4 mm. Ring sides at 6 (the profile is already the shape). |
 
@@ -633,7 +634,7 @@ You never see your reaper in the hunt: you are it, and the arm is the only reape
 | Status on the weapon | **Three notches cut in the spine show the dives:** spot when full, `void` when spent, one back every 180 ticks. The light seam along the edge is the knife's one light. |
 | Asymmetry | A curved, fang-like belly on the edge side; the spine is straight. |
 | What to cut | Serrations; any texture detail on the vertebrae. One mesh. |
-| Stab path | From the rest pose toward the sight along a line ending 40 pt short of it, and back, with smear frames (11.4). |
+| Stab path | From a coil on one side or the other toward the sight, the point ending 40 to 180 pt short of it, wrenched, and ripped out into the coil of the next: four paths in turn, with speed lines (11.3), smear frames (11.4) and a strike star (11.6). |
 
 **Capture orb** (`viewmodel_parts/capture_orb.py`).
 
@@ -920,7 +921,7 @@ Frames are at 60 fps. *Held* means the drawing does not change between the frame
 
 | When | What |
 | --- | --- |
-| f1 | Your ink lands at the hit point: a spot blob of r 21 on a seal (r 12 on the body) with 3 to 6 seeded satellites (r 2.4–6) thrown away from the shot. Its key edge (1.6 pt) prints 2 pt left and 1.5 pt down, out of register. |
+| f1 | Your ink lands at the hit point: a spot blob of r 21 on a seal (r 12 on the body, r 17 from a stab) with 3 to 6 seeded satellites (r 2.4–6) thrown away from the shot, or the way the blade points. Its key edge (1.6 pt) prints 2 pt left and 1.5 pt down, out of register. |
 | f1–f5 | Held. |
 | f6 | The key edge springs into register (snap, 120 ms). |
 | to 400 ms | Pinned in the husk's local space; it moves with the husk at 60 fps. |
@@ -942,6 +943,8 @@ They are drawn over the camera as paper 2.2 pt on a key 4.8 pt underlay, 40–90
 | Event | Lines | Timing |
 | --- | --- | --- |
 | **Dive** (knife or class weapon, 13 ticks in) | 6 lines radiating from the screen edges toward the husk | Held from f0 to f12, then gone in one step |
+| **Stab** | Up to 6 lines along the blade, 26–84 pt to either side of it; one that would cross the circle is left out | Held f0–f1 |
+| **Crane shut** (a reload) | 7 lines in a ring out from the drum | Held 2 frames, on the clunk |
 | **Parry** | 3 spot lines struck through the husk, plus two paper rings | Held 4 frames |
 | **Charge** | None on the husk; its sawtooth ring is the motion | |
 | **Art throw** | Cinder: 2 lines along the arc. Rime: 1 straight line. Gale: 3 curved lines. | Each held 4 frames at release |
@@ -957,7 +960,7 @@ A smear is a ribbon mesh from the weapon's tip (`muzzle`, `knife_tip`, a blade t
 | Motion | Smear |
 | --- | --- |
 | Pistol recoil (muzzle rises 7° and comes back 10 pt) | 1 frame |
-| Knife stab | 2 frames |
+| Knife stab | 2 frames: a crescent, 30 pt at its widest, bowed round the circle |
 | Class-weapon swing | 3 frames |
 
 Smears never cross a slip or the 60 pt circle round the sight. A smear that would is clipped there.
@@ -995,6 +998,8 @@ Smears never cross a slip or the 60 pt circle round the sight. A smear that woul
 | Effect | Construction and timing |
 | --- | --- |
 | **Muzzle burst** | A 10-point star (radii 17 and 6 pt) in spot with a 1.8 pt key outline, at the muzzle, for 2 frames (f0–f1); then the halo of the next chamber |
+| **Strike star** (a stab that lands) | A jagged nine-point star (tips 26–52 pt, longest along the thrust) in spot with a 2.4 pt key outline, at the knife's point, from the frame it lands on, for 3 frames, kept out of the sight's circle |
+| **Slam burst** (an active reload) | The muzzle burst's star, at the drum, for the slam's 2 frames |
 | **Scrawl** | Three fast key strokes, 2.4 pt, 1 pass, across the splat; appears whole at f2, held, and leaves with the splat |
 | **Stepped vignette** (windup and shriek) | Three hard bands round an open oval about the husk (its screen bounds × 1.25): outer key tint 55% plus hatch (3.2 pt gap at 60°, and 4.4 pt at −30°); middle 38% plus hatch 4.2 pt; inner 20% plus hatch 7 pt. They come in by bites at windup ticks 0, 18 and 36, outermost first, and lift in reverse at 0, 6 and 12 ticks after the shriek. |
 | **Wound bruise** (struck by a charge, or flinched) | A wound hatch at the screen's four edges, at most 18% of the area, for 6 frames, then gone in 3 stepped bites. Always with words on the caption slip ("Struck · −1 resolve"). |
@@ -1130,7 +1135,7 @@ This follows the OS setting and the in-game "Steady print" switch.
 | Struck part in spot for 4 frames | Kept. Cut to 2 frames if the OS asks for reduced flashing. |
 | Splat, scrawl, tag | Appear in place, held, then disappear in one step. The tag does not rise or scale. |
 | Speed lines and smears | None |
-| Muzzle burst | One frame |
+| Muzzle burst, strike star | One frame |
 | Stamps, chops, slips, sheets rising | Appear in place, without slide, scale or squash |
 | Stepped vignette | Appears in one step at windup tick 0 and lifts in one step |
 | Arm drop in the shriek | Hidden in one step instead of lowered |

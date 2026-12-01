@@ -52,7 +52,7 @@ The Rust game (`crates/reapers_app`) plays the same 64 clips from the same GLBs 
 
 ## The reaper's own arms
 
-In a hunt the reaper sees its own arms: a skeletal right hand low in the bottom right of the view holding the weapon, and a left hand that comes up to reload and to throw the capture orb. They come from `art/blender/viewmodel.py` as three models: `viewmodel.glb` (both arms, the grave pistol, the bone knife, the scythe, the spare soul drum, the held orb, the muzzle flash and the swing trail), `viewmodel_orb.glb` (the orb as it flies and lies in the room) and `viewmodel_fx.glb` (every light the room shows: halos, sparks, the ring wave, the soul stream and the tracer).
+In a hunt the reaper sees its own arms: a skeletal right hand low in the bottom right of the view holding the weapon, and a left hand that comes up to reload and to throw the capture orb. They come from `art/blender/viewmodel.py` as three models: `viewmodel.glb` (both arms, the grave pistol, the bone knife, the scythe, the spare soul drum, the held orb and the swing trail), `viewmodel_orb.glb` (the orb as it flies and lies in the room) and `viewmodel_fx.glb` (every light the room shows: halos, sparks, the ring wave, the soul stream and the tracer).
 
 None of it is a clip. Each moving part is one mesh about its own pivot, and every tick the game works out the pose from pure functions of time (`render::arms::pose`) and sends it as part offsets, which the host eases over the tick on its own display clock. A pose that is a function of time can be held still for a hit-stop, slowed to a quarter, or frozen on any frame.
 
@@ -74,12 +74,12 @@ The seam is `seams::viewmodel_view`: the selected slot's `Archetype` and the rea
 | --- | --- |
 | Draw | Brought up from below over 21 ticks (0.35 s), as long as the rules take to let a new weapon fire, the hand rolling level. |
 | Rest | Breathing: a slow rise and fall, and a wander slower still. The arms trail the view's turn. |
-| Fire | The muzzle kicks 6° and recovers in about 120 ms; the drum turns a chamber in 80 ms; the flash shows three frames, one each thirtieth of a second. |
+| Fire | The muzzle kicks 6° and recovers in about 120 ms; the drum turns a chamber in 80 ms; a burst prints at the muzzle for two frames. |
 | Empty | The hammer falls on nothing: a twitch, no kick. |
-| Reload | 84 ticks (1.4 s): the pistol tips up and rolls in toward the middle, the spent drum drops away, and the left hand carries a glowing drum up into sight and seats it. |
-| Active reload | A well-timed press snaps the drum home from 62% of the way and spins the pistol once over 0.3 s. |
-| Jam | A press too early: the drum sticks halfway and rattles for 30 ticks. |
-| Dive in, stab, dive out | The knife lunges in over 13 ticks and is held there. Each stab drives 25 cm in about 90 ms, from alternating sides, and the knife comes back out over 18 ticks. |
+| Reload | 84 ticks (1.4 s). The pistol is brought in and up where it is seen; the thumb throws the latch (tick 5), a flick of the wrist throws the crane out to its stop (8), a jerk of the muzzle throws the spent drum off its pin (10.5), and it falls, tumbling, out of the view. The left hand brings up a new drum, every chamber lit, round its sides. It knocks the drum's front on the pin (38), feels for it and clicks it into line (45), pushes it home along the pin (54 to 60), which shoves the frame back, then lets go, slaps the crane shut (74), which drives the pistol over, and leaves, its fingers thrown open. The pistol dips past its rest and settles. |
+| Active reload | A well-timed press rams the drum up its pin and slams the crane by a flick of the wrist in three ticks, then the pistol is tossed, spun once and caught, over 0.3 s. A spot burst and a ring of lines print on the slam. |
+| Jam | A press too early: the drum, the crane and the hand stick wherever the reload had got to, and rattle for 30 ticks. |
+| Dive in, stab, dive out | The knife lunges in over 13 ticks and ends coiled, the wrist cocked and the elbow low. Each stab drives the hand 30 cm in two ticks, slow off the mark and at over 10 m/s into the husk, stopped dead as it lands; let go by the hit-stop, it sinks deeper, wrenches the blade in the wound and rips it out into the coil of the next. Four stabs take turns (down from over the shoulder, hooked from the left, flat from the right, across from the left), so a flurry never repeats and no dive is like the last. One thrown from rest leans the whole arm in with it. The knife comes back out over 18 ticks. |
 | Swing | A heavy swing: a 120 ms wind-up, then 120° in 180 ms, with a trail at its head. The strike eases in and out, so the blade is at its fastest as it crosses the middle of the view. |
 | Parry | The weapon comes up and in toward the middle, turned flat across the body, for 0.42 s. |
 | Struck | A jolt back for 0.45 s. |
@@ -91,7 +91,7 @@ Every class weapon swings in one of five manners (`render::arms::manner`, curves
 
 | Effect | How it looks |
 | --- | --- |
-| Muzzle flash | Three frames of a crossed star, additive, in the soul's green. |
+| Muzzle burst, strike star | Printed flat in the reaper's spot (`hunt::marks`): a ten-point star at the muzzle for two frames, and a jagged one at the knife's point for three from the frame a stab lands on, held with the arms. A stab also prints a crescent smear and speed lines over its two frames of drive. |
 | Tracer | Four frames: its head races to what was struck in two, its tail follows, and it fades. |
 | Shards | A burst of soul shards from where the blow struck, in the husk's own light, never white. Two bursts can fly at once. |
 | Hit flash | The husk flashes in its own colour. |
@@ -122,7 +122,7 @@ A player who asks their device for less motion sees no automatic character motio
 
 ### Budget and limits
 
-The view draws at most six meshes and 6,000 triangles at its busiest moment, a reload or a throw (4,918 with the pistol). The room's effects are 11 meshes in all. `render::viewmodel_budget`'s tests read the built models and hold every frame of every action to that, and check every part, pivot and morph target the code names. Nothing bakes an environment map.
+The view draws at most six meshes and 6,000 triangles at its busiest moment, a reload or a throw (4,592 with the pistol). The room's effects are 11 meshes in all. `render::viewmodel_budget`'s tests read the built models and hold every frame of every action to that, and check every part, pivot and morph target the code names. Nothing bakes an environment map.
 
 What leptoskit cannot do yet:
 
