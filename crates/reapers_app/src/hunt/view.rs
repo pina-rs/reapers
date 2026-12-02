@@ -2276,6 +2276,62 @@ mod tests {
 	}
 
 	#[test]
+	fn a_grant_made_in_the_settings_starts_the_hunt_only_once_the_game_is_back() {
+		let hunt = gated();
+		let mut state = hunt.borrow_mut();
+		state.begin();
+		let asked = state.camera.asked();
+		state.camera_answered(asked, Some(camera::Access::CannotAsk));
+		let now = camera::clock(state.seconds);
+		state.camera.settings_result(true, now);
+		assert_eq!(state.camera.stage(), camera::Stage::Waiting);
+
+		// A look sent just before the settings came to the front is answered
+		// with the grant made there.
+		state.seconds += 1.0;
+		let poll = state.poll_camera().expect("the settings are watched");
+		crate::platform::set_visible(false);
+		state.camera_answered(poll.generation, Some(camera::Access::Granted));
+		assert!(!state.started, "no session is started out of sight");
+		state.seconds += 5.0;
+		assert!(
+			state.poll_camera().is_none(),
+			"nothing is asked out of sight"
+		);
+
+		crate::platform::set_visible(true);
+		let poll = state.poll_camera().expect("a look on return");
+		state.camera_answered(poll.generation, Some(camera::Access::Granted));
+		assert!(state.started);
+		assert_eq!(state.starts, 1);
+	}
+
+	#[test]
+	fn a_running_session_is_not_handed_the_camera_out_of_sight() {
+		let hunt = gated();
+		let mut state = hunt.borrow_mut();
+		state.begin();
+		let asked = state.camera.asked();
+		state.camera_answered(asked, Some(camera::Access::Granted));
+		// The session opened without the picture.
+		state.shared.active.set(true);
+		state.shared.live.borrow_mut().camera = false;
+
+		state.seconds += 4.0;
+		let poll = state
+			.poll_camera()
+			.expect("a pictureless session is watched");
+		crate::platform::set_visible(false);
+		state.camera_answered(poll.generation, Some(camera::Access::Granted));
+		assert!(!state.shared.reopen_camera.get());
+
+		crate::platform::set_visible(true);
+		let poll = state.poll_camera().expect("a look on return");
+		state.camera_answered(poll.generation, Some(camera::Access::Granted));
+		assert!(state.shared.reopen_camera.get());
+	}
+
+	#[test]
 	fn a_hunt_that_was_retired_is_not_picked_up_again() {
 		let first = gated();
 		CURRENT.with_borrow_mut(|current| *current = Some(Rc::clone(&first)));

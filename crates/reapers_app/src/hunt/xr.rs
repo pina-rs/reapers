@@ -18,6 +18,9 @@
 //!   not have.
 //!
 //! It all runs on one task per hunt, which stops when the hunt lets go.
+//! Off the screen it asks the host to open no camera: a session starts, and
+//! takes the camera a late grant brings, only once the game is back in
+//! front. Leaving the hunt ends the task whether or not it is.
 
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -131,7 +134,8 @@ enum FrameWait {
 }
 
 /// Keeps one request pending across ordinary ticks. Returning for a camera grant
-/// drops the native bridge call before the session can be reconfigured.
+/// drops the native bridge call before the session can be reconfigured, which
+/// happens only while the game is on screen.
 #[cfg(any(
 	test,
 	all(target_arch = "wasm32", any(feature = "web", feature = "native"))
@@ -156,7 +160,10 @@ async fn frame_or_wait<T: Future<Output = bool>>(
 		match select(next.as_mut(), wait).await {
 			Either::Left((frame, _)) => return frame.map_err(|_| FrameWait::Ended),
 			Either::Right((true, _)) if !shared.done.get() => {
-				if can_reopen_camera && shared.reopen_camera.get() && !shared.camera_declined.get()
+				if can_reopen_camera
+					&& shared.reopen_camera.get()
+					&& !shared.camera_declined.get()
+					&& crate::platform::visible()
 				{
 					return Err(FrameWait::ReopenCamera);
 				}
@@ -164,6 +171,28 @@ async fn frame_or_wait<T: Future<Output = bool>>(
 			Either::Right(_) => return Err(FrameWait::Ended),
 		}
 	}
+}
+
+/// Waits, a tick of `timer` at a time, until the game is on screen. Answers
+/// `false` when the hunt is left first. A host without a working timer
+/// cannot wait, and goes on: its session then waits in the host instead.
+#[cfg(any(
+	test,
+	all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+))]
+async fn until_visible<T: Future<Output = bool>>(
+	timer: Option<impl Fn() -> T>,
+	shared: &Shared,
+) -> bool {
+	while !shared.done.get() && !crate::platform::visible() {
+		let Some(timer) = &timer else {
+			break;
+		};
+		if !timer().await {
+			break;
+		}
+	}
+	!shared.done.get()
 }
 
 /// Starts following the platform for `shared`, from a press: browsers only
@@ -330,6 +359,10 @@ mod platform {
 	/// reconfigured at this revision; the browser's has no `configure`.
 	#[cfg(feature = "native")]
 	async fn reopen(session: &mut leptoskit_xr::Session, config: SessionConfig, shared: &Shared) {
+		// Out of sight the grant is kept for when the game is back.
+		if !crate::platform::visible() {
+			return;
+		}
 		if !shared.reopen_camera.replace(false) || shared.camera_declined.get() {
 			return;
 		}
@@ -344,7 +377,11 @@ mod platform {
 	pub async fn run(shared: Shared) {
 		let lock = SESSION_LOCK.with(Rc::clone);
 		let _session_guard = lock.lock().await;
-		if shared.done.get() {
+		let timer = crate::platform::has_timer().then_some(|| crate::platform::sleep(FRAME_WAIT));
+		// A session started out of sight would wait in the host for the game
+		// to come back; waiting here instead lets a hunt left meanwhile go
+		// without ever asking for the camera.
+		if !super::until_visible(timer, &shared).await {
 			return;
 		}
 		let Ok(xr) = Xr::new() else {
@@ -369,7 +406,6 @@ mod platform {
 		let mut planes_revision = u64::MAX;
 		let mut touches: Vec<(u32, f64, bool)> = Vec::new();
 		let mut last_look = f64::NEG_INFINITY;
-		let timer = crate::platform::has_timer().then_some(|| crate::platform::sleep(FRAME_WAIT));
 
 		while !shared.done.get() {
 			#[cfg(feature = "native")]
@@ -663,6 +699,7 @@ mod tests {
 	use super::Shared;
 	use super::frame_or_wait;
 	use super::session_configs;
+	use super::until_visible;
 	use super::usable_frame;
 
 	fn manual_timer(tick: &Cell<bool>) -> impl Future<Output = bool> + '_ {
@@ -726,6 +763,97 @@ mod tests {
 			);
 			assert!(host.is_canceled());
 		}
+	}
+
+	#[test]
+	fn a_grant_off_the_screen_waits_for_the_game_to_come_back_before_reopening() {
+		let shared = Shared::default();
+		let tick = Cell::new(false);
+		let timer = || manual_timer(&tick);
+		let (host, reply) = oneshot::channel();
+		let next = async { reply.await.expect("host still owns the reply") };
+		let mut frame = pin!(frame_or_wait(next, Some(timer), &shared, true));
+		let mut context = Context::from_waker(Waker::noop());
+
+		assert!(frame.as_mut().poll(&mut context).is_pending());
+		crate::platform::set_visible(false);
+		shared.reopen_camera.set(true);
+		for _ in 0..3 {
+			tick.set(true);
+			assert!(
+				frame.as_mut().poll(&mut context).is_pending(),
+				"no reopen is asked of the host out of sight"
+			);
+		}
+		assert!(!host.is_canceled());
+		assert!(shared.reopen_camera.get(), "the grant is kept");
+
+		crate::platform::set_visible(true);
+		tick.set(true);
+		assert_eq!(
+			frame.as_mut().poll(&mut context),
+			Poll::Ready(Err(FrameWait::ReopenCamera))
+		);
+	}
+
+	#[test]
+	fn retreat_off_the_screen_ends_the_frame_wait() {
+		let shared = Shared::default();
+		let tick = Cell::new(false);
+		let timer = || manual_timer(&tick);
+		let (host, reply) = oneshot::channel();
+		let next = async { reply.await.expect("host still owns the reply") };
+		let mut frame = pin!(frame_or_wait(next, Some(timer), &shared, true));
+		let mut context = Context::from_waker(Waker::noop());
+
+		assert!(frame.as_mut().poll(&mut context).is_pending());
+		crate::platform::set_visible(false);
+		shared.reopen_camera.set(true);
+		shared.done.set(true);
+		tick.set(true);
+		assert_eq!(
+			frame.as_mut().poll(&mut context),
+			Poll::Ready(Err(FrameWait::Ended))
+		);
+		assert!(host.is_canceled());
+		crate::platform::set_visible(true);
+	}
+
+	#[test]
+	fn a_session_waits_for_the_screen_and_a_hunt_left_meanwhile_never_starts_one() {
+		// Back on screen: the session starts.
+		let shared = Shared::default();
+		let tick = Cell::new(false);
+		let timer = || manual_timer(&tick);
+		crate::platform::set_visible(false);
+		let mut wait = pin!(until_visible(Some(timer), &shared));
+		let mut context = Context::from_waker(Waker::noop());
+		for _ in 0..3 {
+			tick.set(true);
+			assert!(wait.as_mut().poll(&mut context).is_pending());
+		}
+		crate::platform::set_visible(true);
+		tick.set(true);
+		assert_eq!(wait.as_mut().poll(&mut context), Poll::Ready(true));
+
+		// Left out of sight: the task ends without asking for a session.
+		let shared = Shared::default();
+		let tick = Cell::new(false);
+		let timer = || manual_timer(&tick);
+		crate::platform::set_visible(false);
+		let mut wait = pin!(until_visible(Some(timer), &shared));
+		assert!(wait.as_mut().poll(&mut context).is_pending());
+		shared.done.set(true);
+		tick.set(true);
+		assert_eq!(wait.as_mut().poll(&mut context), Poll::Ready(false));
+		crate::platform::set_visible(true);
+
+		// On screen, nothing waits, and a host without a timer goes on.
+		let shared = Shared::default();
+		let no_timer: Option<fn() -> std::future::Ready<bool>> = None;
+		assert!(futures::executor::block_on(until_visible(
+			no_timer, &shared
+		)));
 	}
 
 	#[test]

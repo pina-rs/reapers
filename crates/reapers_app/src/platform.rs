@@ -115,6 +115,133 @@ pub fn viewport() -> (f64, f64) {
 	host::viewport()
 }
 
+/// Whether any of the game is on screen: a phone app in front, even behind
+/// the OS's own permission dialog, or a browser tab that is shown. Out of
+/// sight the game asks nothing of the camera and holds its sound.
+///
+/// Both the browser and a native app answer through
+/// `leptoskit::lifecycle`. A host that cannot say (an app shell built
+/// before it existed answers `Unavailable`) is taken to be on screen, as
+/// every host was before.
+pub fn visible() -> bool {
+	visibility::visible()
+}
+
+/// Calls `changed` with each new answer of [`visible`]: `false` when the game
+/// leaves the screen, `true` when it comes back.
+pub fn when_visibility_changes(changed: impl Fn(bool) + 'static) {
+	visibility::subscribe(changed);
+}
+
+/// Puts the game on or off the screen on this thread, as the phone would:
+/// for the tests, whose host has no lifecycle.
+#[cfg(not(all(target_arch = "wasm32", any(feature = "web", feature = "native"))))]
+pub fn set_visible(visible: bool) {
+	visibility::report(visible);
+}
+
+/// What [`visible`] answers from: the newest state the host reported, and
+/// who wants to know when it changes.
+mod visibility {
+	use std::cell::Cell;
+	use std::cell::RefCell;
+	use std::rc::Rc;
+
+	type Listener = Rc<dyn Fn(bool)>;
+
+	thread_local! {
+		static VISIBLE: Cell<bool> = const { Cell::new(true) };
+		static LISTENERS: RefCell<Vec<Listener>> = const { RefCell::new(Vec::new()) };
+	}
+
+	pub fn visible() -> bool {
+		watch();
+		VISIBLE.get()
+	}
+
+	pub fn subscribe(changed: impl Fn(bool) + 'static) {
+		watch();
+		LISTENERS.with_borrow_mut(|listeners| listeners.push(Rc::new(changed)));
+	}
+
+	/// Records whether the game is on screen, and tells every listener when
+	/// that is a change.
+	pub fn report(visible: bool) {
+		if VISIBLE.replace(visible) == visible {
+			return;
+		}
+		// Cloned out, so a listener may subscribe or read without a borrow.
+		let listeners = LISTENERS.with_borrow(Clone::clone);
+		for listener in listeners {
+			listener(visible);
+		}
+	}
+
+	/// Starts following the host's lifecycle, once per thread. The tests'
+	/// host has none: a test puts the game off screen by hand.
+	fn watch() {
+		#[cfg(all(target_arch = "wasm32", any(feature = "web", feature = "native")))]
+		{
+			thread_local! {
+				static WATCHING: Cell<bool> = const { Cell::new(false) };
+			}
+			if WATCHING.replace(true) {
+				return;
+			}
+			super::spawn(follow(
+				leptoskit::lifecycle::app_state(),
+				leptoskit::lifecycle::app_state_change,
+				leptoskit::lifecycle::AppState::is_visible,
+				report,
+			));
+		}
+	}
+
+	/// Follows a host's lifecycle: asks for its state once, then waits for
+	/// each change from the state last seen, so none is missed between two
+	/// questions. A host that cannot say leaves the game on screen, and so
+	/// does one that stops answering: a game that wrongly believed itself
+	/// hidden would never open its camera again.
+	#[cfg(any(
+		test,
+		all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+	))]
+	pub async fn follow<S, E, F>(
+		first: impl std::future::Future<Output = Result<S, E>>,
+		change: impl Fn(S) -> F,
+		is_visible: impl Fn(S) -> bool,
+		report: impl Fn(bool),
+	) where
+		S: Copy + std::fmt::Debug,
+		E: std::fmt::Debug,
+		F: std::future::Future<Output = Result<S, E>>,
+	{
+		let mut state = match first.await {
+			Ok(state) => state,
+			Err(error) => {
+				super::log(&format!(
+					"app lifecycle unknown, taken as visible: {error:?}"
+				));
+				report(true);
+				return;
+			}
+		};
+		loop {
+			report(is_visible(state));
+			state = match change(state).await {
+				Ok(state) => state,
+				Err(error) => {
+					super::log(&format!(
+						"app lifecycle stopped after {state:?}, taken as visible: {error:?}"
+					));
+					report(true);
+					return;
+				}
+			};
+		}
+	}
+}
+
 /// The phone screen the apps are laid out for (`[native] viewport_width`
 /// and `viewport_height` in leptoskit.toml).
 const PHONE: (f64, f64) = (390.0, 844.0);
@@ -895,6 +1022,89 @@ mod tests {
 			prefs.remove("a").await.unwrap();
 			assert_eq!(prefs.get("a").await.unwrap(), None);
 		});
+	}
+
+	/// A host's lifecycle as the tests drive it: each answer is sent by hand.
+	type Answers =
+		std::cell::RefCell<Vec<futures::channel::oneshot::Sender<Result<bool, &'static str>>>>;
+
+	fn lifecycle(answers: &Answers) -> impl Future<Output = Result<bool, &'static str>> + use<'_> {
+		let (send, answer) = futures::channel::oneshot::channel();
+		answers.borrow_mut().push(send);
+		async move { answer.await.unwrap_or(Err("dropped")) }
+	}
+
+	#[test]
+	fn the_game_follows_the_host_off_the_screen_and_back() {
+		use std::pin::pin;
+		use std::task::Context;
+		use std::task::Waker;
+
+		let answers = Answers::default();
+		let seen = std::cell::RefCell::new(Vec::new());
+		let mut follow = pin!(visibility::follow(
+			lifecycle(&answers),
+			|_from| lifecycle(&answers),
+			|visible| visible,
+			|visible| seen.borrow_mut().push(visible),
+		));
+		let mut context = Context::from_waker(Waker::noop());
+		assert!(follow.as_mut().poll(&mut context).is_pending());
+		let mut answer = |visible| {
+			let send = answers.borrow_mut().remove(0);
+			send.send(Ok(visible)).expect("still waiting");
+			assert!(follow.as_mut().poll(&mut context).is_pending());
+		};
+
+		answer(true);
+		answer(false);
+		answer(true);
+		assert_eq!(*seen.borrow(), [true, false, true]);
+	}
+
+	#[test]
+	fn a_host_that_cannot_say_leaves_the_game_on_screen() {
+		use futures::executor::block_on;
+
+		// An app shell built before the lifecycle existed answers
+		// `Unavailable` at once: the game behaves as it always has.
+		let seen = std::cell::RefCell::new(Vec::new());
+		block_on(visibility::follow(
+			std::future::ready(Err::<bool, _>("unavailable")),
+			|_| std::future::ready(Ok(false)),
+			|visible| visible,
+			|visible| seen.borrow_mut().push(visible),
+		));
+		assert_eq!(*seen.borrow(), [true]);
+
+		// A host that stops answering after saying the game left the screen
+		// must not leave it believing so for good.
+		let seen = std::cell::RefCell::new(Vec::new());
+		block_on(visibility::follow(
+			std::future::ready(Ok::<_, &str>(false)),
+			|_| std::future::ready(Err("cancelled")),
+			|visible| visible,
+			|visible| seen.borrow_mut().push(visible),
+		));
+		assert_eq!(*seen.borrow(), [false, true]);
+	}
+
+	#[test]
+	fn a_change_of_sight_is_told_once_to_every_listener() {
+		let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+		let listener = std::rc::Rc::clone(&heard);
+		when_visibility_changes(move |visible| listener.borrow_mut().push(visible));
+
+		assert!(
+			visible(),
+			"a game is on screen until its host says otherwise"
+		);
+		set_visible(true);
+		set_visible(false);
+		set_visible(false);
+		assert!(!visible());
+		set_visible(true);
+		assert_eq!(*heard.borrow(), [false, true]);
 	}
 
 	#[test]

@@ -321,3 +321,14 @@ fn off_the_screen_the_music_is_held_and_carries_on_after() {
 	soundtrack.hold(false);
 	assert_eq!(*told.borrow(), ["hold", "carry on"]);
 }
+
+#[test]
+fn the_music_is_held_while_the_game_is_off_the_screen() {
+	let held = Rc::new(RefCell::new(Vec::new()));
+	let heard = Rc::clone(&held);
+	when_hidden(move |hidden| heard.borrow_mut().push(hidden));
+
+	crate::platform::set_visible(false);
+	crate::platform::set_visible(true);
+	assert_eq!(*held.borrow(), [true, false]);
+}

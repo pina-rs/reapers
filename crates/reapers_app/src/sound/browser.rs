@@ -53,22 +53,6 @@ pub fn engine() -> Option<PluginEngine<Browser>> {
 	}))
 }
 
-/// Calls `hold` as the page is hidden and shown again.
-pub fn when_hidden(hold: impl Fn(bool) + 'static) {
-	let Some(document) = document() else {
-		return;
-	};
-	let listener = Closure::<dyn FnMut()>::new(move || {
-		if let Some(document) = self::document() {
-			hold(document.hidden());
-		}
-	});
-	let _ = document
-		.add_event_listener_with_callback("visibilitychange", listener.as_ref().unchecked_ref());
-	// The page lives as long as the game: so does the listener.
-	listener.forget();
-}
-
 fn document() -> Option<web_sys::Document> {
 	web_sys::window()?.document()
 }

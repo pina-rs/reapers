@@ -20,6 +20,12 @@
 //! standing: the gate gives each its own patience, then abandons the
 //! question for the panel that offers the ways on. An answer that arrives
 //! after that is stale and starts nothing.
+//!
+//! Nothing is asked while the game is off the screen, and a grant is acted
+//! on only while it is on it. The player grants the camera in the phone's
+//! settings with the game behind them: the gate reads that grant when they
+//! come back, at once, and only then starts or reconfigures a session that
+//! opens the camera.
 
 use std::cell::RefCell;
 #[cfg(any(test, all(target_arch = "wasm32", feature = "native")))]
@@ -230,6 +236,9 @@ pub struct Gate {
 	/// When the pictureless session's permission watch ends.
 	watch_until: Option<WatchDeadline>,
 	notice: Option<Notice>,
+	/// A look owed to the OS as soon as the game is back on screen: it left
+	/// while the gate was watching, or a grant arrived while it was away.
+	recheck: bool,
 }
 
 impl Default for Gate {
@@ -250,6 +259,7 @@ impl Gate {
 			checked: 0.0,
 			watch_until: None,
 			notice: None,
+			recheck: false,
 		}
 	}
 
@@ -336,6 +346,13 @@ impl Gate {
 			self.question_failed(question);
 			return Answer::Settled;
 		};
+		// A grant is not acted on out of sight: it would start a session, or
+		// reconfigure one, while the player is still in the settings. It is
+		// read again, and acted on, when the game is back on screen.
+		if access == Access::Granted && !platform::visible() {
+			self.recheck = true;
+			return Answer::Stale;
+		}
 		// Android can report the same unknown after a verified refusal.
 		// Keep the Settings path until the OS gives us a definite change.
 		let access = match (access, self.access) {
@@ -403,6 +420,7 @@ impl Gate {
 	pub fn abandon(&mut self) {
 		self.unask();
 		self.watch_until = None;
+		self.recheck = false;
 	}
 
 	/// Forgets the question in flight and makes its generation stale.
@@ -436,28 +454,41 @@ impl Gate {
 		}
 	}
 
-	/// The question the gate wants asked now, if any.
+	/// The question the gate wants asked now, if any. Out of sight it wants
+	/// none, and back on screen it looks again at once rather than waiting
+	/// out its interval.
 	pub fn due(&mut self, seconds: f64, live_without_picture: bool) -> Option<Question> {
-		let interval = if self.stage == Stage::Waiting {
-			WAIT_SECONDS
-		} else if self.stage == Stage::Open
+		let watching_live = self.stage == Stage::Open
 			&& live_without_picture
 			&& !self.without
 			&& self
 				.access
-				.is_some_and(|access| access != Access::Unsupported)
-		{
+				.is_some_and(|access| access != Access::Unsupported);
+		if !(self.stage == Stage::Waiting || watching_live || self.recheck) {
+			return None;
+		}
+		if !platform::visible() {
+			self.recheck = true;
+			return None;
+		}
+		if self.pending.is_some() {
+			return None;
+		}
+		let interval = if self.stage == Stage::Waiting {
+			WAIT_SECONDS
+		} else if watching_live {
 			self.watch_until
 				.get_or_insert_with(|| WatchDeadline::start(seconds));
 			if self.watch_ended(seconds) {
+				self.recheck = false;
 				return None;
 			}
 			WATCH_EVERY
 		} else {
-			return None;
+			0.0
 		};
-
-		(self.pending.is_none() && seconds - self.checked >= interval).then_some(Question::Poll)
+		let owed = std::mem::take(&mut self.recheck);
+		(owed || seconds - self.checked >= interval).then_some(Question::Poll)
 	}
 
 	fn watch_ended(&self, seconds: f64) -> bool {
@@ -1261,6 +1292,121 @@ mod tests {
 				"the deadline expires the last stalled poll"
 			);
 		}
+	}
+
+	/// A gate whose player has gone to the settings from a refusal the OS
+	/// will not repeat, as `Open Settings` leaves it.
+	fn in_settings(at: f64) -> Gate {
+		let mut gate = asking();
+		let asked = gate.ask(Question::Request, 0.0).expect("asked");
+		gate.answer(asked, Some(Access::CannotAsk));
+		gate.settings_result(true, at);
+		assert_eq!(gate.stage(), Stage::Waiting);
+		gate
+	}
+
+	#[test]
+	fn nothing_is_asked_while_the_game_is_off_the_screen() {
+		let mut gate = in_settings(10.0);
+		platform::set_visible(false);
+		for second in 11..40 {
+			assert_eq!(
+				gate.due(f64::from(second), false),
+				None,
+				"the settings are in front: the OS is not asked"
+			);
+		}
+
+		// Back on screen, the gate looks at once, not a second later.
+		platform::set_visible(true);
+		assert_eq!(gate.due(40.0, false), Some(Question::Poll));
+		let asked = gate.ask(Question::Poll, 40.0).expect("asked");
+		assert_eq!(gate.answer(asked, Some(Access::Granted)), Answer::Settled);
+		assert!(gate.is_open());
+	}
+
+	#[test]
+	fn a_grant_that_arrives_off_the_screen_opens_nothing_until_the_game_is_back() {
+		// A look sent while the game was in front is answered after the
+		// player went to the settings and allowed the camera there.
+		let mut gate = in_settings(10.0);
+		let poll = gate.due(11.0, false).expect("settings poll");
+		let asked = gate.ask(poll, 11.0).expect("asked");
+		platform::set_visible(false);
+		assert_eq!(
+			gate.answer(asked, Some(Access::Granted)),
+			Answer::Stale,
+			"a grant out of sight starts nothing"
+		);
+		assert_eq!(gate.stage(), Stage::Waiting);
+		assert!(!gate.is_open());
+		assert_eq!(gate.due(11.2, false), None);
+
+		// The game comes back: the grant is read again at once and applied.
+		platform::set_visible(true);
+		let poll = gate.due(11.2, false).expect("a look owed on return");
+		let asked = gate.ask(poll, 11.2).expect("asked");
+		assert_eq!(gate.answer(asked, Some(Access::Granted)), Answer::Settled);
+		assert!(gate.is_open());
+		assert_eq!(gate.due(20.0, false), None, "nothing more is owed");
+	}
+
+	#[test]
+	fn a_pressed_check_answered_off_the_screen_is_looked_at_again_on_return() {
+		let mut gate = asking();
+		let checked = gate.ask(Question::Check, 0.0).expect("checked");
+		platform::set_visible(false);
+		assert_eq!(gate.answer(checked, Some(Access::Granted)), Answer::Stale);
+		assert_eq!(gate.stage(), Stage::Checking);
+		assert_eq!(gate.due(1.0, false), None);
+
+		platform::set_visible(true);
+		let poll = gate.due(1.0, false).expect("a look owed on return");
+		let asked = gate.ask(poll, 1.0).expect("asked");
+		assert_eq!(gate.answer(asked, Some(Access::Granted)), Answer::Settled);
+		assert!(gate.is_open());
+	}
+
+	#[test]
+	fn a_running_session_without_its_picture_is_not_watched_off_the_screen() {
+		let mut gate = asking();
+		let asked = gate.ask(Question::Check, 0.0).expect("asked");
+		assert_eq!(gate.answer(asked, Some(Access::Granted)), Answer::Settled);
+		assert_eq!(gate.due(4.0, true), Some(Question::Poll));
+		let asked = gate.ask(Question::Poll, 4.0).expect("asked");
+		platform::set_visible(false);
+		assert_eq!(
+			gate.answer(asked, Some(Access::Granted)),
+			Answer::Stale,
+			"the running session is not handed the camera out of sight"
+		);
+		assert_eq!(gate.due(8.0, true), None);
+		assert_eq!(gate.due(12.0, true), None);
+
+		platform::set_visible(true);
+		assert_eq!(gate.due(12.5, true), Some(Question::Poll));
+	}
+
+	#[test]
+	fn refusals_and_an_opt_out_off_the_screen_behave_as_before() {
+		// Only a grant waits for the screen: a refusal changes nothing that
+		// opens the camera, and is shown as it always was.
+		let mut gate = asking();
+		let asked = gate.ask(Question::Request, 0.0).expect("asked");
+		platform::set_visible(false);
+		assert_eq!(gate.answer(asked, Some(Access::CannotAsk)), Answer::Settled);
+		assert_eq!(gate.stage(), Stage::Blocked);
+		platform::set_visible(true);
+		assert_eq!(gate.due(5.0, false), None, "a refusal owes no look");
+
+		// Choosing to hunt without the camera drops a look owed on return.
+		let mut gate = asking();
+		let checked = gate.ask(Question::Check, 0.0).expect("checked");
+		platform::set_visible(false);
+		assert_eq!(gate.answer(checked, Some(Access::Granted)), Answer::Stale);
+		platform::set_visible(true);
+		gate.without_camera();
+		assert_eq!(gate.due(1.0, true), None);
 	}
 
 	#[test]

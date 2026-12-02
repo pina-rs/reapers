@@ -251,13 +251,11 @@ pub fn device_engine() -> Box<dyn ScoreEngine> {
 }
 
 /// Calls `hold` with `true` when the game goes out of sight and `false`
-/// when it comes back. Only the browser says so yet: leptoskit tells a
-/// native guest nothing of the app going to the background.
+/// when it comes back: a hidden browser tab, or a phone app sent to the
+/// background or behind the phone's settings. See
+/// [`crate::platform::visible`].
 pub fn when_hidden(hold: impl Fn(bool) + 'static) {
-	#[cfg(all(target_arch = "wasm32", feature = "web"))]
-	browser::when_hidden(hold);
-	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
-	let _ = hold;
+	crate::platform::when_visibility_changes(move |visible| hold(!visible));
 }
 
 /// Decides what the engine is told. Screens say which piece belongs to them
