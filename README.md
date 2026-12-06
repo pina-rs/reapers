@@ -192,7 +192,7 @@ cargo xtask build-sfx         # build the recorded combat effects (Python, ffmpe
 cargo xtask fetch-depth-model # fetch the phones' depth model, 27 MB, not committed (curl)
 ```
 
-`cargo xtask check` needs `pina` 0.25.1 and Agave's `cargo-build-sbf` for the program's build, and PostgreSQL's binaries for the server's tests; it says which is missing, and how to get it, before it starts. Every push to `main` and every pull request runs it on GitHub Actions; [.github/workflows/ci.yml](.github/workflows/ci.yml) installs the same tools.
+`cargo xtask check` needs `pina` 0.26.0 and Agave's `cargo-build-sbf` for the program's build, and PostgreSQL's binaries for the server's tests; it says which is missing, and how to get it, before it starts. Every push to `main` and every pull request runs it on GitHub Actions; [.github/workflows/ci.yml](.github/workflows/ci.yml) installs the same tools.
 
 Every change lands as a pull request, and the checks that let it land run on the machine that lands it:
 

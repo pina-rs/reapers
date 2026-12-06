@@ -1,0 +1,17 @@
+[package]
+name = "reapers_program_wire"
+description = "The Pod wire types of the Reapers program's generated client, without Pina's on-chain entrypoints."
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The same features `pina` asks of `pinapod`, so the derives see one set of
+# `ZcField` implementations whichever crate they are named through.
+pinapod = { version = "0.4.11", features = ["solana-address", "solana-program-error"] }
+
+[lints]
+workspace = true

@@ -12,7 +12,7 @@ Commands run from the repository root, in bash or zsh.
 | --- | --- | --- |
 | Agave Solana CLI (`solana`, `solana-keygen`) | 4.4.1 | Deploying, inspecting |
 | `cargo-build-sbf` | 4.5.0, platform tools v1.57 | Building the program |
-| `pina` | 0.25.1 (`cargo install pina_cli --version 0.25.1 --locked`) | Building the program and its IDL |
+| `pina` | 0.26.0 (`cargo install pina_cli --version 0.26.0 --locked`) | Building the program and its IDL |
 | `surfpool` | 1.7.0 | The rehearsal |
 | Rust | the nightly in `rust-toolchain.toml` | `reapers_ops` |
 
@@ -42,7 +42,7 @@ ops() { cargo run -q --release -p reapers_ops -- "$@"; }
 git status                                  # build from a clean, committed tree
 (cd crates/reapers_program && pina build)   # target/deploy/reapers_program.so
 shasum -a 256 target/deploy/reapers_program.so | tee target/deploy/reapers_program.sha256
-ls -l target/deploy/reapers_program.so      # 46,792 bytes with cargo-build-sbf 4.5.0
+ls -l target/deploy/reapers_program.so      # 36,888 bytes with cargo-build-sbf 4.5.0 and Pina 0.26.0
 
 ops fixtures                                # Metaplex Core, for the tests: target/fixtures/mpl_core.so
 cargo test -p reapers_receipt -p reapers_program -p reapers_program_client -p reapers_ops
@@ -67,7 +67,7 @@ solana airdrop 2 -k $DEPLOYER -u devnet     # rate limited; or https://faucet.so
 solana balance -k $DEPLOYER -u devnet
 ```
 
-Have at least 2 SOL. The program data account costs 0.2386 SOL of rent, the deploy's write buffer holds about as much again until the deploy finishes, and the 40 demo husks cost about 0.15 SOL with Core's fees. The rest is margin for priority fees and a second attempt.
+Have at least 2 SOL. The program data account costs 0.1883 SOL of rent, the deploy's write buffer holds about as much again until the deploy finishes, and the 40 demo husks cost about 0.15 SOL with Core's fees. The rest is margin for priority fees and a second attempt.
 
 ## 3. Deploy
 
@@ -122,7 +122,7 @@ shasum -a 256 target/deploy/deployed.so target/deploy/reapers_program.so
 ops status --url devnet
 ```
 
-`show` must name the deployer as `Authority` and a data length equal to the size `ls -l` printed for the file you built (46,792 bytes with `cargo-build-sbf` 4.5.0 and platform-tools v1.57; another toolchain gives another size). The two hashes must be identical: the cluster runs exactly the file you built. `status` must say the program is executable and the config is not initialized.
+`show` must name the deployer as `Authority` and a data length equal to the size `ls -l` printed for the file you built (36,888 bytes with `cargo-build-sbf` 4.5.0, platform-tools v1.57 and Pina 0.26.0; another toolchain or Pina gives another size). The two hashes must be identical: the cluster runs exactly the file you built. `status` must say the program is executable and the config is not initialized.
 
 The explorer: <https://explorer.solana.com/address/HuskN1zeKqNaWUZbxwymyoW3S8CxMNneycZWDoXc98XP?cluster=devnet>.
 

@@ -13,7 +13,10 @@ publish.workspace = true
 [dependencies]
 num-derive = { workspace = true }
 num-traits = { workspace = true }
-pina = { workspace = true }
+# The generated sources name their wire types through `pina`, but Pina 0.26's
+# entrypoint module does not compile for a 32-bit target. This is Pina's Pod
+# layer under that name; the client needs nothing else from the framework.
+pina = { package = "reapers_program_wire", path = "../reapers_program_wire" }
 reapers_receipt = { workspace = true }
 solana-instruction = { workspace = true }
 solana-program-error = { workspace = true }
