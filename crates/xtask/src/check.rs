@@ -22,7 +22,7 @@ use crate::run::Failure;
 use crate::run::Outcome;
 use crate::run::UNAVAILABLE;
 
-/// The largest the deployed program may be, in bytes. It is 46,792 today
+/// The largest the deployed program may be, in bytes. It is 36,888 today
 /// (`docs/program.md`); the ceiling leaves room to grow and still fails a
 /// build that lost its fat LTO (20-35% larger) or kept `core::fmt` for
 /// `verbose-logs`. Rent and the deploy's write buffer are paid by the byte.
@@ -313,7 +313,7 @@ pub fn run(root: &Path, fast: bool) -> Report {
 /// when it lacks something a step needs.
 fn plan(root: &Path, fast: bool) -> Outcome<Plan> {
 	for (program, fix) in [
-		("pina", "cargo install pina_cli --version 0.25.1 --locked"),
+		("pina", "cargo install pina_cli --version 0.26.0 --locked"),
 		(
 			"cargo-build-sbf",
 			"install Solana's CLI (Agave), which brings the platform tools: https://docs.anza.xyz/cli/install",

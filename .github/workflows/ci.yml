@@ -25,9 +25,9 @@ env:
   # `solana program dump` for Metaplex Core. 4.1.0 brings platform-tools
   # v1.54, what the program's size in docs/program.md was measured with.
   AGAVE_VERSION: v4.1.0
-  # The program's build tool. Keep in step with `pina` in Cargo.toml. 0.25.1
+  # The program's build tool. Keep in step with `pina` in Cargo.toml. 0.26.0
   # accepts a Cargo-managed target directory that is a symlink.
-  PINA_VERSION: 0.25.1
+  PINA_VERSION: 0.26.0
   # The leptoskit CLI, at the revision the workspace patches leptoskit to.
   LEPTOSKIT_REV: 53bc831f18612affb2723f5b810f136eda4e94e8
   # The server's tests start their own cluster with these.
