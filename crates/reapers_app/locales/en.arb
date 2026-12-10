@@ -1552,5 +1552,107 @@
       "columns": { "type": "int" },
       "rows": { "type": "int" }
     }
-  }
+  },
+  "navPrimary": "Primary navigation",
+  "lightChaff": "Chaff",
+  "lightLantern": "Lantern",
+  "lightVerdigris": "Verdigris",
+  "lightCobalt": "Cobalt",
+  "lightWisp": "Wisp",
+  "lightMauve": "Mauve",
+  "vaultFilterAll": "All",
+  "vaultFilterYours": "Yours",
+  "vaultFilterMarket": "Market",
+  "vaultEmptyYours": "You hold nothing yet. Buy from the market or link a wallet.",
+  "vaultLooseNote": "Loose in the veil. Head straight into the hunt when you are ready.",
+  "armoryPreviewing": "Previewing {item}",
+  "@armoryPreviewing": {
+    "placeholders": { "item": { "type": "String" } }
+  },
+  "armoryResetPreview": "Reset preview",
+  "huntHowTitle": "How a hunt runs",
+  "codexGoVault": "Open the vault",
+  "riftReadyCount": "{ready} of {total} ready",
+  "@riftReadyCount": {
+    "placeholders": {
+      "ready": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "rosterAddressInvalid": "Enter a valid Solana address.",
+  "rosterLinkRequired": "Link your wallet before importing an NFT.",
+  "rosterLight": "{calling} · {light}",
+  "@rosterLight": {
+    "placeholders": {
+      "calling": { "type": "String" },
+      "light": { "type": "String" }
+    }
+  },
+  "simnetAddresses": "Addresses",
+  "simnetSending": "Sending…",
+  "kitSectionPaper": "On paper",
+  "kitSectionChrome": "Sub-tabs, chips and stats",
+  "kitLight": "Light",
+  "commonClose": "Close",
+  "sanctumColophonDetail": "Music, sound effects and credits",
+  "vaultEmptyMarket": "Every listed husk is already yours.",
+  "vaultAbsorbedCount": "{absorbed} of {total} absorbed",
+  "@vaultAbsorbedCount": {
+    "placeholders": {
+      "absorbed": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "vaultStandInShort": "Simulated market — no real SOL or NFTs are touched.",
+  "oathWeapon": "Weapon",
+  "oathPerk": "Class perk",
+  "riftsHowTitle": "How rifts work",
+  "riftsLead": "A rift takes a circle of four. Absorb one husk of a collection to open its site.",
+  "riftsAttunedCount": "{open} of {total} attuned",
+  "@riftsAttunedCount": {
+    "placeholders": {
+      "open": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "colophonEffectsHeading": "Sound effects",
+  "colophonEffectsPlace": "On every press and strike",
+  "rosterOverline": "Roster",
+  "huntOrbProgress": "{soul} / {cost}",
+  "@huntOrbProgress": {
+    "placeholders": {
+      "soul": { "type": "int" },
+      "cost": { "type": "int" }
+    }
+  },
+  "simnetUnavailableTitle": "Ledger unavailable",
+  "simnetUnavailableBody": "The simnet ledger is only active on simnet builds.",
+  "armoryPreviewAction": "Preview {item}",
+  "@armoryPreviewAction": {
+    "placeholders": { "item": { "type": "String" } }
+  },
+  "armoryBuyAction": "Buy {item}, {cost} anima",
+  "@armoryBuyAction": {
+    "placeholders": {
+      "item": { "type": "String" },
+      "cost": { "type": "int" }
+    }
+  },
+  "armoryNeedsAnima": "Needs {cost} anima",
+  "@armoryNeedsAnima": {
+    "placeholders": { "cost": { "type": "int" } }
+  },
+  "armoryWieldAction": "Wield {item}",
+  "@armoryWieldAction": {
+    "placeholders": { "item": { "type": "String" } }
+  },
+  "armoryWearAction": "Wear {item}",
+  "@armoryWearAction": {
+    "placeholders": { "item": { "type": "String" } }
+  },
+  "armoryReadyAction": "Make {item} ready",
+  "@armoryReadyAction": {
+    "placeholders": { "item": { "type": "String" } }
+  },
+  "kitStatusDot": "Status marks"
 }

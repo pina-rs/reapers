@@ -1,15 +1,16 @@
 //! A hunt, as the books see it: the brief it is played from, the keeper's
-//! verdict when it ends, and what it came to.
+//! verdict when it ends, and what it came to — settled and presented on the
+//! dark vigil page with Second Ink marks, stamps, slips, and pinned CTAs.
 //!
 //! The hunt itself is [`hunt_view`], the seam the camera and the 3D husk
 //! plug into. This screen gives it a brief and settles what it reports.
 
 use std::sync::Arc;
 
+use leptoskit::native::Live;
 use leptoskit::prelude::*;
 use reapers_rules::Art;
 use reapers_rules::EscapeCause;
-use reapers_rules::Feeding;
 use reapers_rules::HuntEnd;
 use reapers_rules::HuntLoadout;
 use reapers_rules::HuntLog;
@@ -21,7 +22,6 @@ use reapers_rules::SoulPath;
 use reapers_rules::SoulRules;
 use reapers_rules::market_listings;
 
-use super::back;
 use super::back_or_home;
 use crate::backend::KeeperKind;
 use crate::l10n::use_l10n;
@@ -41,16 +41,23 @@ use crate::seams::husk_portrait;
 use crate::sound::Score;
 use crate::state::Game;
 use crate::theme::ASH;
-use crate::theme::BONE;
-use crate::theme::CONTENT_WIDTH;
+use crate::theme::PAPER;
+use crate::theme::Step;
+use crate::theme::class;
 use crate::theme::roman_numeral;
-use crate::ui::LedgerButton;
-use crate::ui::body;
-use crate::ui::display;
-use crate::ui::gap;
+use crate::theme::seed_for;
+use crate::theme::space;
+use crate::ui::aside;
+use crate::ui::fitted_title;
+use crate::ui::kit::ErrorPage;
+use crate::ui::kit::LoadingNotice;
+use crate::ui::kit::Primary;
+use crate::ui::kit::Quiet;
+use crate::ui::kit::Slip;
+use crate::ui::kit::StatRow;
+use crate::ui::kit::measure;
+use crate::ui::kit::stamp;
 use crate::ui::label;
-use crate::ui::ledger_notice;
-use crate::ui::ledger_row;
 use crate::ui::light;
 use crate::ui::wound_words;
 
@@ -96,7 +103,7 @@ pub fn page(sighting_id: i64) -> Element {
 		return show(game, &current);
 	}
 	let Some(player) = game.player() else {
-		return View();
+		return LoadingNotice::new(words.common_loading(), light()).view();
 	};
 	let Some(sighting) = player
 		.sightings()
@@ -104,12 +111,13 @@ pub fn page(sighting_id: i64) -> Element {
 		.find(|sighting| sighting.id == sighting_id)
 		.copied()
 	else {
-		return ledger_notice(
+		return ErrorPage::new(
 			words.common_refused_title(),
 			refusal_message(&*words, Refusal::UnknownSighting),
 			words.common_back(),
-			back,
-		);
+			light(),
+		)
+		.on_action(back_or_home);
 	};
 	let brief = HuntBrief {
 		nft: sighting.nft,
@@ -175,14 +183,7 @@ fn show(game: Game, stage: &Stage) -> Element {
 			// through the same view, and it reports as a player would.
 			hunt_view(&props)
 		}
-		Stage::Settling(_) => {
-			View()
-				.class("flex-1 min-h-screen items-center justify-center")
-				.child(
-					Status(use_l10n().common_loading())
-						.class(format!("text-[15px] text-[{}]", ASH.hex())),
-				)
-		}
+		Stage::Settling(_) => LoadingNotice::new(use_l10n().common_loading(), light()).view(),
 		Stage::SettleFailed(brief, ref log, outcome) => {
 			settle_failed(game, brief, (**log).clone(), outcome)
 		}
@@ -195,24 +196,44 @@ fn show(game: Game, stage: &Stage) -> Element {
 /// control of the screen.
 fn settle_failed(game: Game, brief: HuntBrief, log: HuntLog, outcome: HuntOutcome) -> Element {
 	let words = use_l10n();
+	let spot = light();
 	View()
 		.class(format!(
-			"flex-1 min-h-screen w-full {CONTENT_WIDTH} self-center justify-center p-7 gap-[14px]"
+			"flex-1 min-h-screen w-full justify-center px-[{}px] py-8 {}",
+			space::MARGIN,
+			class::VIGIL_BG
 		))
 		.test_id("hunt-settle-failed")
-		.child(display(words.hunt_settle_failed_title(), 36, BONE))
-		.child(body(words.hunt_settle_failed_body(), 15, ASH))
-		.child(gap(12))
 		.child(
-			LedgerButton::new(words.common_retry())
-				.test_id("hunt-settle-retry")
-				.on_press(move || settle(game, brief, log.clone(), outcome)),
-		)
-		.child(
-			LedgerButton::new(words.hunt_leave())
-				.quiet()
-				.test_id("hunt-leave")
-				.on_press(move || leave(game)),
+			View()
+				.class(format!(
+					"w-full max-w-[{}px] self-center gap-4",
+					space::COLUMN
+				))
+				.child(fitted_title(
+					words.hunt_settle_failed_title(),
+					measure(),
+					Step::S6,
+					PAPER,
+				))
+				.child(
+					Slip::new(words.hunt_settle_failed_body())
+						.torn()
+						.full_width()
+						.view(),
+				)
+				.child(
+					View().class("w-full gap-3 pt-2").child(
+						Primary::new(words.common_retry(), spot)
+							.test_id("hunt-settle-retry")
+							.on_press(move || settle(game, brief, log.clone(), outcome)),
+					),
+				)
+				.child(
+					Quiet::new(words.hunt_leave())
+						.test_id("hunt-leave")
+						.on_press(move || leave(game)),
+				),
 		)
 }
 
@@ -284,10 +305,11 @@ pub fn leave(game: Game) {
 	back_or_home();
 }
 
-/// What the hunt came to.
+/// What the hunt came to, on the vigil page with a pinned primary CTA and
+/// a celebratory level stamp when the reaper advances.
 fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 	let words = use_l10n();
-	let light = light();
+	let spot = light();
 	let outcome = reward.outcome;
 	let (title, detail) = match outcome.end {
 		HuntEnd::Absorbed(grade) => {
@@ -315,103 +337,123 @@ fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 	let absorbed = outcome.absorbed();
 
 	let mut column = View().class(format!(
-		"flex-1 min-h-screen w-full {CONTENT_WIDTH} self-center justify-end p-7 pt-safe-offset-7 pb-safe-offset-7"
+		"w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-6 pb-6 gap-3",
+		space::COLUMN_OUTER,
+		space::MARGIN
 	));
 	if absorbed && !brief.is_practice() {
-		column = column.child(View().class("pb-7").child(husk_portrait(HuskPortraitProps {
-			nft: brief.nft,
-			size: 168,
-			spent: true,
-		})));
+		column = column.child(View().class("pb-2").aria_hidden(true).child(husk_portrait(
+			HuskPortraitProps {
+				nft: brief.nft,
+				size: 160,
+				spent: true,
+			},
+		)));
 	}
-	column = column
-		.child(if absorbed {
-			label(words.hunt_captured_label(), 11, ASH)
-		} else {
-			wound_words(label(words.hunt_lost_label(), 11, BONE), 11)
-		})
-		.child(gap(10))
-		.child(display(title, 52, BONE).test_id("hunt-result"))
-		.child(gap(14))
-		.child(body(detail, 15, ASH));
+	let overline = if absorbed {
+		label(words.hunt_captured_label(), Step::S2.size(), ASH)
+	} else {
+		wound_words(
+			label(words.hunt_lost_label(), Step::S2.size(), PAPER),
+			Step::S2.size(),
+		)
+	};
+	let title_room = if reward.levelled_up() {
+		(measure() - 88.0).max(160.0)
+	} else {
+		measure()
+	};
+	let mut header = View()
+		.class("w-full flex-row items-center justify-between gap-3")
+		.child(
+			View()
+				.class("flex-1 min-w-0 gap-2")
+				.child(overline)
+				.child(fitted_title(&title, title_room, Step::S7, PAPER).test_id("hunt-result")),
+		);
+	if reward.levelled_up() {
+		header = header.child(stamp(
+			&roman_numeral(reward.level_after),
+			spot,
+			seed_for("hunt-level-up"),
+		));
+	}
+	column = column.child(header).child(aside(detail));
 
 	if brief.is_practice() {
-		column = column
-			.child(gap(20))
-			.child(ledger_row(
-				words.hunt_practice_holds(),
-				outcome.deeds.holds.to_string(),
-				false,
-			))
-			.child(ledger_row(
-				words.hunt_practice_parries(),
-				outcome.deeds.parries.to_string(),
-				false,
-			))
-			.child(ledger_row(
-				words.hunt_practice_cadence(),
-				outcome.deeds.max_cadence.to_string(),
-				false,
-			));
+		column = column.child(
+			View()
+				.class("w-full pt-2")
+				.child(
+					StatRow::new(words.hunt_practice_holds(), outcome.deeds.holds.to_string())
+						.view(),
+				)
+				.child(
+					StatRow::new(
+						words.hunt_practice_parries(),
+						outcome.deeds.parries.to_string(),
+					)
+					.view(),
+				)
+				.child(
+					StatRow::new(
+						words.hunt_practice_cadence(),
+						outcome.deeds.max_cadence.to_string(),
+					)
+					.unruled()
+					.view(),
+				),
+		);
 	}
 	if reward.xp > 0 {
-		column = column
-			.child(gap(26))
-			.child(ledger_row(
-				words.common_experience(),
-				format!("+{}", reward.xp),
-				false,
-			))
-			.child(ledger_row(
-				words.common_anima(),
-				format!("+{}", reward.anima),
-				false,
-			));
+		let mut stats = View()
+			.class("w-full pt-2")
+			.child(StatRow::new(words.common_experience(), format!("+{}", reward.xp)).view())
+			.child(StatRow::new(words.common_anima(), format!("+{}", reward.anima)).view());
 		if let Some(feeding) = reward.feeding {
-			column = column
-				.child(ledger_row(
-					words.hunt_feeding(),
-					feeding_name(&*words, feeding),
-					feeding == Feeding::Feast,
-				))
-				.child(ledger_row(
-					words.hunt_receipt(),
-					if !reward.signed {
-						words.hunt_receipt_unsigned()
-					} else if game.keeper_kind.get() == Some(KeeperKind::Simnet) {
-						words.hunt_receipt_simnet()
-					} else if game.cluster().is_some()
-						&& game.ledger.get().iter().rev().any(|transaction| {
-							transaction.instruction == crate::simnet::SimnetInstruction::Burn
-								&& transaction.nft == Some(brief.nft)
-						}) {
-						words.hunt_receipt_cluster()
-					} else {
-						words.hunt_receipt_signed()
-					},
-					false,
-				));
+			stats = stats
+				.child(StatRow::new(words.hunt_feeding(), feeding_name(&*words, feeding)).view())
+				.child(
+					StatRow::new(
+						words.hunt_receipt(),
+						if !reward.signed {
+							words.hunt_receipt_unsigned()
+						} else if game.keeper_kind.get() == Some(KeeperKind::Simnet) {
+							words.hunt_receipt_simnet()
+						} else if game.cluster().is_some()
+							&& game.ledger.get().iter().rev().any(|transaction| {
+								transaction.instruction == crate::simnet::SimnetInstruction::Burn
+									&& transaction.nft == Some(brief.nft)
+							}) {
+							words.hunt_receipt_cluster()
+						} else {
+							words.hunt_receipt_signed()
+						},
+					)
+					.view(),
+				);
 		}
 		if outcome.ambushed {
-			column = column.child(ledger_row(
-				words.hunt_ambush(),
-				words.hunt_ambush_bonus(),
-				false,
-			));
+			stats =
+				stats.child(StatRow::new(words.hunt_ambush(), words.hunt_ambush_bonus()).view());
 		}
 		if reward.levelled_up() {
-			column = column.child(ledger_row(
-				words.common_level(),
-				roman_numeral(reward.level_after),
-				true,
-			));
+			stats = stats.child(
+				StatRow::new(words.common_level(), roman_numeral(reward.level_after))
+					.unruled()
+					.view(),
+			);
 		}
+		column = column.child(stats);
+
 		if let Some(gift) = reward.gift
 			&& reward.soul_rank_after > reward.soul_rank_before
 		{
-			column = column.child(gap(14)).child(
-				Status(words.soul_rank_earned(gift_name(&*words, gift), reward.soul_rank_after))
-					.class(format!("text-[15px] text-[{}]", light.hex())),
+			column = column.child(
+				Slip::new(words.soul_rank_earned(gift_name(&*words, gift), reward.soul_rank_after))
+					.full_width()
+					.view()
+					.aria_live(Live::Polite),
 			);
 		}
 		if let Some(art) = reward.art
@@ -422,10 +464,12 @@ fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 			} else {
 				words.hunt_art_deepened(art_name(&*words, art), reward.art_rank_after)
 			};
-			column = column.child(gap(14)).child(
-				Status(learned)
-					.class(format!("text-[15px] text-[{}]", light.hex()))
-					.test_id("hunt-art-learned"),
+			column = column.child(
+				Slip::new(learned)
+					.full_width()
+					.test_id("hunt-art-learned")
+					.view()
+					.aria_live(Live::Polite),
 			);
 		}
 		let mut paths = Vec::new();
@@ -439,37 +483,50 @@ fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 			paths.push(soul_path_name(&*words, SoulPath::Rhythm));
 		}
 		if !paths.is_empty() {
-			column = column.child(gap(12)).child(body(
-				words.soul_deeds_earned(&paths.join(", ")),
-				13,
-				ASH,
-			));
+			column = column.child(aside(words.soul_deeds_earned(&paths.join(", "))));
 		}
 	}
-	column = column.child(gap(30));
-	if brief.is_practice() {
-		column = column
+
+	let stray_nft = brief.nft;
+	let footer = if brief.is_practice() {
+		View()
+			.class(format!(
+				"w-full max-w-[{}px] self-center shrink-0 px-[{}px] pt-2 pb-safe-offset-4 gap-2",
+				space::COLUMN_OUTER,
+				space::MARGIN
+			))
 			.child(
-				LedgerButton::new(words.hunt_practice_again())
+				Primary::new(words.hunt_practice_again(), spot)
 					.test_id("hunt-practice-again")
 					.on_press(move || {
-						let brief = stray(game.player().as_ref());
-						stage().set(Some(Stage::Fighting(brief)));
+						let again = HuntBrief {
+							nft: stray_nft,
+							..stray(game.player().as_ref())
+						};
+						stage().set(Some(Stage::Fighting(again)));
 					}),
 			)
-			.child(gap(8))
 			.child(
-				LedgerButton::new(words.hunt_leave())
-					.quiet()
+				Quiet::new(words.hunt_leave())
 					.test_id("hunt-leave")
 					.on_press(move || leave(game)),
-			);
+			)
 	} else {
-		column = column.child(
-			LedgerButton::new(words.hunt_leave())
-				.test_id("hunt-leave")
-				.on_press(move || leave(game)),
-		);
-	}
-	ScrollView().class("flex-1 w-full").child(column)
+		View()
+			.class(format!(
+				"w-full max-w-[{}px] self-center shrink-0 px-[{}px] pt-2 pb-safe-offset-4",
+				space::COLUMN_OUTER,
+				space::MARGIN
+			))
+			.child(
+				Primary::new(words.hunt_leave(), spot)
+					.test_id("hunt-leave")
+					.on_press(move || leave(game)),
+			)
+	};
+
+	View()
+		.class(format!("flex-1 min-h-screen w-full {}", class::VIGIL_BG))
+		.child(ScrollView().class("flex-1 w-full").child(column))
+		.child(footer)
 }

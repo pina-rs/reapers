@@ -24,7 +24,7 @@ use crate::hunt::overlay::Lens;
 use crate::hunt::overlay::Sketch;
 use crate::hunt::overlay::colour;
 use crate::theme::ASH;
-use crate::theme::BONE;
+use crate::theme::PAPER;
 use crate::theme::Rgb;
 
 /// Each level's colour, from the floor up: the floor in ash, the rest in
@@ -134,7 +134,7 @@ impl RoomOverlay {
 				RoomSpotKind::Perch => LEVELS[1],
 				RoomSpotKind::Peek => LEVELS[2],
 				RoomSpotKind::Hide => LEVELS[3],
-				RoomSpotKind::Open => BONE,
+				RoomSpotKind::Open => PAPER,
 			};
 			match overlay.spots.iter_mut().find(|(each, _)| *each == tint) {
 				Some((_, points)) => points.push(spot.point),

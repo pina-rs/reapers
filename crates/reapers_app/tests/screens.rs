@@ -531,13 +531,15 @@ fn every_screen_renders_for_a_bound_player() {
 		harness.open(route.clone());
 		assert!(harness.has(id), "{route:?}: {}", harness.tester.tree());
 	}
-	for route in [
-		Route::Vault,
-		Route::Codex,
-		Route::Rifts,
-		Route::Colophon,
-		Route::Roster,
-	] {
+	for route in [Route::Vault, Route::Armory, Route::Codex, Route::Rifts] {
+		harness.open(route.clone());
+		assert!(
+			harness.has("sanctum-tab"),
+			"{route:?} carries the persistent bottom tab bar: {}",
+			harness.tester.tree()
+		);
+	}
+	for route in [Route::Colophon, Route::Roster, Route::Studio] {
 		harness.open(route.clone());
 		assert!(
 			harness.has("ledger-back"),
@@ -612,12 +614,22 @@ fn a_screen_built_again_draws_no_new_ink() {
 	);
 	let rounds = [
 		Route::Index,
+		Route::Oath,
 		Route::Colophon,
 		Route::Vault,
+		Route::Armory,
+		Route::Codex,
+		Route::Rifts,
+		Route::Roster,
+		Route::Studio,
+		Route::Practice,
+		Route::Simnet,
 		Route::Kit,
 		Route::Index,
 	];
-	// Opens each route in turn, printing what each drew and asked for.
+	let sample_nft = Nft::new(NftCollection::DegenApes, 1);
+	// Opens each route (and an inspection sheet overlay) in turn, printing
+	// what each drew and asked for.
 	let mut round = |name: &str| {
 		for route in rounds.clone() {
 			let (drawn, asked) = (ink::drawn(), ink::asked());
@@ -627,6 +639,15 @@ fn a_screen_built_again_draws_no_new_ink() {
 				ink::drawn() - drawn,
 				ink::asked() - asked
 			);
+			if route == Route::Vault {
+				harness
+					.game
+					.overlay
+					.set(Some(reapers_app::state::Overlay::Nft(sample_nft)));
+				harness.settle();
+				harness.game.overlay.set(None);
+				harness.settle();
+			}
 		}
 	};
 	let before = ink::drawn();
@@ -656,7 +677,7 @@ fn the_kit_page_prints_every_component_in_every_state() {
 	harness.open(Route::Kit);
 	assert!(harness.has("kit"), "{}", harness.tester.tree());
 	// A screen tall enough to show the whole page at once.
-	harness.tester.resize(390.0, 24_000.0).unwrap();
+	harness.tester.resize(390.0, 28_000.0).unwrap();
 	harness.settle();
 	for section in [
 		"type",
@@ -665,6 +686,7 @@ fn the_kit_page_prints_every_component_in_every_state() {
 		"quiet",
 		"rows",
 		"tabs",
+		"chrome",
 		"slips",
 		"stamps",
 		"dial",
@@ -672,6 +694,7 @@ fn the_kit_page_prints_every_component_in_every_state() {
 		"meter",
 		"tally",
 		"sheet",
+		"paper",
 		"fields",
 		"toggles",
 		"ink",
@@ -679,6 +702,7 @@ fn the_kit_page_prints_every_component_in_every_state() {
 		assert!(harness.has(&format!("kit-section-{section}")), "{section}");
 	}
 	for live in [
+		"kit-light-chooser",
 		"kit-live-primary",
 		"kit-live-secondary",
 		"kit-live-quiet",
@@ -689,6 +713,7 @@ fn the_kit_page_prints_every_component_in_every_state() {
 	] {
 		assert!(harness.has(live), "{live}");
 	}
+	harness.tap("kit-light-chooser");
 	harness.tap("kit-live-primary");
 	assert!(harness.has("kit"), "a press on the kit stays on the kit");
 }
@@ -880,6 +905,18 @@ fn a_fight_covers_neither_the_hand_nor_the_husk() {
 		}
 		harness.tester.resize(phone.0, phone.1).unwrap();
 		harness.settle();
+		if harness.has("hunt-scan-guidance")
+			&& let (Ok(retreat), Ok(guidance)) = (
+				harness.tester.find(&Finder::test_id("hunt-retreat")),
+				harness.tester.find(&Finder::test_id("hunt-scan-guidance")),
+			) {
+			let r = retreat.frame;
+			let g = guidance.frame;
+			assert!(
+				r.x + r.width <= g.x + 0.5,
+				"hunt-retreat overlaps hunt-scan-guidance on {phone:?}: retreat={r:?} guidance={g:?}"
+			);
+		}
 		if !harness.has("hunt-fire") {
 			continue;
 		}
@@ -919,7 +956,7 @@ fn every_weapon_slot_is_one_press_and_keeps_clear_of_the_hand() {
 		for phone in PHONES {
 			harness.tester.resize(phone.0, phone.1).unwrap();
 			harness.settle();
-			assert!(harness.shows(name), "{name} is in hand");
+			assert!(harness.shows(&name.to_uppercase()), "{name} is in hand");
 			fight_keeps_to_its_layout(&harness, phone);
 		}
 	}
@@ -1022,7 +1059,7 @@ fn the_simnet_build_posts_the_airdrop_and_shows_it_in_the_explorer() {
 	harness.settle();
 	assert!(harness.has("sanctum-simnet"), "{}", harness.tester.tree());
 	harness.tap("sanctum-simnet");
-	assert!(harness.shows(&En.simnet_instruction_airdrop().to_uppercase()));
+	assert!(harness.shows(En.simnet_instruction_airdrop()));
 	let airdrop = harness.game.ledger.get_untracked()[0].signature.clone();
 	harness.tap(&format!("simnet-tx-{airdrop}"));
 	assert!(harness.shows(En.simnet_wire_none()));
@@ -1206,4 +1243,129 @@ fn system_back_leaves_practice_cleanly_and_the_next_starts_fresh() {
 		"a second practice starts at its threshold\n{}",
 		harness.tester.tree()
 	);
+}
+
+#[test]
+fn second_ink_forbids_legacy_css_and_flat_chrome_utilities() {
+	use std::path::Path;
+
+	fn collect_rs(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+		let Ok(entries) = std::fs::read_dir(dir) else {
+			return;
+		};
+		for entry in entries.flatten() {
+			let path = entry.path();
+			if path.is_dir() {
+				collect_rs(&path, out);
+			} else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+				let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+				if name != "l10n.rs" && name != "routes.rs" {
+					out.push(path);
+				}
+			}
+		}
+	}
+
+	let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+	let mut files = Vec::new();
+	collect_rs(&manifest_dir.join("src"), &mut files);
+	files.push(manifest_dir.join("assets/app.css"));
+
+	let banned = [
+		"rounded-",
+		"font-bold",
+		"font-semibold",
+		"font-medium",
+		"shadow-",
+		"blur-",
+		"backdrop-",
+		"bg-gradient-",
+		"border-[",
+		"reaper_light",
+		"text-[8px]",
+		"text-[9px]",
+		"text-[10px]",
+	];
+
+	let mut violations = Vec::new();
+	for path in files {
+		let content = std::fs::read_to_string(&path).expect("source file is readable");
+		let rel = path
+			.strip_prefix(manifest_dir)
+			.unwrap_or(&path)
+			.display()
+			.to_string();
+		let production = content.split("#[cfg(test)]").next().unwrap_or(&content);
+		let allows_3d_light = rel == "src/theme.rs" || rel.starts_with("src/render/");
+		for (idx, line) in production.lines().enumerate() {
+			let trimmed = line.trim_start();
+			if trimmed.starts_with("//") || trimmed.starts_with("/*") || trimmed.starts_with('*') {
+				continue;
+			}
+			let code = line.split("//").next().unwrap_or(line);
+			for token in banned {
+				if token == "reaper_light" && allows_3d_light {
+					continue;
+				}
+				if code.contains(token) {
+					violations.push(format!("{rel}:{}: contains `{token}`", idx + 1));
+				}
+			}
+		}
+	}
+
+	assert!(
+		violations.is_empty(),
+		"Second Ink contract violations found:\n{}",
+		violations.join("\n")
+	);
+}
+
+#[test]
+fn assets_css_tokens_match_theme_constants() {
+	use std::path::Path;
+
+	use reapers_app::theme;
+
+	let css = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/app.css"))
+		.expect("assets/app.css is readable");
+	let lower = css.to_ascii_lowercase();
+	for (name, rgb) in [
+		("VIGIL", theme::VIGIL),
+		("PAPER", theme::PAPER),
+		("KEY", theme::KEY),
+		("ASH", theme::ASH),
+		("RAISED", theme::RAISED),
+	] {
+		let hex = rgb.hex();
+		assert!(
+			lower.contains(&hex),
+			"assets/app.css must stay synced with theme::{name} ({hex})"
+		);
+	}
+	let allowed: Vec<String> = [
+		theme::VIGIL,
+		theme::PAPER,
+		theme::KEY,
+		theme::ASH,
+		theme::RAISED,
+		theme::SCRIM,
+		theme::WOUND,
+	]
+	.into_iter()
+	.map(theme::Rgb::hex)
+	.collect();
+	let bytes = lower.as_bytes();
+	for idx in 0..bytes.len() {
+		if bytes[idx] == b'#'
+			&& idx + 7 <= bytes.len()
+			&& bytes[idx + 1..idx + 7].iter().all(u8::is_ascii_hexdigit)
+		{
+			let hex = &lower[idx..idx + 7];
+			assert!(
+				allowed.iter().any(|ok| ok == hex),
+				"assets/app.css contains off-palette hex color `{hex}`"
+			);
+		}
+	}
 }

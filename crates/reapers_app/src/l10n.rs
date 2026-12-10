@@ -61,8 +61,12 @@ pub trait Messages: Send + Sync {
 	fn armory_art_unlearned(&self) -> &'static str;
 	/// `Arts`
 	fn armory_arts(&self) -> &'static str;
+	/// `Buy {item}, {cost} anima`
+	fn armory_buy_action(&self, item: &str, cost: i64) -> String;
 	/// `Yours`
 	fn armory_free(&self) -> &'static str;
+	/// `Needs {cost} anima`
+	fn armory_needs_anima(&self, cost: i64) -> String;
 	/// `Level {level}`
 	fn armory_needs_level(&self, level: &str) -> String;
 	/// `An outfit changes how your reaper looks, never how it hunts.`
@@ -71,6 +75,14 @@ pub trait Messages: Send + Sync {
 	fn armory_outfits(&self) -> &'static str;
 	/// `Armory`
 	fn armory_overline(&self) -> &'static str;
+	/// `Preview {item}`
+	fn armory_preview_action(&self, item: &str) -> String;
+	/// `Previewing {item}`
+	fn armory_previewing(&self, item: &str) -> String;
+	/// `Make {item} ready`
+	fn armory_ready_action(&self, item: &str) -> String;
+	/// `Reset preview`
+	fn armory_reset_preview(&self) -> &'static str;
 	/// `Strike ×{value}`
 	fn armory_strike(&self, value: &str) -> String;
 	/// `{value} strikes a second`
@@ -79,8 +91,12 @@ pub trait Messages: Send + Sync {
 	fn armory_weapons(&self) -> &'static str;
 	/// `Wear`
 	fn armory_wear(&self) -> &'static str;
+	/// `Wear {item}`
+	fn armory_wear_action(&self, item: &str) -> String;
 	/// `Wield`
 	fn armory_wield(&self) -> &'static str;
+	/// `Wield {item}`
+	fn armory_wield_action(&self, item: &str) -> String;
 	/// `In hand`
 	fn armory_wielded(&self) -> &'static str;
 	/// `Worn`
@@ -349,6 +365,8 @@ pub trait Messages: Send + Sync {
 	fn codex_finish_burn(&self) -> &'static str;
 	/// `You reaped this husk, but its burn did not land, so it is still in the Reapers program's escrow. Your wallet signs the same receipt again; nothing is paid twice.`
 	fn codex_finish_burn_note(&self) -> &'static str;
+	/// `Open the vault`
+	fn codex_go_vault(&self) -> &'static str;
 	/// `Husks that got away`
 	fn codex_lost(&self) -> &'static str;
 	/// `Codex`
@@ -373,8 +391,12 @@ pub trait Messages: Send + Sync {
 	fn colophon_effects(&self) -> &'static str;
 	/// `Ben Jaszczak and the Free Firearm Sound Library team; Kenney.nl; rubberduck; SpringySpringo. CC0 1.0.`
 	fn colophon_effects_credit(&self) -> &'static str;
+	/// `Sound effects`
+	fn colophon_effects_heading(&self) -> &'static str;
 	/// `Firearms, foley and creatures`
 	fn colophon_effects_piece(&self) -> &'static str;
+	/// `On every press and strike`
+	fn colophon_effects_place(&self) -> &'static str;
 	/// `On the hunt`
 	fn colophon_hunt(&self) -> &'static str;
 	/// `"Penumbra" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License. http://creativecommons.org/licenses/by/4.0/`
@@ -421,6 +443,8 @@ pub trait Messages: Send + Sync {
 	fn common_anima(&self) -> &'static str;
 	/// `Back`
 	fn common_back(&self) -> &'static str;
+	/// `Close`
+	fn common_close(&self) -> &'static str;
 	/// `Understood`
 	fn common_dismiss(&self) -> &'static str;
 	/// `Experience`
@@ -661,6 +685,8 @@ pub trait Messages: Send + Sync {
 	fn hunt_how_sigil(&self) -> &'static str;
 	/// `Find it and hold the crosshair on it, still, to ambush it.`
 	fn hunt_how_stalk(&self) -> &'static str;
+	/// `How a hunt runs`
+	fn hunt_how_title(&self) -> &'static str;
 	/// `Tap a weapon's mark to draw it: the pistol, the bone knife, your class weapon or your art.`
 	fn hunt_how_weapons(&self) -> &'static str;
 	/// `In reach`
@@ -701,6 +727,8 @@ pub trait Messages: Send + Sync {
 	fn hunt_orb_not_fighting(&self) -> &'static str;
 	/// `Weaken it first`
 	fn hunt_orb_not_weakened(&self) -> &'static str;
+	/// `{soul} / {cost}`
+	fn hunt_orb_progress(&self, soul: i64, cost: i64) -> String;
 	/// `Pulse {pulse} of three`
 	fn hunt_orb_pulse(&self, pulse: i64) -> String;
 	/// Over ORB when an orb can be thrown.
@@ -869,6 +897,8 @@ pub trait Messages: Send + Sync {
 	fn kit_ink(&self, drawn: i64, asked: i64, total: i64) -> String;
 	/// `Every control and mark of the interface, in every state it can be in, on the vigil page. Debug builds only.`
 	fn kit_intro(&self) -> &'static str;
+	/// `Light`
+	fn kit_light(&self) -> &'static str;
 	/// `Second Ink`
 	fn kit_overline(&self) -> &'static str;
 	/// `Keep it`
@@ -903,6 +933,8 @@ pub trait Messages: Send + Sync {
 	fn kit_sample_status(&self) -> &'static str;
 	/// `Steady print`
 	fn kit_sample_switch(&self) -> &'static str;
+	/// `Sub-tabs, chips and stats`
+	fn kit_section_chrome(&self) -> &'static str;
 	/// `Soul dial`
 	fn kit_section_dial(&self) -> &'static str;
 	/// `Fields`
@@ -913,6 +945,8 @@ pub trait Messages: Send + Sync {
 	fn kit_section_lamp(&self) -> &'static str;
 	/// `Meter`
 	fn kit_section_meter(&self) -> &'static str;
+	/// `On paper`
+	fn kit_section_paper(&self) -> &'static str;
 	/// `Primary`
 	fn kit_section_primary(&self) -> &'static str;
 	/// `Quiet`
@@ -981,6 +1015,8 @@ pub trait Messages: Send + Sync {
 	fn kit_state_ward(&self) -> &'static str;
 	/// `Waxing`
 	fn kit_state_waxing(&self) -> &'static str;
+	/// `Status marks`
+	fn kit_status_dot(&self) -> &'static str;
 	/// `The kit`
 	fn kit_title(&self) -> &'static str;
 	/// `The hunt began with an ambush`
@@ -1153,6 +1189,18 @@ pub trait Messages: Send + Sync {
 	fn ledger_weapon_gate(&self, level: i64, price: i64, factor: &str) -> String;
 	/// `Total XP`
 	fn ledger_xp_column(&self) -> &'static str;
+	/// `Chaff`
+	fn light_chaff(&self) -> &'static str;
+	/// `Cobalt`
+	fn light_cobalt(&self) -> &'static str;
+	/// `Lantern`
+	fn light_lantern(&self) -> &'static str;
+	/// `Mauve`
+	fn light_mauve(&self) -> &'static str;
+	/// `Verdigris`
+	fn light_verdigris(&self) -> &'static str;
+	/// `Wisp`
+	fn light_wisp(&self) -> &'static str;
 	/// `Location permission is off for Reapers. You can allow it in Settings, or play with the husk ahead of you.`
 	fn location_blocked(&self) -> &'static str;
 	/// `Location permission was declined. The husk will stand ahead of you. Allow location to share its place with your circle.`
@@ -1287,6 +1335,8 @@ pub trait Messages: Send + Sync {
 	fn motion_walk(&self) -> &'static str;
 	/// `Impale needs a spear. Reaping arc needs a scythe or chain whip. Choose a held object in Appearance to try those weapons.`
 	fn motion_weapon_hint(&self) -> &'static str;
+	/// `Primary navigation`
+	fn nav_primary(&self) -> &'static str;
 	/// `The shuffle draws one for you, once. Its class, its face, its light and its name are bound to you from then on. What you make of it is yours.`
 	fn oath_body(&self) -> &'static str;
 	/// `The shuffle has drawn`
@@ -1297,12 +1347,16 @@ pub trait Messages: Send + Sync {
 	fn oath_omen(&self) -> &'static str;
 	/// `The oath`
 	fn oath_overline(&self) -> &'static str;
+	/// `Class perk`
+	fn oath_perk(&self) -> &'static str;
 	/// `I am bound`
 	fn oath_speak(&self) -> &'static str;
 	/// `You do not choose your reaper.`
 	fn oath_title(&self) -> &'static str;
 	/// `The shuffle turns…`
 	fn oath_turning(&self) -> &'static str;
+	/// `Weapon`
+	fn oath_weapon(&self) -> &'static str;
 	/// `Ashen`
 	fn omen_ashen(&self) -> &'static str;
 	/// `Eclipsed`
@@ -1507,6 +1561,8 @@ pub trait Messages: Send + Sync {
 	fn rift_member_no_cut(&self) -> &'static str;
 	/// `This phone has no compass to say which way the rift lies, so it stands dead ahead of you.`
 	fn rift_no_compass(&self) -> &'static str;
+	/// `{ready} of {total} ready`
+	fn rift_ready_count(&self, ready: i64, total: i64) -> String;
 	/// `{site} is quiet again.`
 	fn rift_sealed_body(&self, site: &str) -> String;
 	/// `Sealed`
@@ -1539,12 +1595,18 @@ pub trait Messages: Send + Sync {
 	fn rift_waiting(&self) -> &'static str;
 	/// `Absorb one of the {collection} and it will open for you.`
 	fn rifts_attune(&self, collection: &str) -> String;
+	/// `{open} of {total} attuned`
+	fn rifts_attuned_count(&self, open: i64, total: i64) -> String;
 	/// `No collection needed`
 	fn rifts_demo_detail(&self) -> &'static str;
 	/// `Demo build. Every reaper who joins this site on this server fights the same enemy. Empty seats become shades. It is development only: rewards stay in the simulated economy and nothing is paid on a chain.`
 	fn rifts_demo_note(&self) -> &'static str;
 	/// `Join the demo circle`
 	fn rifts_demo_open(&self) -> &'static str;
+	/// `How rifts work`
+	fn rifts_how_title(&self) -> &'static str;
+	/// `A rift takes a circle of four. Absorb one husk of a collection to open its site.`
+	fn rifts_lead(&self) -> &'static str;
 	/// `Location helps your circle face the same husk, only while a rift is open and on screen. Online play shares your latest reading, never a trail. It is optional.`
 	fn rifts_location_note(&self) -> &'static str;
 	/// `Enter`
@@ -1559,6 +1621,8 @@ pub trait Messages: Send + Sync {
 	fn rifts_title(&self) -> &'static str;
 	/// `Hunting tonight`
 	fn roster_active(&self) -> &'static str;
+	/// `Enter a valid Solana address.`
+	fn roster_address_invalid(&self) -> &'static str;
 	/// `Reaper NFT address`
 	fn roster_asset(&self) -> &'static str;
 	/// `Wallet SOL`
@@ -1575,8 +1639,12 @@ pub trait Messages: Send + Sync {
 	fn roster_import_help(&self) -> &'static str;
 	/// `Choose who hunts tonight. Every reaper carries its own growth.`
 	fn roster_intro(&self) -> &'static str;
+	/// `{calling} · {light}`
+	fn roster_light(&self, calling: &str, light: &str) -> String;
 	/// `Connecting proves control of your wallet. It does not spend SOL or transfer an NFT.`
 	fn roster_link_help(&self) -> &'static str;
+	/// `Link your wallet before importing an NFT.`
+	fn roster_link_required(&self) -> &'static str;
 	/// `Linked wallet`
 	fn roster_linked(&self) -> &'static str;
 	/// `Network`
@@ -1585,6 +1653,8 @@ pub trait Messages: Send + Sync {
 	fn roster_nft(&self) -> &'static str;
 	/// `NFT ownership needs the online keeper. You can explore specimens in the studio while playing offline.`
 	fn roster_offline(&self) -> &'static str;
+	/// `Roster`
+	fn roster_overline(&self) -> &'static str;
 	/// `Refresh ownership`
 	fn roster_refresh(&self) -> &'static str;
 	/// `This is a simnet build. Your wallet is a burner made on this phone, and nothing is sent to a cluster. Every purchase, release and burn is in the simnet ledger.`
@@ -1603,6 +1673,8 @@ pub trait Messages: Send + Sync {
 	fn sanctum_codex(&self) -> &'static str;
 	/// `Colophon`
 	fn sanctum_colophon(&self) -> &'static str;
+	/// `Music, sound effects and credits`
+	fn sanctum_colophon_detail(&self) -> &'static str;
 	/// `Go hunting`
 	fn sanctum_go_hunting(&self) -> &'static str;
 	/// `Level {level} · the lamp is full`
@@ -1703,6 +1775,8 @@ pub trait Messages: Send + Sync {
 	fn sigil_steady(&self) -> &'static str;
 	/// `Accounts`
 	fn simnet_accounts(&self) -> &'static str;
+	/// `Addresses`
+	fn simnet_addresses(&self) -> &'static str;
 	/// `A faucet pays an airdrop; it cannot be sent again.`
 	fn simnet_airdrop_cannot_replay(&self) -> &'static str;
 	/// `Amount`
@@ -1801,6 +1875,8 @@ pub trait Messages: Send + Sync {
 	///
 	/// `Send to the local validator`
 	fn simnet_send_local(&self) -> &'static str;
+	/// `Sending…`
+	fn simnet_sending(&self) -> &'static str;
 	/// Shown once a transaction sent to the local validator has confirmed.
 	///
 	/// `Confirmed on the local validator`
@@ -1817,6 +1893,10 @@ pub trait Messages: Send + Sync {
 	fn simnet_title(&self) -> &'static str;
 	/// `Transactions`
 	fn simnet_transactions(&self) -> &'static str;
+	/// `The simnet ledger is only active on simnet builds.`
+	fn simnet_unavailable_body(&self) -> &'static str;
+	/// `Ledger unavailable`
+	fn simnet_unavailable_title(&self) -> &'static str;
 	/// `Burner wallet`
 	fn simnet_wallet(&self) -> &'static str;
 	/// Label of the row in a simnet transaction sheet that shows the signed Solana wire transaction.
@@ -2069,10 +2149,22 @@ pub trait Messages: Send + Sync {
 	fn threshold_tagline(&self) -> &'static str;
 	/// `Absorbed`
 	fn vault_absorbed(&self) -> &'static str;
+	/// `{absorbed} of {total} absorbed`
+	fn vault_absorbed_count(&self, absorbed: i64, total: i64) -> String;
 	/// `Buy`
 	fn vault_buy(&self) -> &'static str;
 	/// `Husks in your linked wallet are real Core assets on {cluster}. Releasing one is a transaction your wallet signs; absorbing it, the burn.`
 	fn vault_cluster(&self, cluster: &str) -> String;
+	/// `Every listed husk is already yours.`
+	fn vault_empty_market(&self) -> &'static str;
+	/// `You hold nothing yet. Buy from the market or link a wallet.`
+	fn vault_empty_yours(&self) -> &'static str;
+	/// `All`
+	fn vault_filter_all(&self) -> &'static str;
+	/// `Market`
+	fn vault_filter_market(&self) -> &'static str;
+	/// `Yours`
+	fn vault_filter_yours(&self) -> &'static str;
 	/// `Held`
 	fn vault_held(&self) -> &'static str;
 	/// `In escrow`
@@ -2081,6 +2173,8 @@ pub trait Messages: Send + Sync {
 	fn vault_in_wallet(&self) -> &'static str;
 	/// `Loose`
 	fn vault_loose(&self) -> &'static str;
+	/// `Loose in the veil. Head straight into the hunt when you are ready.`
+	fn vault_loose_note(&self) -> &'static str;
 	/// `Mint`
 	fn vault_mint(&self) -> &'static str;
 	/// `Vault`
@@ -2099,6 +2193,8 @@ pub trait Messages: Send + Sync {
 	fn vault_release_wallet_note(&self) -> &'static str;
 	/// `A simulated market. No real SOL changes hands and no real NFT is touched. The collections are real ones from Solana's first wave; the creatures are our own models of them, and nothing here is licensed yet.`
 	fn vault_stand_in(&self) -> &'static str;
+	/// `Simulated market — no real SOL or NFTs are touched.`
+	fn vault_stand_in_short(&self) -> &'static str;
 	/// `What you hold, and what is for sale.`
 	fn vault_title(&self) -> &'static str;
 	/// `Ward`
@@ -2183,8 +2279,16 @@ impl Messages for En {
 		"Arts"
 	}
 
+	fn armory_buy_action(&self, item: &str, cost: i64) -> String {
+		format!("Buy {item}, {cost} anima")
+	}
+
 	fn armory_free(&self) -> &'static str {
 		"Yours"
+	}
+
+	fn armory_needs_anima(&self, cost: i64) -> String {
+		format!("Needs {cost} anima")
 	}
 
 	fn armory_needs_level(&self, level: &str) -> String {
@@ -2203,6 +2307,22 @@ impl Messages for En {
 		"Armory"
 	}
 
+	fn armory_preview_action(&self, item: &str) -> String {
+		format!("Preview {item}")
+	}
+
+	fn armory_previewing(&self, item: &str) -> String {
+		format!("Previewing {item}")
+	}
+
+	fn armory_ready_action(&self, item: &str) -> String {
+		format!("Make {item} ready")
+	}
+
+	fn armory_reset_preview(&self) -> &'static str {
+		"Reset preview"
+	}
+
 	fn armory_strike(&self, value: &str) -> String {
 		format!("Strike ×{value}")
 	}
@@ -2219,8 +2339,16 @@ impl Messages for En {
 		"Wear"
 	}
 
+	fn armory_wear_action(&self, item: &str) -> String {
+		format!("Wear {item}")
+	}
+
 	fn armory_wield(&self) -> &'static str {
 		"Wield"
+	}
+
+	fn armory_wield_action(&self, item: &str) -> String {
+		format!("Wield {item}")
 	}
 
 	fn armory_wielded(&self) -> &'static str {
@@ -2679,6 +2807,10 @@ impl Messages for En {
 		"You reaped this husk, but its burn did not land, so it is still in the Reapers program's escrow. Your wallet signs the same receipt again; nothing is paid twice."
 	}
 
+	fn codex_go_vault(&self) -> &'static str {
+		"Open the vault"
+	}
+
 	fn codex_lost(&self) -> &'static str {
 		"Husks that got away"
 	}
@@ -2727,8 +2859,16 @@ impl Messages for En {
 		"Ben Jaszczak and the Free Firearm Sound Library team; Kenney.nl; rubberduck; SpringySpringo. CC0 1.0."
 	}
 
+	fn colophon_effects_heading(&self) -> &'static str {
+		"Sound effects"
+	}
+
 	fn colophon_effects_piece(&self) -> &'static str {
 		"Firearms, foley and creatures"
+	}
+
+	fn colophon_effects_place(&self) -> &'static str {
+		"On every press and strike"
 	}
 
 	fn colophon_hunt(&self) -> &'static str {
@@ -2821,6 +2961,10 @@ impl Messages for En {
 
 	fn common_back(&self) -> &'static str {
 		"Back"
+	}
+
+	fn common_close(&self) -> &'static str {
+		"Close"
 	}
 
 	fn common_dismiss(&self) -> &'static str {
@@ -3318,6 +3462,10 @@ impl Messages for En {
 		"Find it and hold the crosshair on it, still, to ambush it."
 	}
 
+	fn hunt_how_title(&self) -> &'static str {
+		"How a hunt runs"
+	}
+
 	fn hunt_how_weapons(&self) -> &'static str {
 		"Tap a weapon's mark to draw it: the pistol, the bone knife, your class weapon or your art."
 	}
@@ -3396,6 +3544,10 @@ impl Messages for En {
 
 	fn hunt_orb_not_weakened(&self) -> &'static str {
 		"Weaken it first"
+	}
+
+	fn hunt_orb_progress(&self, soul: i64, cost: i64) -> String {
+		format!("{soul} / {cost}")
 	}
 
 	fn hunt_orb_pulse(&self, pulse: i64) -> String {
@@ -3696,6 +3848,10 @@ impl Messages for En {
 		"Every control and mark of the interface, in every state it can be in, on the vigil page. Debug builds only."
 	}
 
+	fn kit_light(&self) -> &'static str {
+		"Light"
+	}
+
 	fn kit_overline(&self) -> &'static str {
 		"Second Ink"
 	}
@@ -3764,6 +3920,10 @@ impl Messages for En {
 		"Steady print"
 	}
 
+	fn kit_section_chrome(&self) -> &'static str {
+		"Sub-tabs, chips and stats"
+	}
+
 	fn kit_section_dial(&self) -> &'static str {
 		"Soul dial"
 	}
@@ -3782,6 +3942,10 @@ impl Messages for En {
 
 	fn kit_section_meter(&self) -> &'static str {
 		"Meter"
+	}
+
+	fn kit_section_paper(&self) -> &'static str {
+		"On paper"
 	}
 
 	fn kit_section_primary(&self) -> &'static str {
@@ -3918,6 +4082,10 @@ impl Messages for En {
 
 	fn kit_state_waxing(&self) -> &'static str {
 		"Waxing"
+	}
+
+	fn kit_status_dot(&self) -> &'static str {
+		"Status marks"
 	}
 
 	fn kit_title(&self) -> &'static str {
@@ -4263,6 +4431,30 @@ impl Messages for En {
 		"Total XP"
 	}
 
+	fn light_chaff(&self) -> &'static str {
+		"Chaff"
+	}
+
+	fn light_cobalt(&self) -> &'static str {
+		"Cobalt"
+	}
+
+	fn light_lantern(&self) -> &'static str {
+		"Lantern"
+	}
+
+	fn light_mauve(&self) -> &'static str {
+		"Mauve"
+	}
+
+	fn light_verdigris(&self) -> &'static str {
+		"Verdigris"
+	}
+
+	fn light_wisp(&self) -> &'static str {
+		"Wisp"
+	}
+
 	fn location_blocked(&self) -> &'static str {
 		"Location permission is off for Reapers. You can allow it in Settings, or play with the husk ahead of you."
 	}
@@ -4527,6 +4719,10 @@ impl Messages for En {
 		"Impale needs a spear. Reaping arc needs a scythe or chain whip. Choose a held object in Appearance to try those weapons."
 	}
 
+	fn nav_primary(&self) -> &'static str {
+		"Primary navigation"
+	}
+
 	fn oath_body(&self) -> &'static str {
 		"The shuffle draws one for you, once. Its class, its face, its light and its name are bound to you from then on. What you make of it is yours."
 	}
@@ -4547,6 +4743,10 @@ impl Messages for En {
 		"The oath"
 	}
 
+	fn oath_perk(&self) -> &'static str {
+		"Class perk"
+	}
+
 	fn oath_speak(&self) -> &'static str {
 		"I am bound"
 	}
@@ -4557,6 +4757,10 @@ impl Messages for En {
 
 	fn oath_turning(&self) -> &'static str {
 		"The shuffle turns…"
+	}
+
+	fn oath_weapon(&self) -> &'static str {
+		"Weapon"
 	}
 
 	fn omen_ashen(&self) -> &'static str {
@@ -4967,6 +5171,10 @@ impl Messages for En {
 		"This phone has no compass to say which way the rift lies, so it stands dead ahead of you."
 	}
 
+	fn rift_ready_count(&self, ready: i64, total: i64) -> String {
+		format!("{ready} of {total} ready")
+	}
+
 	fn rift_sealed_body(&self, site: &str) -> String {
 		format!("{site} is quiet again.")
 	}
@@ -5033,6 +5241,10 @@ impl Messages for En {
 		format!("Absorb one of the {collection} and it will open for you.")
 	}
 
+	fn rifts_attuned_count(&self, open: i64, total: i64) -> String {
+		format!("{open} of {total} attuned")
+	}
+
 	fn rifts_demo_detail(&self) -> &'static str {
 		"No collection needed"
 	}
@@ -5043,6 +5255,14 @@ impl Messages for En {
 
 	fn rifts_demo_open(&self) -> &'static str {
 		"Join the demo circle"
+	}
+
+	fn rifts_how_title(&self) -> &'static str {
+		"How rifts work"
+	}
+
+	fn rifts_lead(&self) -> &'static str {
+		"A rift takes a circle of four. Absorb one husk of a collection to open its site."
 	}
 
 	fn rifts_location_note(&self) -> &'static str {
@@ -5071,6 +5291,10 @@ impl Messages for En {
 
 	fn roster_active(&self) -> &'static str {
 		"Hunting tonight"
+	}
+
+	fn roster_address_invalid(&self) -> &'static str {
+		"Enter a valid Solana address."
 	}
 
 	fn roster_asset(&self) -> &'static str {
@@ -5105,8 +5329,16 @@ impl Messages for En {
 		"Choose who hunts tonight. Every reaper carries its own growth."
 	}
 
+	fn roster_light(&self, calling: &str, light: &str) -> String {
+		format!("{calling} · {light}")
+	}
+
 	fn roster_link_help(&self) -> &'static str {
 		"Connecting proves control of your wallet. It does not spend SOL or transfer an NFT."
+	}
+
+	fn roster_link_required(&self) -> &'static str {
+		"Link your wallet before importing an NFT."
 	}
 
 	fn roster_linked(&self) -> &'static str {
@@ -5123,6 +5355,10 @@ impl Messages for En {
 
 	fn roster_offline(&self) -> &'static str {
 		"NFT ownership needs the online keeper. You can explore specimens in the studio while playing offline."
+	}
+
+	fn roster_overline(&self) -> &'static str {
+		"Roster"
 	}
 
 	fn roster_refresh(&self) -> &'static str {
@@ -5159,6 +5395,10 @@ impl Messages for En {
 
 	fn sanctum_colophon(&self) -> &'static str {
 		"Colophon"
+	}
+
+	fn sanctum_colophon_detail(&self) -> &'static str {
+		"Music, sound effects and credits"
 	}
 
 	fn sanctum_go_hunting(&self) -> &'static str {
@@ -5369,6 +5609,10 @@ impl Messages for En {
 		"Accounts"
 	}
 
+	fn simnet_addresses(&self) -> &'static str {
+		"Addresses"
+	}
+
 	fn simnet_airdrop_cannot_replay(&self) -> &'static str {
 		"A faucet pays an airdrop; it cannot be sent again."
 	}
@@ -5561,6 +5805,10 @@ impl Messages for En {
 		"Send to the local validator"
 	}
 
+	fn simnet_sending(&self) -> &'static str {
+		"Sending…"
+	}
+
 	fn simnet_sent_local(&self) -> &'static str {
 		"Confirmed on the local validator"
 	}
@@ -5587,6 +5835,14 @@ impl Messages for En {
 
 	fn simnet_transactions(&self) -> &'static str {
 		"Transactions"
+	}
+
+	fn simnet_unavailable_body(&self) -> &'static str {
+		"The simnet ledger is only active on simnet builds."
+	}
+
+	fn simnet_unavailable_title(&self) -> &'static str {
+		"Ledger unavailable"
 	}
 
 	fn simnet_wallet(&self) -> &'static str {
@@ -6077,6 +6333,10 @@ impl Messages for En {
 		"Absorbed"
 	}
 
+	fn vault_absorbed_count(&self, absorbed: i64, total: i64) -> String {
+		format!("{absorbed} of {total} absorbed")
+	}
+
 	fn vault_buy(&self) -> &'static str {
 		"Buy"
 	}
@@ -6085,6 +6345,26 @@ impl Messages for En {
 		format!(
 			"Husks in your linked wallet are real Core assets on {cluster}. Releasing one is a transaction your wallet signs; absorbing it, the burn."
 		)
+	}
+
+	fn vault_empty_market(&self) -> &'static str {
+		"Every listed husk is already yours."
+	}
+
+	fn vault_empty_yours(&self) -> &'static str {
+		"You hold nothing yet. Buy from the market or link a wallet."
+	}
+
+	fn vault_filter_all(&self) -> &'static str {
+		"All"
+	}
+
+	fn vault_filter_market(&self) -> &'static str {
+		"Market"
+	}
+
+	fn vault_filter_yours(&self) -> &'static str {
+		"Yours"
 	}
 
 	fn vault_held(&self) -> &'static str {
@@ -6101,6 +6381,10 @@ impl Messages for En {
 
 	fn vault_loose(&self) -> &'static str {
 		"Loose"
+	}
+
+	fn vault_loose_note(&self) -> &'static str {
+		"Loose in the veil. Head straight into the hunt when you are ready."
 	}
 
 	fn vault_mint(&self) -> &'static str {
@@ -6137,6 +6421,10 @@ impl Messages for En {
 
 	fn vault_stand_in(&self) -> &'static str {
 		"A simulated market. No real SOL changes hands and no real NFT is touched. The collections are real ones from Solana's first wave; the creatures are our own models of them, and nothing here is licensed yet."
+	}
+
+	fn vault_stand_in_short(&self) -> &'static str {
+		"Simulated market — no real SOL or NFTs are touched."
 	}
 
 	fn vault_title(&self) -> &'static str {

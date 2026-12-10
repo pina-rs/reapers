@@ -10,7 +10,7 @@ use reapers_world::RoomGridBuilder;
 
 use crate::hunt::overlay::Lens;
 use crate::hunt::overlay::Sketch;
-use crate::theme::BONE;
+use crate::theme::PAPER;
 
 /// A stool at the counter, 40 cm square and 45 cm high, off to the right
 /// where the floor in front of it is outside the ring kept clear round the
@@ -68,7 +68,7 @@ pub fn draw(sketch: &mut Sketch, lens: &Lens, room: &DrawnRoom) {
 				lens.place_point(from * (1.0 - t) + to * t)
 			})
 			.collect();
-		sketch.line_through(&points, BONE, alpha, width);
+		sketch.line_through(&points, PAPER, alpha, width);
 	};
 	let corners = [
 		Vec3::new(-wall, floor, -wall),

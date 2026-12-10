@@ -37,7 +37,6 @@ use crate::theme::WOUND;
 use crate::theme::seed_for;
 use crate::theme::stroke;
 use crate::ui::body;
-use crate::ui::display;
 use crate::ui::figure;
 use crate::ui::ink::Mark;
 use crate::ui::ink::Plate;
@@ -491,10 +490,9 @@ pub fn status(words: &dyn Messages, title: &str, sim: &HuntSim, told: &Telling) 
 const SLIP: (f32, f32) = (280.0, 40.0);
 const SLIP_OVER: f32 = 2.0;
 
-/// Opaque paper with a rough key edge, for `children` in key: what every
-/// word of a hunt is set on (art bible §8). `seed` draws its edge.
-pub fn paper_slip(seed: &str) -> Element {
-	let (width, height) = SLIP;
+/// Opaque paper with a rough key edge at an explicit `width × height` aspect
+/// so small tags (such as the weapon slip) keep 1:1 unstretched border weight.
+pub fn paper_slip_sized(seed: &str, width: f32, height: f32) -> Element {
 	View()
 		.class(format!("relative bg-[{}]", PAPER.hex()))
 		.child(
@@ -506,6 +504,13 @@ pub fn paper_slip(seed: &str) -> Element {
 				)
 				.over(),
 		)
+}
+
+/// Opaque paper with a rough key edge, for `children` in key: what every
+/// word of a hunt is set on (art bible §8). `seed` draws its edge.
+pub fn paper_slip(seed: &str) -> Element {
+	let (width, height) = SLIP;
+	paper_slip_sized(seed, width, height)
 }
 
 /// How wide the ward's meter is drawn, and how tall.
@@ -580,7 +585,7 @@ fn top_slip(
 	let mut first = View().class("flex-row items-center gap-2").child(
 		View()
 			.class("flex-1 min-w-0")
-			.child(figure(status.title.clone(), Step::S3.size(), KEY).class("truncate")),
+			.child(body(status.title.clone(), Step::S3.size(), KEY).class("truncate")),
 	);
 	if let Some(seconds) = status.seconds {
 		first = first.child(figure(words.hunt_seconds(seconds), Step::S3.size(), KEY));
@@ -588,7 +593,7 @@ fn top_slip(
 	let ward = format!("{:.0}%", status.ward * 100.0);
 	let second = View()
 		.class("flex-row items-center gap-2")
-		.child(figure(words.hunt_ward(), Step::S2.size(), KEY))
+		.child(crate::ui::label(words.hunt_ward(), Step::S2.size(), KEY))
 		.child(
 			View()
 				.class(format!(
@@ -607,72 +612,79 @@ fn top_slip(
 		.child(View().class("flex-1"))
 		.child(resolve_marks(words, status.resolve, status.resolve_max));
 	let mut slip = paper_slip("hunt-top")
-		.class("flex-row items-center pr-3 min-h-[52px]")
+		.class("flex-row items-center pl-1 pr-3 gap-2 min-h-[52px]")
 		.test_id("hunt-top");
 	if let Some(leave) = on_leave {
-		slip = slip.child(leave_button(words, leave));
+		slip = slip.child(leave_button(words, leave)).child(leave_rule());
 	} else {
-		slip = slip.child(View().class("w-3"));
+		slip = slip.child(View().class("w-2"));
 	}
 	slip.child(
 		View()
-			.class("flex-1 min-w-0 gap-[3px] py-[6px]")
+			.class("flex-1 min-w-0 gap-1 py-1")
 			.child(first)
 			.child(second),
 	)
 }
 
-/// The way out of a hunt, on a paper slip.
-pub fn leave_button(words: &dyn Messages, leave: impl Fn() + Send + Sync + 'static) -> Element {
-	Pressable(words.hunt_retreat().to_owned())
-		.class("w-[48px] min-h-[48px] items-center justify-center")
-		.test_id("hunt-retreat")
-		.accessibility_label(words.hunt_retreat().to_owned())
-		.on_press(move || {
-			platform::tap();
-			leave();
-		})
+/// Hand-drawn vertical key rule separating the retreat arrow from the husk
+/// readout on dense combat and scanning slips.
+pub fn leave_rule() -> Element {
+	let stroke = Recipe::once(Mark::line(2.0, 2.0, 2.0, 26.0), seed_for("hunt-leave-rule"));
+	View()
+		.class("relative w-[4px] h-[28px] shrink-0")
+		.aria_hidden(true)
 		.child(
-			Plate::new(18.0, 16.0)
-				.stroke(
-					&Recipe::once(Mark::line(16.5, 8.0, 2.0, 8.0), seed_for("hunt-retreat")),
-					KEY,
-					stroke::EMPHASIS,
-				)
-				.stroke(
-					&Recipe::once(
-						Mark::path(&[(8.5, 1.5), (2.0, 8.0), (8.5, 14.5)], false),
-						seed_for("hunt-retreat"),
-					),
-					KEY,
-					stroke::EMPHASIS,
-				)
-				.sized(),
+			Plate::new(4.0, 28.0)
+				.stroke(&stroke, KEY, stroke::DIVIDER)
+				.over(),
 		)
-		.into_view()
+}
+
+/// Exact spacer matching [`leave_button`] + [`leave_rule`] inside `Stage::Tracing`'s
+/// `scan()` panel so the floating retreat control never overlaps scan copy.
+pub fn leave_spacer() -> Element {
+	View()
+		.class("flex-row items-center gap-2 shrink-0")
+		.aria_hidden(true)
+		.child(View().class("w-[44px] h-[44px] shrink-0"))
+		.child(leave_rule())
+}
+
+/// The way out of a hunt, on a paper slip: a compact 44×44 arrow reusing the
+/// kit's `BackButton` with key-on-paper polarity and explicit `"Retreat"`
+/// accessibility name so long husk titles and the fight clock stay unobstructed.
+pub fn leave_button(words: &dyn Messages, leave: impl Fn() + Send + Sync + 'static) -> Element {
+	View().class("shrink-0 self-center").child(
+		crate::ui::kit::BackButton::new()
+			.on_paper()
+			.accessibility_label(words.hunt_retreat())
+			.test_id("hunt-retreat")
+			.on_press(leave),
+	)
 }
 
 /// The line, on a slip of its own.
 fn line_slip(line: &Line) -> Element {
 	let set = if line.loud {
-		display(line.text.clone(), Step::S6.size(), KEY)
+		let size = crate::theme::fit_display_line(&line.text, 316.0, Step::S6);
+		crate::ui::display_words(line.text.clone(), size, KEY)
 	} else {
-		body(line.text.clone(), Step::S3.size(), KEY).class("font-semibold")
+		body(line.text.clone(), Step::S3.size(), KEY)
 	};
 	let mut slip = paper_slip("hunt-line")
-		.class("max-w-[340px] flex-row items-center gap-2 px-3 py-[5px]")
+		.class("max-w-[340px] flex-row items-center gap-2 px-3 py-1")
 		.test_id(line.voice.test_id())
 		.aria_live(leptoskit::native::Live::Polite);
 	if let Some(signal) = line.signal {
-		// The signal's colour in a key ring: the words say what it means.
+		// On paper slips, keep signal fills strictly in Wound (threat) or Key
+		// (opening) so nothing off-palette or low-contrast touches cream paper.
+		let fill = if signal == WOUND { WOUND } else { KEY };
 		slip = slip.child(
 			Plate::new(14.0, 14.0)
-				.fill(
-					&Recipe::once(Mark::circle(7.0, 7.0, 5.0), seed_for("hunt-signal")),
-					signal,
-				)
+				.fill(&Recipe::once(Mark::waxing(7.0, 7.0, 5.0, 1.0), 0), fill)
 				.stroke(
-					&Recipe::once(Mark::circle(7.0, 7.0, 5.6), seed_for("hunt-signal")),
+					&Recipe::once(Mark::circle(7.0, 7.0, 5.4), seed_for("hunt-signal")),
 					KEY,
 					stroke::EMPHASIS,
 				)
@@ -702,13 +714,21 @@ fn gauge_slip(words: &dyn Messages, gauge: &Gauge) -> Element {
 		}
 		Gauge::Broken { fraction } => (words.hunt_broken_window(), *fraction),
 	};
+	let pct = format!("{:.0}%", fraction.clamp(0.0, 1.0) * 100.0);
 	paper_slip("hunt-gauge")
-		.class("flex-row items-center gap-3 px-3 py-[6px]")
+		.class("flex-row items-center gap-3 px-3 py-1")
+		.role(leptoskit::native::Role::Meter)
+		.accessibility_label(name.to_owned())
+		.aria_value_now(fraction.clamp(0.0, 1.0) * 100.0)
+		.aria_value_min(0.0)
+		.aria_value_max(100.0)
+		.aria_value_text(pct)
 		.test_id("hunt-gauge")
-		.child(figure(name, Step::S2.size(), KEY))
+		.child(crate::ui::label(name, Step::S2.size(), KEY).aria_hidden(true))
 		.child(
 			View()
 				.class(format!("relative w-[{}px] h-[{}px]", METER.0, METER.1))
+				.aria_hidden(true)
 				.child(hatched(fraction, seed_for("hunt-gauge"))),
 		)
 }

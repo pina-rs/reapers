@@ -107,11 +107,9 @@ This document is the contract the code keeps. The section numbers (§) are the a
 | --- | --- |
 | [`src/theme.rs`](src/theme.rs) | Every colour, face, step of the type scale, space, stroke width and timing. The one place they are written; a contrast test holds the allowed pairs to §15.1. [`src/ink.rs`](src/ink.rs) only lends the hunt's marks their old names for the same tokens. |
 | [`src/ui/ink.rs`](src/ui/ink.rs) | The strokes: `Mark` (what to draw), `Recipe` (a mark, a seed, one pass or two), `Plate` (a box of strokes, floods and fills). |
-| [`src/ui/kit/`](src/ui/kit) | The kit (§8): buttons, rows, tabs, slips, the sheet, fields, toggles and marks, with every state named. |
-| [`src/dev/kit.rs`](src/dev/kit.rs) | `/kit`, debug builds only: every component in every state on the vigil page, and the strokes its build drew. |
-| [`src/screens/sanctum.rs`](src/screens/sanctum.rs) | The first screen built on the kit (§9). |
-
-Screens not yet rebuilt still use the older ledger pieces (`LedgerButton`, `ledger_*`, the dark `sheet` and `dialog` in `src/ui`). They print in Second Ink's colours through the ledger names the theme keeps for them (`BONE` is paper, `INK` is key), and go when their screens move onto the kit.
+| [`src/ui/kit/`](src/ui/kit) | The kit (§8): buttons, rows, tabs, sub-tabs, chips, slips, the modal paper sheet, fields, toggles, stat/step rows, stage floor, and marks, with every state and both `Surface::Vigil` and `Surface::Paper` polarity. |
+| [`src/dev/kit.rs`](src/dev/kit.rs) | `/kit`, debug builds only: every component in every state on vigil and paper, an interactive 6-class light switcher, and the strokes its build drew. |
+| [`src/screens/`](src/screens), [`src/studio/`](src/studio), [`src/hunt/`](src/hunt), [`src/rift/`](src/rift) | Every screen, studio tab, hunt/rift surface, and dev bench built on the Second Ink kit. |
 
 ## Colours (§3)
 
@@ -121,13 +119,13 @@ Every neutral is key printed over paper at a coverage.
 | --- | --- | --- | --- |
 | Paper | `#ECE3CF` | 0 | Slips, sheets, plates; words on every dark ground. |
 | Ash | `#A39C93` | about .34 | Labels and asides on vigil and scrim; disabled words; marks. Never on paper. |
-| Raised | `#454042` | .78 | Cards and wells, a pressed row, a disabled primary's ground, rules. |
-| Vigil | `#342F33` | .86 | The page. Every rebuilt screen is printed on it. |
-| Scrim | `#2B272C` | .90 | Wells, a disabled dial's fill. Never under small words. |
+| Raised | `#454042` | .78 | Cards, rules, quiet words and muted rules on paper, disabled labels on paper. |
+| Vigil | `#342F33` | .86 | The page. Every screen is printed on it. |
+| Scrim | `#2B272C` | .90 | Wells, a disabled primary's ground (5.41:1 with Ash), pressed row ground, disabled dial fill. |
 | Key | `#16121A` | 1 | Every line; words on paper and on a light. |
 | Wound | `#B92A20` | — | Loss and error only. Words only on paper; on a dark ground only as a mark (a strike, a tear, a cross) beside paper words. |
 
-The ledger's old names are aliases of these, kept only while the screens not yet rebuilt say them: `BONE` is `PAPER`, `INK` is `KEY`, `UNBOUND` is `PAPER`. A rebuilt screen says the Second Ink name.
+Before an oath is taken, `UNBOUND` is `PAPER`, so nothing borrows a light not yet sworn.
 
 The spot is the **bound reaper's own light** and nothing else's: one colour per class, chosen by `theme::light`, and a screen prints in it only where the reaper's own light is meant (its marks, its stamp, its flood, its tally's newest stroke). A screen never invents an accent, never prints a second light beside the bound reaper's, and never prints the spot on paper. The only exception is a screen that shows several reapers at once (the roster), where each card prints in its own light and names it. **Wound is only for loss and error** — a strike, a tear, a disabled loss, a refusal — never for decoration, never for a selected state, and never as words on a dark ground.
 
@@ -214,7 +212,8 @@ Three faces, each with one weight; nothing is made bold. They are set with `font
 | `space::S6` | 24 | One section and the next |
 | `space::S7` | 32 | Around the primary |
 | `space::S8` | 40 | A screen's head and its body |
-| `space::COLUMN` | 520 | The widest a content column grows |
+| `space::COLUMN` | 520 | The widest a content column's interior measure grows |
+| `space::COLUMN_OUTER` | 560 | Column container width including `2 * MARGIN` padding |
 | `space::TARGET` | 44 | The smallest touch target |
 | `space::PRIMARY` | 54 | The primary button's height |
 | `space::SECONDARY` | 46 | A secondary button's height |
@@ -240,11 +239,11 @@ Flat. There are no shadows, no blur, no rounded corners and no gradients. Depth 
 
 ## Components (§8)
 
-Every control prints each state it can be in. `kit::State` names them: **Rest** (the only state that takes a press), **Pressed**, **Focused**, **Busy** (takes no press, says it is busy) and **Disabled**. Every press calls `platform::tap()` before its action. A control is built once, with `on_press` for a live one and `print` for a state held on `/kit` (a slip's words alone are `Slip::view`).
+Every control prints each state it can be in and supports both `Surface::Vigil` (default) and `Surface::Paper` (`.on_paper()`) polarity so words, rules, and crop marks hold WCAG AA contrast on both grounds. `kit::State` names the states: **Rest** (the only state that takes a press), **Pressed**, **Focused**, **Busy** (takes no press, says `aria-busy`) and **Disabled**. Every press calls `platform::tap()` before its action. A control is built once, with `on_press` for a live one and `print` for a state held on `/kit` (a slip's words alone are `Slip::view`).
 
 ### Buttons
 
-**Primary** (`kit::Primary`). The one primary action on a screen, at most: 54 tall, the full measure. A spot flood 3 pt out of register under a key frame of 2.4, a key hatch on the lower 10 pt (the lip), the label in Display fitted to one line from s6, and a detail in Figures s2 with a drawn arrow ("2 nearby →"). States: **Rest** (the flood out of register), **Pressed** (the flood and label come into register over 120 ms), **Focused** (crop marks), **Busy** (`aria-busy`, no second press, the lip held dark) and **Disabled** (a raised ground under a key hatch at 55%, an ash label, and the reason in words beneath it). Under reduced motion it rests in register and a press darkens the lip.
+**Primary** (`kit::Primary`). The one primary action on a screen, at most: 54 tall (80 when stacked with a detail line), the full measure. A spot flood 3 pt out of register under a key frame of 2.4, a key hatch on the lower 10 pt (the lip), the label in Display fitted to one line from s6, and a detail in Figures s2 with a drawn arrow ("2 nearby →"). States: **Rest** (the flood out of register), **Pressed** (the flood and label come into register over 120 ms), **Focused** (crop marks 5 pt outside corners), **Busy** (`aria-busy`, no second press, the lip held dark in register) and **Disabled** (a scrim ground — 5.41:1 for ash — under a key hatch, an ash label, and the reason in words beneath it). Under reduced motion it rests in register and a press darkens the lip.
 
 ```rust
 Primary::new(words.sanctum_go_hunting(), light)
@@ -253,7 +252,7 @@ Primary::new(words.sanctum_go_hunting(), light)
     .on_press(|| open(Hunt { sighting }))
 ```
 
-**Secondary** (`kit::Secondary`). 46 tall, a paper outline of 1.8, the label in Text s4, a figure or a drawn arrow at the right edge. States: **Rest**, **Pressed** (a paper hatch at 60% inside), **Focused** (crop marks), **Busy** (the hatch held, no second press) and **Disabled** (a dashed ash outline, 5 on and 5 off, an ash label). As a destructive action (`.destructive()`) a wound strike of 2.2 runs under the words, and the words say what is lost; a sheet confirms it.
+**Secondary** (`kit::Secondary`). 46 tall, a rough outline of 1.8 (`PAPER` on vigil, `KEY` on paper), the label in Text s4, a figure or a drawn arrow at the right edge. States: **Rest**, **Pressed** (a 22% hatch inside so labels stay legible), **Focused** (crop marks), **Busy** (the hatch held, no second press) and **Disabled** (a dashed muted outline, 5 on and 5 off). As a destructive action (`.destructive()`) a wound strike of 2.2 runs under the words, and the words say what is lost; a sheet confirms it.
 
 ```rust
 Secondary::new(words.vault_release())
@@ -262,7 +261,7 @@ Secondary::new(words.vault_release())
     .on_press(|| open(Route::Vault))
 ```
 
-**Quiet** (`kit::Quiet`). A text link: Text s3 with a paper underline of 1.2 at rest, thickening to 2.2 while pressed. At least 44 pt tall. States: **Rest**, **Pressed**, **Focused** (crop marks), **Busy** and **Disabled** (ash words, no underline). Use it for the lesser of two choices, never for the only way off a screen.
+**Quiet** (`kit::Quiet`). A text link: Text s3 with an underline of 1.2 at rest, thickening to 2.2 while pressed. At least 44 × 44 pt. States: **Rest**, **Pressed**, **Focused** (crop marks), **Busy** and **Disabled** (muted words, no underline). Use it for the lesser of two choices, never for the only way off a screen.
 
 ```rust
 Quiet::new(words.sanctum_colophon())
@@ -271,9 +270,13 @@ Quiet::new(words.sanctum_colophon())
     .on_press(|| open(Route::Colophon))
 ```
 
+**BackButton** (`kit::BackButton`). Hand-drawn left arrow with optional Figures s2 label in a ≥ 44 × 44 pt target, shifting −2 pt on press (disabled under reduced motion). Defaults to `test_id("ledger-back")` and `.back_or_home()`.
+
+**Chip** (`kit::Chip`). Flat option or compact action button (0 px radius, ≥ 44 × 44 pt): toggle chips carry `aria-pressed`, action chips (`.action()`) omit it. Chosen chips flood in the spot with a two-pass key frame and key Figures s2 text (≥ 4.78:1 across all six lights); unchosen chips draw an ash rough frame (4.83:1 on vigil), pressed/busy chips add a 22% hatch, and disabled chips draw a dashed frame.
+
 ### Surfaces
 
-**Row** (`kit::Row`). One line of a ledger, at least 56 tall: a name in Text s4, an optional status label in Figures s1 under it, a figure in Figures s3 at the right, and a drawn arrow, over a `divider`. States: **Rest**, **Pressed** (a raised ground), **Focused** (crop marks), **Busy** (printed pressed, no second press) and **Disabled** (ash words, no arrow). Use rows for a list of destinations, never a column of primaries.
+**Row** (`kit::Row`). One line of a ledger, at least 56 tall: optional `.leading(mark)`, a name in Text s4, an optional status label in Figures s2 under it, a figure in Figures s3 at the right, and a drawn arrow or `.disclosure(open)` (`aria-expanded`) toggle, over a `divider_on`. States: **Rest**, **Pressed** (scrim ground on vigil, 14% key on paper), **Focused** (crop marks), **Busy** (`aria-busy`, printed pressed) and **Disabled** (muted words, no arrow).
 
 ```rust
 Row::new(words.roster_title())
@@ -282,16 +285,13 @@ Row::new(words.roster_title())
     .on_press(|| open(Route::Roster))
 ```
 
-**Tabs** (`kit::tab_bar`, `kit::Tab`, `kit::TabIcon`). Five tabs of 78 × 56 under a raised rule: Sanctum (a lamp), Vault (a box), Armory (a blade), Codex (a book), Rifts (a crack). Icons are two passes of 1.7. States: **Inactive** (ash icon and label), **Active** (paper icon and label, a spot hachure inside the icon, a spot underline 28 pt long at 2.2, `aria-current="page"`), **Pressed** (the hachure prints at once) and **Focused** (crop marks). The bar is `navigation`.
+**Tabs** (`kit::app_tabs`, `kit::tab_bar`, `kit::Tab`, `kit::TabIcon`). Persistent five-tab navigation across Sanctum, Vault, Armory, Codex, and Rifts: responsive targets (`min-w-[44px] max-w-[78px] flex-1` × 56) under a raised rule so narrow 320–360 pt phones never overflow. Icons are two passes of 1.7. States: **Inactive** (ash icon and label), **Active** (paper icon and label, a spot hachure inside the icon, a centred spot underline 28 pt long at 2.2, `aria-current="page"`), **Pressed** (the hachure prints at once) and **Focused** (inset crop marks via `[role="navigation"] button:focus-visible`). The bar carries `role="navigation"` and a localized accessible name.
 
-```rust
-Tab {
-    icon: TabIcon::Lamp, label: words.sanctum_overline().to_owned(), test_id: "sanctum-tab".to_owned(),
-    active: true, state: State::Rest, open: Box::new(|| open(Route::Index)),
-} // in tab_bar(vec![…], light)
-```
+**Sub-tabs** (`kit::sub_tabs`, `kit::SubTab`). In-page WAI-ARIA `role="tablist"` / `role="tab"` (`aria-selected`) strip for Vault filters, Armory categories, and Studio sections: neutral ink labels (≥ 44 pt tall), a 2.2 pt active underline (spot on vigil, key on paper), inset crop marks on focus, and a rough divider underneath.
 
-**Slip** (`kit::Slip`). A notice on paper: key words in Text s3 inside a key frame of 1.8, two passes, turned up to 2° either way by its seed. States: **Rest** (it rises 8 pt over 333 ms as it enters), **Entering**, **Leaving** and **Pressed** (a key hatch, once it is a control). `.torn()` tears its left edge in wound for an error, whose words say what went wrong. Its target is at least 48 pt.
+**SectionHeading, StatRow, StepRow, LoadingNotice, ErrorPage** (`kit`). Semantic `<h2>` section headings over rough dividers, ruled key-value stat rows (with `.address()` wrapping for long Solana addresses), numbered instruction steps, and calm vigil loading/error states.
+
+**Slip** (`kit::Slip`). A notice on paper: key words in Text s3 inside a key frame of 1.8, two passes, turned up to 2° either way by its seed (capped to 300 pt wide, or held square at full column width via `.full_width()`). States: **Rest** (rises 8 pt over 333 ms), **Entering**, **Leaving** and **Pressed** (a 22% key hatch when interactive). `.torn()` tears its left edge in wound and marks non-interactive error slips with `role="alert"`.
 
 ```rust
 Slip::new(words.sanctum_sighted_banner(&title))
@@ -299,63 +299,52 @@ Slip::new(words.sanctum_sighted_banner(&title))
     .on_press(move || open(Hunt { sighting }))
 ```
 
-**Sheet** (`kit::PaperSheet`). Full paper risen from the foot of the screen: a deckled top cut by its seed, a key handle 36 × 3, key words, and nothing dimmed behind it. It rises 120 pt over 333 ms, or appears in place under reduced motion; it cannot be dragged yet. `role="dialog"`.
+**Sheet** (`kit::PaperSheet`). Full opaque cream paper risen from the foot of the screen (`.bg-[#ece3cf]`, `max-h-[78vh]` internal `ScrollView` when presented as a modal overlay, capped to the 520 pt measure via `COLUMN_OUTER`): a full-width deckled top cut by its seed, a key handle 36 × 3, an optional semantic `.title(...)`, key words, and **nothing dimmed behind it**. `.overlay(on_dismiss)` presents inside a native `Modal(true)` (`<dialog>` with a transparent `::backdrop`), giving focus trapping, Escape/Android Back dismissal, and inert background without breaking the flat un-dimmed print.
 
 ```rust
 PaperSheet::new(seed_for("vault-sheet"), vec![
     body(words.vault_stand_in(), Step::S3.size(), KEY),
-    Secondary::new(words.common_dismiss()).on_press(|| close()),
+    Secondary::new(words.common_dismiss()).on_paper().on_press(|| close()),
 ])
-.view(true)
+.title(title)
+.overlay(move || close())
 ```
 
-**Field** (`kit::Field`). A text input: a paper outline of 1.8 under a Figures s2 label in ash, the words in Text s4. States (`kit::FieldState`): **Empty** (the placeholder in ash), **Focused** (crop marks and a 2.2 outline), **Filled**, **Error** (a torn wound underline, the reason in paper beside a drawn wound cross, `aria-invalid`) and **Disabled** (dashed ash).
+**Field** (`kit::Field`). A text input on vigil or paper: a rough outline of 1.8 under a Figures s2 label, the words in Text s4 (`1.0625rem` / `1.294`), with `.autocomplete(...)` and `.read_only()` support. States (`kit::FieldState`): **Empty**, **Focused** (crop marks via `div:has(> input:not([type="range"]):focus-visible)` in `assets/app.css`), **Filled**, **Error** (a torn wound underline, a live `role="alert"` reason beside a drawn wound cross — in paper on vigil, wound on paper — plus `aria-invalid` and `aria-description`), and **Disabled** (dashed muted).
 
-```rust
-Field::new(words.roster_asset(), "roster-asset")
-    .value(address)
-    .placeholder(words.roster_import_help())
-    .on_change(move |text| set_address(text.to_owned()))
-```
-
-**Toggle** (`kit::Toggle`, `kit::ToggleKind`). A switch, checkbox or radio drawn at 1.7, with "On" or "Off" in Figures s1 beside the mark, so the state is in words as well as shape, in a target at least 44 pt tall. States: **On** (spot hachure, a paper knob or tick), **Off** (an ash outline), **Pressed**, **Focused** and **Disabled** (dashed). Its role and `aria-checked` are set.
-
-```rust
-Toggle::new(ToggleKind::Switch, words.colophon_music(), on, light)
-    .state(State::Rest)
-    .test_id("colophon-music")
-    .on_press(move || set_music(!on))
-```
+**Toggle** (`kit::Toggle`, `kit::ToggleKind`). A switch, checkbox or radio drawn at 1.7 with optional `.help(...)` copy, "On" or "Off" in Figures s1 beside the mark, and a target at least 44 pt tall. States: **On** (spot hachure on vigil, key hachure on paper; filled knob/tick/dot), **Off** (muted outline and hollow switch knob at `(4, 4)`), **Pressed**, **Focused**, **Busy** (`aria-busy`), and **Disabled** (dashed outline preserving checked/unchecked geometry). Carries its ARIA role (`switch`, `checkbox`, `radio`) and `aria-checked`.
 
 ### Marks
 
-Marks are drawn, not typed: every one takes its seed and prints in a token's colour. They are re-exported from `kit`, and `/kit` prints each.
+Marks are drawn, not typed: every one takes its seed and prints in a token's colour. They are re-exported from `kit`, and `/kit` prints each across all six class lights.
 
-- **`divider(seed)`** — a raised rule of 1.4 with a slight bow, drawn at the measure. `divider(seed_for("sanctum"))`.
-- **`class_mark(spot, seed)`** — the class's registration mark: a spot circle of r 6 crossed by an 18 pt hair. `class_mark(light, seed_for("sanctum-class"))`.
-- **`stamp(numeral, spot, seed)`** — the level chop: a spot ring of 2.2 in two passes, turned −6° to −9° by its seed, "Level" in paper and the numeral in Display in the spot. It lands from 1.15 times its size over 166 ms. `stamp(&roman_numeral(level), light, seed_for("sanctum-stamp"))`.
-- **`tally(count, gates, spot, seed)`** — gates of five paper strokes at 1.6, the newest in the spot at 2.2, at most `gates` gates drawn; the figure beside it says the whole count. `tally(count, gates, light, seed_for("sanctum-tally"))`.
-- **`pips(count, seed)`** — 1 to 4 paper registration marks beside a name, one for common up to four for epic. There is no rarity colour. `pips(rarity, seed)`.
-- **`lamp(radius, fraction, spot, seed)`** — experience to the next level as a disc: the earned part solid spot, the rest a spot halftone, in a rough two-pass ring at R + 3; full, the ring doubles. `lamp(radius, Progression::level_progress(xp), light, seed)`.
-- **`soul_dial(soul, spot, seed)`** — a key ring of 7.5 under a 4 pt spot arc, with a paper notch at 40 (an orb's cost). Under 40 the arc is ash and the dial says what it needs; `role="meter"`. `soul_dial(soul, light, seed)`.
-- **`meter(fraction, figure, warning, width, seed)`** — a paper strip in a key outline of 1.5, what remains hatched in key at 60°, the figure beside it. A loss under 15% strikes the figure in wound and says so in words beside a wound cross; a husk's ward is never struck. `meter(ward, &figure, Some(words.hunt_ward()), width, seed)`.
-- **`arrow(colour, seed)`** — a drawn shaft and open head, 1.7. `arrow(KEY, seed.wrapping_add(3))`.
-- **`crop_marks()`** — paper, 2 pt wide and 6 long, 4 pt outside each corner: the **Focused** state, held for `/kit`. A live control gets the same marks from the web shell (`assets/app.css`, `:focus-visible`), and a field shows them while its input is written in.
+- **`divider(seed)` / `divider_on(surface, seed)`** — a raised rule of 1.4 with a slight bow, drawn at the measure.
+- **`stage_floor(seed)`** — the shared key floor stroke and hatched cast shadow placed beneath 3D reapers on Sanctum, Oath, Armory, and Studio.
+- **`class_mark(spot, seed)`** — the class's registration mark: a spot circle of r 6 crossed by an 18 pt hair.
+- **`status_dot(active, spot, seed)`** — unified 14 × 14 status mark: solid spot disc inside a key ring when active, bare ash ring (4.83:1 on vigil) when inactive.
+- **`stamp(numeral, spot, seed)` / `stamp_on(...)`** — the 72 × 72 level chop: a spot ring of 2.2 in two passes, turned −6° to −9° by its seed, "Level" and the Roman numeral fitted for every level `1..=30` (including `"XXVIII"`), switching to neutral ink if a wide numeral drops below s5 so Cobalt always holds contrast. Lands from 1.15× over 166 ms.
+- **`tally(count, gates, spot, seed)`** — gates of five paper strokes at 1.6, the newest in the spot at 2.2, at most `gates` gates drawn (`TALLY_GATE = 29.0`); the figure beside it says the whole count.
+- **`pips(count, seed)` / `pips_on(...)` / `rating_pips(...)`** — 1 to 4 registration marks beside a name (no rarity colour), plus `role="meter"` rating rows pairing pips (spot filled, ash unfilled on vigil) with numeric values (`"3 / 4"`).
+- **`lamp(radius, fraction, spot, seed)`** — experience to the next level as a disc: the earned part solid spot, the rest a spot halftone, in a rough two-pass ring at R + 3; full, the ring doubles.
+- **`soul_dial(soul, spot, seed)`** — a key ring of 7.5 under a 4 pt spot arc (closed full circle at 100%), with a paper notch at 40 (an orb's cost). Under 40 the arc is ash and the dial says what it needs at s2 (12 pt, the hunt's floor); `role="meter"`.
+- **`meter(fraction, figure, warning, width, seed)` / `meter_with(...)`** — a paper strip in a key outline of 1.5, what remains hatched in key at 60°, the figure beside it, with explicit `accessibility_label`. A loss under 15% strikes the figure in wound and says so at s2 beside a wound cross; a husk's ward is never struck.
+- **`arrow(colour, seed)` / `back_arrow(colour, seed)` / `disclosure_mark(open, colour, seed)`** — drawn navigation and disclosure marks at 1.7.
+- **`crop_marks()` / `crop_marks_on(surface)`** — 2 pt wide and 6 long, 5 pt outside each corner (paper on vigil, key on paper). A live control gets the same marks from `assets/app.css` (`:focus-visible`, switching `--focus-ink` automatically inside `.bg-[#ece3cf]` paper sheets and slips).
 
-**`kit::measure()`** is the page's column width in points (the screen less its margins, never over 520); a plate is drawn to it. **`kit::steady()`** is the reader's reduced-motion setting.
+**`kit::measure()`** is the reactive column width in points (the screen less its margins, never over 520); **`kit::steady()`** is the reactive reduced-motion setting.
 
 ## The sanctum (§9)
 
 The screen a player comes home to, built on the kit to the board `ui-sanctum.png`:
 
-1. **The stage** takes the top 52% of the screen and gives way first when the screen is short, and when several husks are loose, so the page under it keeps the 39% that shows them and the sentence naming them. Behind the reaper, the lamp disc in the spot (r 132 on a phone), a little right of centre and a little above it, waxing with the experience to the next level. Under its feet a key floor stroke across the stage and a cast shadow hatched in key. Nothing is printed over the model.
+1. **The stage** takes the top 46% on tall phones (`44vh` on compact portrait phones, scrolling with the page on short landscape viewports), keeping the reaper well above 340 pt on a standard phone while showing what is loose above the fold. Behind the reaper, the lamp disc in the spot (up to r 132 on a phone), a little right of centre and a little above it, waxing with the experience to the next level. Under its feet `stage_floor` draws a key floor stroke and a cast shadow hatched in key. Nothing is printed over the model.
 2. **The stage's top right corner:** the SOL balance in Figures s3, as §9 and the board print it. Nothing else is printed on the stage, so the rest of it still turns the reaper under a finger.
-3. **Who it is**, under the floor: the class mark and the class, the name in fitted Display from s7 beside the level stamp, and "214/400 XP to V · the lamp is waxing" in Figures s2 ash.
+3. **Who it is**, under the floor: the class mark and class with its spot light name (`HOLLOW · WISP`), the name in fitted Display `<h1>` from s7 beside the level stamp, and "214/400 XP to V · the lamp is waxing" in Figures s2 ash.
 4. **Taken:** the tally of the codex, with the whole count beside it.
-5. **Loose in the veil**, with "2 / 3": up to three husk ghosts at 46 pt (a press hunts one once it has surfaced; until then it shows its countdown), a sentence naming them (beside one ghost, under several), and a dashed ash ring with a plus for the next empty place, which opens the vault.
+5. **Loose in the veil**, with "2 / 3": up to three husk ghosts at 48 pt (a press hunts one once it has surfaced; until then it shows its countdown), a sentence naming them (beside one ghost, under several), and a dashed ash ring with a plus for the next empty place, which opens the vault.
 6. **The rows** at the foot of the page, each a ledger row: the studio, the roster with a figure of "1 reaper" or "N reapers", a practice hunt, the colophon, and the simnet ledger in a simnet build.
 7. **The primary**, "Go hunting", with how many husks are near. It hunts the first; with none near it sends the reaper after a stray, so the way out is never shut.
-8. **The tab bar**, with the sanctum active.
+8. **The tab bar**, with the sanctum active — carried continuously across Vault, Armory, Codex, and Rifts.
 
 Below the stage the page scrolls when it must; the primary and the tab bar stay where the hand finds them.
 
@@ -374,16 +363,16 @@ Nothing idles on the interface: the lamp, the marks and the page are still; only
 
 - The primary prints in register; a press darkens its lip instead.
 - Stamps, slips and sheets appear in place.
-- On the web, `assets/app.css` holds every transition and animation to zero under `prefers-reduced-motion`.
+- On the web, `assets/app.css` holds every transition/animation duration and delay to zero under `prefers-reduced-motion`, and `platform::reduced_motion()` listens reactively to `matchMedia` changes.
 - The native shells do not report the setting yet, so a native player sees full motion; that is the bible's stated dependency.
 
 ## Accessibility (§15)
 
-- Contrast: the table above, tested.
-- Targets: at least 44 pt (tested in `kit::tests`), tabs 78 × 56.
-- Text: at least 11 pt; sentences grow to 200%.
-- State is never colour alone: rings are shapes, wound is a strike plus words, toggles say "On" and "Off", and lights are named where two meet.
-- Roles: buttons and links are `Pressable`s with their words as their names; the dial and meter are `meter`s with values; toggles carry their role and `aria-checked`; the tab bar is `navigation` with the current tab marked; the sheet is a `dialog`; notices are polite live regions; Display names are headings.
+- Contrast: the table above, tested across both Vigil and Paper surfaces.
+- Targets: at least 44 pt everywhere (tested in `kit::tests`), responsive tabs 44–78 × 56.
+- Text: at least 11 pt (enforced by a floor clamp in `ui::text`), 12 pt in hunts/rifts; sentences grow to 200%.
+- State is never colour alone: rings are shapes, wound is a strike plus words, toggles say "On" and "Off", ratings show numeric counts beside pips, and lights are named wherever shown.
+- Roles: buttons and links are `Pressable`s with their words as their names; the dial, meters and ratings are `meter`s with values; toggles carry their role and `aria-checked`; the tab bar is `navigation` with `aria-current="page"`; in-page tab strips are `tablist`/`tab` (`aria-selected`); sheets use native `Modal(true)` (`<dialog>`) with focus trapping and Escape dismissal; notices use `role="status"` and errors use `role="alert"`; screen titles are `<h1>` and section titles are `<h2>`.
 
 ## Departures from the bible
 
@@ -401,7 +390,6 @@ Nothing idles on the interface: the lamp, the marks and the page are still; only
 | Focus marks are drawn on the web only. | leptoskit has no focus variant; native focus is the platform's. |
 | The sheet's deckle is a plain polygon. | A filled rough shape would cost a stroke per sheet. |
 | The lamp line counts XP ("214/400 XP to V"), not soul. | Soul is the hunt's orb energy (the dial); the lamp is the level. |
-| The tab bar is on the sanctum only. | The other screens are not rebuilt yet and keep their back link. |
 | The ghosts are the vault's portrait plates, not the ghost wash (§3.6). | The wash needs the portraits rebuilt without their ground by the art build, which this work does not touch. |
 | The reaper stands about 270 pt tall on a 439 pt stage, not about 400. | The stage camera (`render/camera.rs`) is shared with the oath and the armory; framing it closer is the 3D look's own change (the bible's appendix A). |
 | Studio, roster, practice, colophon and the simnet ledger are rows under the fold. | The board leaves room only for the primary and the tab bar above them; a phone scrolls the page for the rest. |

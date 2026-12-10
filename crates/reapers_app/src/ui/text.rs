@@ -58,6 +58,19 @@ fn leading(setting: Setting, size: u32) -> f32 {
 /// per combination and kept: a screen asks for the same few on every
 /// render.
 fn type_class(setting: Setting, size: u32, colour: Rgb) -> &'static str {
+	debug_assert!(
+		size >= Step::S1.size(),
+		"Second Ink sets nothing under 11 pt (got {size})"
+	);
+	debug_assert!(
+		setting != Setting::Sentence || size >= Step::S3.size(),
+		"Second Ink sets Text (Sentence) at 14 pt (s3) or larger (got {size})"
+	);
+	let size = if setting == Setting::Sentence {
+		size.max(Step::S3.size())
+	} else {
+		size.max(Step::S1.size())
+	};
 	thread_local! {
 		static CLASSES: RefCell<HashMap<(Setting, u32, Rgb), &'static str>> =
 			RefCell::new(HashMap::new());
@@ -106,19 +119,37 @@ fn type_class(setting: Setting, size: u32, colour: Rgb) -> &'static str {
 	})
 }
 
-/// Large words in Display: names, titles, numerals, the primary action.
+/// Large words in Display as an `<h2>`: section titles and cards.
 pub fn display(text: impl Into<String>, size: u32, colour: Rgb) -> Element {
 	Heading(2, text.into()).class(type_class(Setting::Display, size, colour))
 }
 
+/// A screen's primary `<h1>` title, fitted in Display to `width` points
+/// (two lines at most, never below `Step::S5`).
+pub fn fitted_title(text: impl Into<String>, width: f32, step: Step, colour: Rgb) -> Element {
+	let text = text.into();
+	let size = fit_display(&text, width, step);
+	Heading(1, text).class(type_class(Setting::Display, size, colour))
+}
+
+/// A heading at `level` (1..=6) in Display.
+pub fn heading(level: u8, text: impl Into<String>, size: u32, colour: Rgb) -> Element {
+	Heading(level, text.into()).class(type_class(Setting::Display, size, colour))
+}
+
+/// A tracked uppercase section heading (`<h2>`) in Figures.
+pub fn section_label(text: &str, size: u32, colour: Rgb) -> Element {
+	Heading(2, text.to_uppercase()).class(type_class(Setting::Label, size, colour))
+}
+
 /// Display words that are not a heading: a button's label, a stamp's
-/// numeral. The control they sit in carries the name.
+/// numeral, or a combat banner.
 pub fn display_words(text: impl Into<String>, size: u32, colour: Rgb) -> Element {
 	Text(text.into()).class(type_class(Setting::Display, size, colour))
 }
 
-/// A name or a chop in a box `width` points wide: Display at `step`, shrunk
-/// to fit two lines and never under s5 (§7.2).
+/// A name or a chop in a box `width` points wide: Display `<h2>` at `step`,
+/// shrunk to fit two lines and never under s5 (§7.2).
 pub fn fitted_display(text: impl Into<String>, width: f32, step: Step, colour: Rgb) -> Element {
 	let text = text.into();
 	let size = fit_display(&text, width, step);
@@ -135,9 +166,19 @@ pub fn margin(text: &str) -> Element {
 	label(text, Step::S1.size(), ASH)
 }
 
-/// A sentence in Text.
+/// A sentence in Text, sized in rem so it scales to 200%.
 pub fn body(text: impl Into<String>, size: u32, colour: Rgb) -> Element {
 	Text(text.into()).class(type_class(Setting::Sentence, size, colour))
+}
+
+/// A polite live status sentence in Text, sized in rem.
+pub fn status_body(text: impl Into<String>, size: u32, colour: Rgb) -> Element {
+	Status(text.into()).class(type_class(Setting::Sentence, size, colour))
+}
+
+/// An alert sentence in Text, sized in rem.
+pub fn alert_body(text: impl Into<String>, size: u32, colour: Rgb) -> Element {
+	Alert(text.into()).class(type_class(Setting::Sentence, size, colour))
 }
 
 /// A sentence at the scale's sentence step, in paper.
@@ -170,7 +211,8 @@ pub fn wound_words(words: Element, size: u32) -> Element {
 fn wound_cross(size: u32) -> Element {
 	let side = size.max(11) as f32 * 0.8;
 	View()
-		.class(format!("w-[{side:.0}px] h-[{side:.0}px] mt-[3px]"))
+		.class(format!("w-[{side:.0}px] h-[{side:.0}px] mt-1 shrink-0"))
+		.aria_hidden(true)
 		.child(
 			Plate::new(12.0, 12.0)
 				.stroke(
@@ -223,6 +265,9 @@ mod tests {
 			Setting::Label,
 		] {
 			for step in Step::ALL {
+				if setting == Setting::Sentence && step.size() < Step::S3.size() {
+					continue;
+				}
 				let class = type_class(setting, step.size(), PAPER);
 				assert!(!class.contains("font-semibold"), "{class}");
 				assert!(!class.contains("font-bold"), "{class}");

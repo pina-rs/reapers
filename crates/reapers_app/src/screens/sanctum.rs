@@ -17,6 +17,7 @@ use super::open;
 use crate::backend::KeeperKind;
 use crate::l10n::use_l10n;
 use crate::lookups::class_name;
+use crate::lookups::light_name;
 use crate::platform;
 use crate::routes::Hunt;
 use crate::routes::Route;
@@ -35,46 +36,54 @@ use crate::theme::roman_numeral;
 use crate::theme::seed_for;
 use crate::theme::sol_amount;
 use crate::theme::space;
-use crate::theme::stroke;
 use crate::ui::body;
 use crate::ui::figure;
-use crate::ui::fitted_display;
+use crate::ui::fitted_title;
 use crate::ui::ink::Mark;
 use crate::ui::ink::Plate;
 use crate::ui::ink::Recipe;
 use crate::ui::kit::Primary;
 use crate::ui::kit::Row;
 use crate::ui::kit::Slip;
-use crate::ui::kit::State;
-use crate::ui::kit::Tab;
+use crate::ui::kit::TALLY_GATE;
 use crate::ui::kit::TabIcon;
+use crate::ui::kit::app_tabs;
 use crate::ui::kit::class_mark;
 use crate::ui::kit::divider;
 use crate::ui::kit::lamp;
 use crate::ui::kit::measure;
+use crate::ui::kit::stage_floor;
 use crate::ui::kit::stamp;
-use crate::ui::kit::tab_bar;
 use crate::ui::kit::tally;
 use crate::ui::label;
 use crate::ui::light;
 
-/// The stage's share of the screen's height. With the page below it and the
-/// tab bar this puts the floor stroke where the board does on a phone, and
-/// leaves the reaper well over the 340 points a phone must give it.
-const STAGE_HEIGHT: &str = "h-[52vh]";
+/// The stage's share of a tall phone (`>= 820 pt` high): keeps the stage
+/// well over 340 points (`~388 pt` on 844) while giving the loose section
+/// breathing room above the primary.
+const STAGE_HEIGHT_TALL: &str = "h-[46vh]";
 
-/// The least the page under the stage keeps when the screen is short (a
-/// phone on its side): the stage gives way first.
-const PAGE_LEAST: &str = "min-h-[128px]";
+/// The stage's share on a compact portrait phone (`< 820 pt` high, such as
+/// 360×780): gives the reaper `~343 pt` while keeping `"Nothing is loose"`
+/// and the `+` slot cleanly above the fold.
+const STAGE_HEIGHT_COMPACT: &str = "h-[44vh]";
+
+/// The stage's share when husks are loose: yields a sliver of height (`~372 pt`
+/// on 866) so all three loose ghosts and their three-line sentence stay whole
+/// above the primary button.
+const STAGE_HEIGHT_CROWDED: &str = "h-[43vh]";
+
+/// The least the page under the stage keeps when nothing is loose on a
+/// portrait phone: enough for identity, Taken, and the empty-veil prompt
+/// with its `+` slot.
+const PAGE_LEAST: &str = "min-h-[224px]";
 
 /// The least the page keeps with several husks loose: room for them and the
 /// sentence naming them, which takes three lines for three long names.
-/// Without it a phone whose system bars take their share folds the page
-/// across the ghosts.
 const PAGE_LEAST_CROWDED: &str = "min-h-[39vh]";
 
-/// A husk ghost's side (§9).
-const GHOST: u32 = 46;
+/// A husk ghost's side (48 pt on the 4 pt grid, ≥ 44 pt touch target).
+const GHOST: u32 = 48;
 
 /// The sanctum for `player`.
 pub fn page(player: &PlayerState) -> Element {
@@ -96,43 +105,56 @@ pub fn page(player: &PlayerState) -> Element {
 		return View();
 	};
 
-	let page_least = if player.sightings().len() > 1 {
-		PAGE_LEAST_CROWDED
+	let (_, vh) = platform::viewport();
+	let crowded = !player.sightings().is_empty();
+	let stage_class = if vh < 560.0 {
+		"relative w-full h-[180px] min-h-[180px] shrink-0 overflow-hidden".to_owned()
+	} else if crowded {
+		format!("relative w-full {STAGE_HEIGHT_CROWDED} min-h-[220px] shrink-0 overflow-hidden")
+	} else if vh >= 820.0 {
+		format!("relative w-full {STAGE_HEIGHT_TALL} min-h-[240px] shrink-0 overflow-hidden")
 	} else {
-		PAGE_LEAST
+		format!("relative w-full {STAGE_HEIGHT_COMPACT} min-h-[220px] shrink-0 overflow-hidden")
 	};
+	let page_least = if vh < 560.0 {
+		"min-h-[128px]"
+	} else if !crowded {
+		PAGE_LEAST
+	} else {
+		PAGE_LEAST_CROWDED
+	};
+
+	let stage = View()
+		.class(stage_class)
+		.child(lamp_behind(player, light))
+		.child(stage_floor(seed_for("sanctum-floor")))
+		.child(reaper_hero(&ReaperStageProps::new(
+			player.genome(),
+			weapon,
+			player.outfit(),
+		)))
+		.child(balance(player));
+
 	let column = View()
 		.class(format!(
 			"w-full max-w-[{}px] self-center px-[{}px] pt-1 pb-4",
-			space::COLUMN,
+			space::COLUMN_OUTER,
 			space::MARGIN
 		))
 		.child(identity(player, light))
-		.child(View().class("w-full pt-2 pb-2").child(divider(7301)))
+		.child(View().class("w-full py-2").child(divider(7301)))
 		.child(taken(player, light))
 		.child(loose(player, now))
 		.child(elsewhere(player));
 
+	// Keep the 3D stage inside one stable ScrollView across portrait and
+	// landscape so rotating the viewport never unmounts the WebGL2 canvas.
 	let mut screen = View()
 		.class(format!(
 			"relative flex-1 min-h-screen w-full {}",
 			class::VIGIL_BG
 		))
 		.test_id("sanctum")
-		.child(
-			View()
-				.class(format!(
-					"relative w-full {STAGE_HEIGHT} shrink overflow-hidden"
-				))
-				.child(lamp_behind(player, light))
-				.child(floor(seed_for("sanctum-floor")))
-				.child(reaper_hero(&ReaperStageProps::new(
-					player.genome(),
-					weapon,
-					player.outfit(),
-				)))
-				.child(balance(player)),
-		)
 		.child(
 			ScrollView()
 				.class(format!("flex-1 w-full {page_least}"))
@@ -142,18 +164,24 @@ pub fn page(player: &PlayerState) -> Element {
 				// the player's own scrolling is left alone after.
 				.scroll_offset(leptoskit::native::ScrollOffset::new(0.0, 0.0))
 				.test_id("sanctum-menu")
-				.child(column),
-		)
+				.child(View().class("w-full").child(stage).child(column)),
+		);
+
+	screen = screen
 		.child(
 			View()
 				.class(format!(
 					"w-full max-w-[{}px] self-center shrink-0 px-[{}px] pt-2 pb-3",
-					space::COLUMN,
+					space::COLUMN_OUTER,
 					space::MARGIN
 				))
 				.child(go_hunting(player, now, light)),
 		)
-		.child(View().class("w-full shrink-0").child(tabs(light)));
+		.child(
+			View()
+				.class("w-full shrink-0")
+				.child(app_tabs(TabIcon::Lamp, light)),
+		);
 
 	if let Some(sighted) = game.sighted.get()
 		&& player
@@ -161,10 +189,15 @@ pub fn page(player: &PlayerState) -> Element {
 			.iter()
 			.any(|loose| loose.id == sighted.id)
 	{
+		let top_offset = if game.slip.get().is_some() {
+			"pt-safe-offset-24"
+		} else {
+			"pt-safe-offset-14"
+		};
 		screen = screen.child(
 			View()
 				.class(format!(
-					"absolute left-0 right-0 top-0 items-center px-[{}px] pt-safe-offset-14",
+					"absolute left-0 right-0 top-0 items-center px-[{}px] {top_offset}",
 					space::MARGIN
 				))
 				.child(sighted_slip(&sighted)),
@@ -178,13 +211,19 @@ pub fn page(player: &PlayerState) -> Element {
 /// 390-point phone). Waxing with the experience to the next level.
 fn lamp_behind(player: &PlayerState, light: Rgb) -> Element {
 	let (width, height) = platform::viewport();
-	// The board's disc on its stage: 132 points of a 462-point stage, and
-	// never wider than a third of the screen either side.
+	let stage_height = if height >= 820.0 {
+		height as f32 * 0.46
+	} else if height >= 560.0 {
+		height as f32 * 0.44
+	} else {
+		200.0
+	};
 	let radius = space::LAMP_RADIUS
-		.min(height as f32 * 0.52 * 0.286)
+		.min(stage_height * 0.286)
 		.min(width as f32 * 0.34);
 	View()
-		.class("absolute inset-0 items-center justify-center pl-[18px] pb-[14px]")
+		.class("absolute inset-0 items-center justify-center pl-4 pb-4")
+		.enabled(false)
 		.aria_hidden(true)
 		.child(lamp(
 			radius.round(),
@@ -194,47 +233,9 @@ fn lamp_behind(player: &PlayerState, light: Rgb) -> Element {
 		))
 }
 
-/// The floor the reaper stands on: a key stroke across the stage and, at
-/// its feet, a cast shadow hatched in key.
-fn floor(seed: u32) -> Element {
-	const HEIGHT: f32 = 22.0;
-	const LINE: f32 = 16.0;
-	let (width, _) = platform::viewport();
-	let span = (width as f32).min((space::COLUMN + 2 * space::MARGIN) as f32);
-	// Half an ellipse standing on the floor, from 29% to 80% of the way
-	// across, as the board's shadow falls.
-	let (left, right) = (span * 0.29, span * 0.8);
-	let (centre, half) = (left.midpoint(right), (right - left) / 2.0);
-	let shadow: Vec<(f32, f32)> = (0..=16)
-		.map(|step| {
-			let angle = std::f32::consts::PI * step as f32 / 16.0;
-			(centre - half * angle.cos(), LINE - 9.0 * angle.sin())
-		})
-		.collect();
-	let plate = Plate::new(span, HEIGHT)
-		.stroke(
-			&Recipe::once(Mark::hatch(&shadow, 2.4, 60), seed.wrapping_add(1)),
-			KEY,
-			1.0,
-		)
-		.stroke(
-			&Recipe::once(Mark::line(28.0, LINE, span - 30.0, LINE + 0.4), seed),
-			KEY,
-			stroke::EMPHASIS,
-		);
-	View()
-		.class("absolute left-0 right-0 bottom-0 items-center")
-		.aria_hidden(true)
-		.child(
-			View()
-				.class(format!("relative w-[{span}px] h-[{HEIGHT}px]"))
-				.child(plate.over()),
-		)
-}
-
-/// The stage's top right corner: the SOL balance in Figures s3 (§9), as the
-/// board prints it. It takes no press, so the stage still turns the reaper
-/// under a finger everywhere else.
+/// The stage's top right corner: the SOL balance in Figures s3 (§9), backed
+/// by an opaque vigil chip so contrast holds even if the reaper turns past
+/// the corner, and non-interactive so dragging still turns the reaper.
 fn balance(player: &PlayerState) -> Element {
 	let words = use_l10n();
 	let balance = sol_amount(player.lamports());
@@ -244,21 +245,31 @@ fn balance(player: &PlayerState) -> Element {
 		words.common_sol(&balance)
 	};
 	View()
+		.enabled(false)
 		.class(format!(
 			"absolute right-0 top-0 pr-[{}px] pt-safe-offset-4",
 			space::MARGIN
 		))
-		.child(figure(balance, Step::S3.size(), PAPER))
+		.child(
+			View()
+				.class(format!("px-2 py-1 {}", class::VIGIL_BG))
+				.child(figure(balance, Step::S3.size(), PAPER)),
+		)
 }
 
-/// Who the reaper is: its class mark and class, its name in fitted Display
-/// beside its level stamp, and how far its lamp has waxed.
+/// Who the reaper is: its class mark and class with its spot light name, its
+/// name in fitted `<h1>` Display beside its level stamp, and how far its lamp
+/// has waxed.
 fn identity(player: &PlayerState, light: Rgb) -> Element {
-	const STAMP: f32 = 70.0;
+	const STAMP: f32 = 72.0;
 	let words = use_l10n();
 	let genome = player.genome();
 	let level = player.level();
 	let name_room = measure() - STAMP - space::S3 as f32;
+	let calling_line = words.roster_light(
+		class_name(&*words, genome.reaper_class),
+		light_name(&*words, genome.reaper_class),
+	);
 	let lamp_line = if level >= Progression::LEVEL_CAP {
 		words.sanctum_lamp_full(&roman_numeral(level))
 	} else {
@@ -279,19 +290,15 @@ fn identity(player: &PlayerState, light: Rgb) -> Element {
 				))
 				.child(
 					View()
-						.class("flex-1 gap-1")
+						.class("flex-1 min-w-0 gap-1")
 						.child(
 							View()
-								.class("flex-row items-center gap-[6px]")
+								.class("flex-row items-center gap-2")
 								.child(class_mark(light, seed_for("sanctum-class")))
-								.child(label(
-									class_name(&*words, genome.reaper_class),
-									Step::S2.size(),
-									PAPER,
-								)),
+								.child(label(&calling_line, Step::S2.size(), PAPER)),
 						)
 						.child(
-							fitted_display(genome.name(), name_room, Step::S7, PAPER)
+							fitted_title(genome.name(), name_room, Step::S7, PAPER)
 								.test_id("sanctum-name"),
 						),
 				)
@@ -305,15 +312,14 @@ fn identity(player: &PlayerState, light: Rgb) -> Element {
 }
 
 /// What the reaper has taken: the tally in gates of five, as many as the
-/// line holds, and the whole count beside it.
+/// line holds using [`TALLY_GATE`] so the newest spot stroke never clips,
+/// and the whole count beside it.
 fn taken(player: &PlayerState, light: Rgb) -> Element {
-	/// A gate of five and the room after it.
-	const GATE: f32 = 27.5;
 	/// The word "Taken", the count and the gaps between them.
-	const BESIDE: f32 = 116.0;
+	const BESIDE: f32 = 120.0;
 	let words = use_l10n();
 	let count = player.codex().len();
-	let gates = ((measure() - BESIDE) / GATE).floor().max(1.0) as u32;
+	let gates = ((measure() - BESIDE) / TALLY_GATE).floor().max(1.0) as u32;
 	View()
 		.class("w-full flex-row items-center gap-4 min-h-[28px]")
 		.test_id("sanctum-taken")
@@ -348,23 +354,25 @@ fn loose(player: &PlayerState, now: Timestamp) -> Element {
 		[first, second, third, ..] => words.sanctum_loose_three(first, second, third),
 	};
 	// One name fits beside its ghost. Several are set under theirs, at the
-	// page's full width, where they take the fewest lines.
+	// page's full width, where they take the fewest lines — and the ghosts
+	// and empty slot stay grouped cleanly without a stray gap between them.
 	let crowded = sightings.len() > 1;
 	let sentence = body(sentence, Step::S3.size(), PAPER);
 	let mut row = View().class("w-full flex-row items-center gap-3 pt-1");
 	for sighting in sightings {
 		row = row.child(ghost(sighting, now));
 	}
-	let (beside, under) = if crowded {
-		(None, Some(sentence))
+	if crowded {
+		if sightings.len() < PlayerState::MAX_SIGHTINGS {
+			row = row.child(empty_place());
+		}
 	} else {
-		(Some(sentence), None)
-	};
-	row = row.child(View().class("flex-1 min-w-0").children(beside));
-	if sightings.len() < PlayerState::MAX_SIGHTINGS {
-		row = row.child(empty_place());
+		row = row.child(View().class("flex-1 min-w-0").child(sentence.clone()));
+		if sightings.len() < PlayerState::MAX_SIGHTINGS {
+			row = row.child(empty_place());
+		}
 	}
-	View()
+	let mut section = View()
 		.class("w-full pt-3")
 		.child(
 			View()
@@ -382,23 +390,30 @@ fn loose(player: &PlayerState, now: Timestamp) -> Element {
 					PAPER,
 				)),
 		)
-		.child(row)
-		.children(under.map(|sentence| View().class("w-full pt-1").child(sentence)))
+		.child(row);
+	if crowded {
+		section = section.child(View().class("w-full pt-2").child(sentence));
+	}
+	section
 }
 
-/// One husk loose in the veil, as its portrait at 46 points: sighted, a
+/// One husk loose in the veil, as its portrait at 48 points: sighted, a
 /// press hunts it; still surfacing, it says how long it has left.
 fn ghost(sighting: &Sighting, now: Timestamp) -> Element {
 	let words = use_l10n();
 	let id = sighting.id;
 	let title = sighting.nft.title();
-	let portrait = husk_portrait(HuskPortraitProps {
-		nft: sighting.nft,
-		size: GHOST,
-		spent: false,
-	});
+	let portrait = View()
+		.aria_hidden(true)
+		.child(husk_portrait(HuskPortraitProps {
+			nft: sighting.nft,
+			size: GHOST,
+			spent: false,
+		}));
 	let ghost = Pressable(title.clone())
-		.class(format!("relative w-[{GHOST}px] h-[{GHOST}px]"))
+		.class(format!(
+			"relative shrink-0 w-[{GHOST}px] h-[{GHOST}px] active:opacity-75"
+		))
 		.test_id(format!("sanctum-sighting-{id}"))
 		.child(portrait);
 	if sighting.has_surfaced(now) {
@@ -415,8 +430,9 @@ fn ghost(sighting: &Sighting, now: Timestamp) -> Element {
 			View()
 				.class(format!(
 					"absolute left-0 right-0 bottom-0 items-center bg-[{}]",
-					KEY.hex_alpha(0.8)
+					KEY.hex_alpha(0.86)
 				))
+				.aria_hidden(true)
 				.child(figure(
 					words.sanctum_surfacing_soon(wait),
 					Step::S1.size(),
@@ -434,7 +450,7 @@ fn empty_place() -> Element {
 	let seed = seed_for("sanctum-empty-place");
 	let ring = Plate::new(side, side)
 		.dashed(
-			&Recipe::once(Mark::circle(centre, centre, 15.0), seed),
+			&Recipe::once(Mark::circle(centre, centre, 16.0), seed),
 			ASH,
 			1.4,
 			3.5,
@@ -457,7 +473,9 @@ fn empty_place() -> Element {
 			1.4,
 		);
 	Pressable(words.sanctum_loose_slot())
-		.class(format!("relative w-[{GHOST}px] h-[{GHOST}px]"))
+		.class(format!(
+			"relative shrink-0 w-[{GHOST}px] h-[{GHOST}px] active:bg-[#ece3cf]/15"
+		))
 		.test_id("sanctum-release")
 		.on_press(|| {
 			platform::tap();
@@ -522,6 +540,7 @@ fn elsewhere(player: &PlayerState) -> Element {
 		)
 		.child(
 			Row::new(words.sanctum_colophon())
+				.status(words.sanctum_colophon_detail())
 				.test_id("sanctum-colophon")
 				.on_press(|| open(Route::Colophon)),
 		);
@@ -535,55 +554,6 @@ fn elsewhere(player: &PlayerState) -> Element {
 		);
 	}
 	rows
-}
-
-/// The tab bar, with the sanctum the page it is on.
-fn tabs(light: Rgb) -> Element {
-	let words = use_l10n();
-	let tab = |icon, text: &str, id: &str, route: Option<Route>| {
-		Tab {
-			icon,
-			label: text.to_owned(),
-			test_id: id.to_owned(),
-			active: route.is_none(),
-			state: State::Rest,
-			open: Box::new(move || {
-				if let Some(route) = route.clone() {
-					open(route);
-				}
-			}),
-		}
-	};
-	tab_bar(
-		vec![
-			tab(TabIcon::Lamp, words.sanctum_overline(), "sanctum-tab", None),
-			tab(
-				TabIcon::Box,
-				words.sanctum_vault(),
-				"sanctum-vault",
-				Some(Route::Vault),
-			),
-			tab(
-				TabIcon::Blade,
-				words.sanctum_armory(),
-				"sanctum-armory",
-				Some(Route::Armory),
-			),
-			tab(
-				TabIcon::Book,
-				words.sanctum_codex(),
-				"sanctum-codex",
-				Some(Route::Codex),
-			),
-			tab(
-				TabIcon::Crack,
-				words.sanctum_rifts(),
-				"sanctum-rifts",
-				Some(Route::Rifts),
-			),
-		],
-		light,
-	)
 }
 
 /// "Husk sighted": the slip that drops in when a released husk surfaces. A

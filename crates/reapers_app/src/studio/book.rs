@@ -46,17 +46,22 @@ use crate::lookups::temper_name;
 use crate::lookups::temperament_name;
 use crate::platform;
 use crate::screens::soul::soul_ledger;
-use crate::theme::ASH;
-use crate::theme::BONE;
+use crate::theme::PAPER;
+use crate::theme::Step;
 use crate::theme::class;
-use crate::ui::LedgerButton;
+use crate::theme::seed_for;
+use crate::theme::space;
+use crate::ui::aside;
 use crate::ui::body;
-use crate::ui::display;
 use crate::ui::figure;
-use crate::ui::gap;
-use crate::ui::label;
-use crate::ui::ledger_heading;
-use crate::ui::ledger_row;
+use crate::ui::fitted_title;
+use crate::ui::heading;
+use crate::ui::kit::BackButton;
+use crate::ui::kit::Secondary;
+use crate::ui::kit::SectionHeading;
+use crate::ui::kit::Slip;
+use crate::ui::kit::StatRow;
+use crate::ui::kit::divider;
 use crate::ui::margin;
 use crate::ui::prose;
 
@@ -245,27 +250,30 @@ pub fn book_view(on_close: impl Fn() + Send + Sync + 'static) -> Element {
 		Chapter::Decisions => decisions(),
 	};
 	let back = View()
-		.class("w-full max-w-[720px] self-center px-6 pt-safe-offset-2 pb-1")
+		.class(format!(
+			"w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-2 pb-1 shrink-0",
+			space::COLUMN_OUTER,
+			space::MARGIN
+		))
 		.child(
-			Pressable(words.common_back().to_owned())
-				.class("min-w-[48px] min-h-[48px] justify-center self-start")
+			BackButton::new()
+				.label(words.studio_app_title())
 				.test_id("book-back")
-				.on_press(move || {
-					platform::tap();
-					on_close();
-				})
-				.child(label(
-					&format!("←  {}", words.studio_app_title().to_uppercase()),
-					13,
-					BONE,
-				)),
+				.on_press(on_close),
 		);
 	let content = View()
-		.class("w-full max-w-[720px] self-center px-6 pt-2 pb-16 pb-safe")
-		.child(display(words.ledger_title(), 40, BONE))
-		.child(gap(18))
-		.child(body(words.ledger_intro(), 17, BONE))
-		.child(gap(24))
+		.class(format!(
+			"w-full max-w-[{}px] self-center px-[{}px] pt-2 pb-16 pb-safe gap-4",
+			space::COLUMN_OUTER,
+			space::MARGIN
+		))
+		.child(fitted_title(
+			words.ledger_title(),
+			crate::ui::kit::measure(),
+			Step::S7,
+			PAPER,
+		))
+		.child(body(words.ledger_intro(), Step::S4.size(), PAPER))
 		.child(chips(
 			Chapter::ALL
 				.into_iter()
@@ -281,23 +289,31 @@ pub fn book_view(on_close: impl Fn() + Send + Sync + 'static) -> Element {
 				})
 				.collect(),
 		))
-		.child(gap(18))
-		.child(body(words.ledger_current(), 13, ASH))
-		.child(View().class(format!("h-px w-full my-5 {}", class::HAIRLINE_BG)))
+		.child(aside(words.ledger_current()))
+		.child(divider(seed_for("studio-book-top")))
 		.child(chapter);
 	View()
-		.class("flex-1 h-full w-full")
+		.class(format!("flex-1 h-full w-full {}", class::VIGIL_BG))
 		.test_id("studio-book")
 		.child(back)
 		.child(ScrollView().class("flex-1 w-full").child(content))
 }
 
-/// A heading and a readable entry.
+/// A semantic `<h2>` heading and a readable entry.
 fn entry(title: &str, text: impl Into<String>) -> Element {
+	let size = crate::theme::fit_display(title, crate::ui::kit::measure(), Step::S5);
 	View()
-		.class("pt-6 pb-4 gap-3")
-		.child(display(title, 28, BONE))
+		.class("w-full pt-5 pb-2 gap-3")
+		.child(heading(2, title, size, PAPER))
 		.child(prose(text))
+}
+
+/// A labelled group of chips.
+fn choice_group(title: &str, body_el: Element) -> Element {
+	View()
+		.class("w-full gap-3 pt-4")
+		.child(SectionHeading::new(title).view())
+		.child(body_el)
 }
 
 fn evolution(state: &Book) -> Element {
@@ -307,22 +323,25 @@ fn evolution(state: &Book) -> Element {
 	let strike = |level: i64| 1.0 + Progression::STRIKE_PER_LEVEL * (level - 1) as f64;
 
 	let mut column = View()
+		.class("w-full gap-3")
 		.child(prose(words.ledger_traits()))
-		.child(ledger_heading(words.ledger_calling(), None))
-		.child(chips(
-			ReaperClass::ALL
-				.into_iter()
-				.map(|office| {
-					chip(
-						class_name(&*words, office),
-						calling == office,
-						format!("ledger-calling-{}", office.name()),
-						Some(Box::new(move || {
-							turn(move |book| book.choose_calling(office));
-						})),
-					)
-				})
-				.collect(),
+		.child(choice_group(
+			words.ledger_calling(),
+			chips(
+				ReaperClass::ALL
+					.into_iter()
+					.map(|office| {
+						chip(
+							class_name(&*words, office),
+							calling == office,
+							format!("ledger-calling-{}", office.name()),
+							Some(Box::new(move || {
+								turn(move |book| book.choose_calling(office));
+							})),
+						)
+					})
+					.collect(),
+			),
 		))
 		.child(entry(
 			class_name(&*words, calling),
@@ -333,37 +352,39 @@ fn evolution(state: &Book) -> Element {
 				perk_line(&*words, calling.perk()),
 			),
 		))
-		.child(ledger_heading(words.ledger_gift(), None))
-		.child(chips(
-			ReaperGift::ALL
-				.into_iter()
-				.filter(|candidate| candidate.reaper_class() == calling)
-				.map(|candidate| {
-					chip(
-						gift_name(&*words, candidate),
-						gift == candidate,
-						format!("ledger-gift-{}", candidate.name()),
-						Some(Box::new(move || turn(move |book| book.gift = candidate))),
-					)
-				})
-				.collect(),
+		.child(choice_group(
+			words.ledger_gift(),
+			chips(
+				ReaperGift::ALL
+					.into_iter()
+					.filter(|candidate| candidate.reaper_class() == calling)
+					.map(|candidate| {
+						chip(
+							gift_name(&*words, candidate),
+							gift == candidate,
+							format!("ledger-gift-{}", candidate.name()),
+							Some(Box::new(move || turn(move |book| book.gift = candidate))),
+						)
+					})
+					.collect(),
+			),
 		))
-		.child(gap(22))
-		.child(chips(
-			Temperament::ALL
-				.into_iter()
-				.map(|item| {
-					chip(
-						temperament_name(&*words, item),
-						state.temperament == item,
-						format!("ledger-temperament-{}", item.name()),
-						Some(Box::new(move || turn(move |book| book.temperament = item))),
-					)
-				})
-				.collect(),
-		))
-		.child(gap(22))
-		.child(body(words.ledger_level_help(), 15, ASH))
+		.child(
+			View().class("w-full pt-2").child(chips(
+				Temperament::ALL
+					.into_iter()
+					.map(|item| {
+						chip(
+							temperament_name(&*words, item),
+							state.temperament == item,
+							format!("ledger-temperament-{}", item.name()),
+							Some(Box::new(move || turn(move |book| book.temperament = item))),
+						)
+					})
+					.collect(),
+			)),
+		)
+		.child(aside(words.ledger_level_help()))
 		.child(slider_row(
 			words.ledger_level(),
 			Some(state.level.to_string()),
@@ -374,7 +395,6 @@ fn evolution(state: &Book) -> Element {
 			|level| turn(move |book| book.level = level.round() as i64),
 		))
 		.child(prose(words.ledger_path_marks()))
-		.child(gap(8))
 		.child(chips(
 			SoulRules::RANK_MARKS
 				.into_iter()
@@ -388,18 +408,21 @@ fn evolution(state: &Book) -> Element {
 				})
 				.collect(),
 		))
-		.child(gap(16))
-		.child(ledger_row(
-			words.ledger_total_xp(),
-			Progression::xp_for_level(state.level).to_string(),
-			false,
-		))
-		.child(ledger_row(
-			words.ledger_base_strike(),
-			format!("×{:.2}", strike(state.level)),
-			false,
-		))
-		.child(body(words.ledger_tradeoff(), 15, ASH))
+		.child(
+			StatRow::new(
+				words.ledger_total_xp(),
+				Progression::xp_for_level(state.level).to_string(),
+			)
+			.view(),
+		)
+		.child(
+			StatRow::new(
+				words.ledger_base_strike(),
+				format!("×{:.2}", strike(state.level)),
+			)
+			.view(),
+		)
+		.child(aside(words.ledger_tradeoff()))
 		.child(soul_ledger(&state.genome(), state.level, &state.memory()))
 		.child(entry(
 			words.ledger_equipment(),
@@ -422,7 +445,6 @@ fn evolution(state: &Book) -> Element {
 		));
 	}
 	column = column
-		.child(gap(12))
 		.child(prose(words.ledger_set_bonus(
 			(Progression::STRIKE_PER_SET * 100.0).round() as i64,
 		)))
@@ -433,41 +455,46 @@ fn evolution(state: &Book) -> Element {
 		))
 		.child(
 			View()
-				.class(format!("flex-row py-2 border-b {}", class::HAIRLINE_BORDER))
+				.class("w-full gap-2")
 				.child(
 					View()
-						.class("flex-1")
-						.child(margin(words.ledger_level_column())),
+						.class("w-full flex-row py-1")
+						.child(
+							View()
+								.class("flex-1")
+								.child(margin(words.ledger_level_column())),
+						)
+						.child(
+							View()
+								.class("flex-1 items-end")
+								.child(margin(words.ledger_xp_column())),
+						)
+						.child(
+							View()
+								.class("flex-1 items-end")
+								.child(margin(words.ledger_strike_column())),
+						),
 				)
-				.child(
-					View()
-						.class("flex-1 items-end")
-						.child(margin(words.ledger_xp_column())),
-				)
-				.child(
-					View()
-						.class("flex-1 items-end")
-						.child(margin(words.ledger_strike_column())),
-				),
+				.child(divider(seed_for("ledger-table"))),
 		);
 	for level in 1..=Progression::LEVEL_CAP {
 		column = column.child(
 			View()
-				.class("flex-row py-[6px]")
-				.child(
-					View()
-						.class("flex-1")
-						.child(figure(level.to_string(), 14, BONE)),
-				)
+				.class("w-full flex-row py-1")
+				.child(View().class("flex-1").child(figure(
+					level.to_string(),
+					Step::S3.size(),
+					PAPER,
+				)))
 				.child(View().class("flex-1 items-end").child(figure(
 					Progression::xp_for_level(level).to_string(),
-					14,
-					BONE,
+					Step::S3.size(),
+					PAPER,
 				)))
 				.child(View().class("flex-1 items-end").child(figure(
 					format!("×{:.2}", strike(level)),
-					14,
-					BONE,
+					Step::S3.size(),
+					PAPER,
 				))),
 		);
 	}
@@ -476,43 +503,58 @@ fn evolution(state: &Book) -> Element {
 
 /// A temper or outfit, with its gate.
 fn gate(name: &str, text: String) -> Element {
+	let size = crate::theme::fit_display(name, crate::ui::kit::measure(), Step::S5);
 	View()
-		.class("py-3 gap-1")
-		.child(display(name, 22, BONE))
-		.child(body(text, 14, ASH))
+		.class("w-full py-2 gap-1")
+		.child(heading(3, name, size, PAPER))
+		.child(aside(text))
+		.child(divider(seed_for(name)))
 }
 
 fn chance(state: &Book) -> Element {
 	let words = use_l10n();
 	let mut column = View()
+		.class("w-full gap-3")
 		.child(entry(words.ledger_luck_heading(), words.ledger_luck_body()))
 		.child(entry(words.ledger_birth_odds(), words.ledger_birth_body()))
 		.child(
-			LedgerButton::new(words.ledger_draw())
+			Secondary::new(words.ledger_draw())
 				.test_id("ledger-draw-birth")
 				.on_press(|| draw(|book, seed| book.birth = Some(ReaperGenome::shuffle(seed)))),
 		);
 	if let Some(genome) = state.birth {
 		let soul = ReaperSoul::from_genome(&genome);
-		column = column.child(gap(16)).child(
-			prose(words.ledger_birth_preview(
-				&genome.name(),
-				class_name(&*words, genome.reaper_class),
-				gift_name(&*words, soul.gift),
-				temperament_name(&*words, soul.temperament),
-				omen_name(&*words, genome.omen),
-			))
-			.aria_live(leptoskit::native::Live::Polite)
-			.test_id("ledger-birth"),
+		column = column.child(
+			View()
+				.class("w-full pt-1")
+				.aria_live(leptoskit::native::Live::Polite)
+				.child(
+					Slip::new(words.ledger_birth_preview(
+						&genome.name(),
+						class_name(&*words, genome.reaper_class),
+						gift_name(&*words, soul.gift),
+						temperament_name(&*words, soul.temperament),
+						omen_name(&*words, genome.omen),
+					))
+					.full_width()
+					.test_id("ledger-birth")
+					.view(),
+				),
 		);
 	}
-	column = column.child(ledger_heading(words.ledger_omen_odds(), None));
+	column = column.child(
+		View()
+			.class("w-full pt-3")
+			.child(SectionHeading::new(words.ledger_omen_odds()).view()),
+	);
 	for (omen, percent) in Book::omens() {
-		column = column.child(ledger_row(
-			omen_name(&*words, omen),
-			words.ledger_omen_row(&format!("{percent:.0}")),
-			false,
-		));
+		column = column.child(
+			StatRow::new(
+				omen_name(&*words, omen),
+				words.ledger_omen_row(&format!("{percent:.0}")),
+			)
+			.view(),
+		);
 	}
 	column = column
 		.child(entry(words.ledger_scenario(), words.ledger_roll_empty()))
@@ -531,21 +573,23 @@ fn chance(state: &Book) -> Element {
 				})
 				.collect(),
 		))
-		.child(ledger_heading(words.ledger_grade(), None))
-		.child(chips(
-			CaptureGrade::ALL
-				.into_iter()
-				.map(|item| {
-					chip(
-						grade_name(&*words, item),
-						state.grade == item,
-						format!("ledger-grade-{}", item.name()),
-						Some(Box::new(move || {
-							turn(move |book| book.scenario(|book| book.grade = item));
-						})),
-					)
-				})
-				.collect(),
+		.child(choice_group(
+			words.ledger_grade(),
+			chips(
+				CaptureGrade::ALL
+					.into_iter()
+					.map(|item| {
+						chip(
+							grade_name(&*words, item),
+							state.grade == item,
+							format!("ledger-grade-{}", item.name()),
+							Some(Box::new(move || {
+								turn(move |book| book.scenario(|book| book.grade = item));
+							})),
+						)
+					})
+					.collect(),
+			),
 		))
 		.child(switch_row(
 			words.ledger_ambush(),
@@ -554,7 +598,11 @@ fn chance(state: &Book) -> Element {
 			"ledger-ambush",
 			|ambush| turn(move |book| book.scenario(|book| book.ambush = ambush)),
 		))
-		.child(ledger_heading(words.ledger_feeding_odds(), None));
+		.child(
+			View()
+				.class("w-full pt-3")
+				.child(SectionHeading::new(words.ledger_feeding_odds()).view()),
+		);
 	for (feeding, chance, xp) in state.feedings() {
 		column = column.child(gate(
 			feeding_name(&*words, feeding),
@@ -562,35 +610,34 @@ fn chance(state: &Book) -> Element {
 		));
 	}
 	column = column
-		.child(gap(16))
 		.child(prose(words.ledger_average(
 			&format!("{:.2}", state.expected_xp()),
 			state.anima(),
 		)))
-		.child(gap(20))
 		.child(
-			LedgerButton::new(words.ledger_roll())
+			Secondary::new(words.ledger_roll())
 				.test_id("ledger-roll-feeding")
 				.on_press(|| draw(|book, seed| book.feeding = Some(Feeding::roll(seed)))),
 		);
 	if let Some(rolled) = state.feeding {
-		column = column.child(gap(16)).child(
-			display(
-				words.ledger_roll_result(
-					feeding_name(&*words, rolled),
-					state.outcome().xp_for(state.rarity, rolled),
-					state.anima(),
+		column = column.child(
+			View()
+				.class("w-full pt-1")
+				.aria_live(leptoskit::native::Live::Polite)
+				.child(
+					Slip::new(words.ledger_roll_result(
+						feeding_name(&*words, rolled),
+						state.outcome().xp_for(state.rarity, rolled),
+						state.anima(),
+					))
+					.full_width()
+					.test_id("ledger-rolled")
+					.view(),
 				),
-				24,
-				BONE,
-			)
-			.aria_live(leptoskit::native::Live::Polite)
-			.test_id("ledger-rolled"),
 		);
 	}
 	column
-		.child(gap(14))
-		.child(body(words.ledger_roll_notice(), 15, ASH))
+		.child(aside(words.ledger_roll_notice()))
 		.child(entry(
 			words.ledger_encounter(),
 			words.ledger_encounter_body(
@@ -599,12 +646,13 @@ fn chance(state: &Book) -> Element {
 			),
 		))
 		.child(entry(words.ledger_trust(), words.ledger_trust_body()))
-		.child(body(words.ledger_no_mutation(), 15, ASH))
+		.child(aside(words.ledger_no_mutation()))
 }
 
 fn nft_future() -> Element {
 	let words = use_l10n();
 	View()
+		.class("w-full gap-3")
 		.child(entry(words.ledger_nft_heading(), words.ledger_nft_body()))
 		.child(entry(
 			words.ledger_nft_current_title(),
@@ -622,8 +670,8 @@ fn nft_future() -> Element {
 			words.ledger_nft_later_title(),
 			words.ledger_nft_later_body(),
 		))
-		.child(View().class(format!("h-px w-full my-5 {}", class::HAIRLINE_BG)))
-		.child(body(words.ledger_nft_status(), 15, ASH))
+		.child(divider(seed_for("ledger-nft-status")))
+		.child(aside(words.ledger_nft_status()))
 		.child(entry(
 			words.ledger_nft_economy(),
 			words.ledger_nft_economy_body(),
@@ -633,6 +681,7 @@ fn nft_future() -> Element {
 fn decisions() -> Element {
 	let words = use_l10n();
 	View()
+		.class("w-full gap-3")
 		.child(entry(
 			words.ledger_design_heading(),
 			words.ledger_decision_body(),

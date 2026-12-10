@@ -20,14 +20,19 @@ use crate::hunt::xr::follow;
 use crate::l10n::Messages;
 use crate::l10n::use_l10n;
 use crate::render::ticker;
-use crate::theme::ASH;
-use crate::theme::BONE;
-use crate::ui::LedgerButton;
-use crate::ui::body;
-use crate::ui::display;
-use crate::ui::gap;
-use crate::ui::ledger_back;
-use crate::ui::ledger_row;
+use crate::theme::PAPER;
+use crate::theme::Step;
+use crate::theme::class;
+use crate::theme::space;
+use crate::ui::aside;
+use crate::ui::fitted_title;
+use crate::ui::heading;
+use crate::ui::kit::BackButton;
+use crate::ui::kit::Primary;
+use crate::ui::kit::Quiet;
+use crate::ui::kit::Secondary;
+use crate::ui::kit::StatRow;
+use crate::ui::light;
 
 /// The farthest distance drawn, in metres; anything farther is as dark.
 const FAR: f64 = 5.0;
@@ -221,27 +226,38 @@ fn view(asks_camera: bool) -> Element {
 	let _ = state.drawn.get();
 	let run = state.run.as_ref().map(|run| run.borrow());
 	let column = View()
-		.class("w-full max-w-[520px] self-center px-7 pt-2 pb-10")
+		.class(format!(
+			"w-full max-w-[{}px] self-center px-[{}px] pt-2 pb-12 gap-3",
+			space::COLUMN_OUTER,
+			space::MARGIN
+		))
 		.test_id("depth-probe")
-		.child(ledger_back(None))
-		.child(gap(14))
-		.child(display(words.probe_title(), 30, BONE))
-		.child(gap(8))
-		.child(body(words.probe_intro(), 14, ASH))
-		.child(gap(16));
+		.child(BackButton::new().back_or_home())
+		.child(fitted_title(
+			words.probe_title(),
+			crate::ui::kit::measure(),
+			Step::S6,
+			PAPER,
+		))
+		.child(aside(words.probe_intro()));
 	let column = match run.as_deref() {
 		Some(run) if run.camera.blocks() => column.child(camera_status(&*words, &run.camera)),
 		run => readings(column, &*words, run, asks_camera),
 	};
-	ScrollView()
-		.class("flex-1 w-full pt-safe pb-safe")
-		.child(column)
+	View()
+		.class(format!("flex-1 w-full h-full {}", class::VIGIL_BG))
+		.child(
+			ScrollView()
+				.class("flex-1 w-full pt-safe pb-safe")
+				.child(column),
+		)
 }
 
 fn camera_status(words: &dyn Messages, gate: &Gate) -> Element {
 	use camera::Stage;
 
 	let stage = gate.stage();
+	let spot = light();
 	let title = match stage {
 		Stage::Checking => words.camera_checking_title(),
 		Stage::Asking => words.camera_asking_title(),
@@ -253,8 +269,9 @@ fn camera_status(words: &dyn Messages, gate: &Gate) -> Element {
 		Stage::Closed | Stage::Open => return View(),
 	};
 	let mut panel = View()
+		.class("w-full gap-3 pt-2")
 		.test_id("probe-camera")
-		.child(display(title, 24, BONE).aria_live(Live::Polite));
+		.child(heading(2, title, Step::S5.size(), PAPER).aria_live(Live::Polite));
 	let detail = match stage {
 		Stage::Asking => Some(words.probe_camera_prompt()),
 		Stage::Blocked | Stage::Waiting if gate.settings_failed() => {
@@ -264,37 +281,40 @@ fn camera_status(words: &dyn Messages, gate: &Gate) -> Element {
 		_ => None,
 	};
 	if let Some(detail) = detail {
-		panel = panel.child(gap(8)).child(body(detail, 14, ASH));
+		panel = panel.child(aside(detail));
 	}
 	if stage == Stage::Denied {
-		panel = panel.child(gap(10)).child(
-			LedgerButton::new(words.camera_allow())
+		panel = panel.child(
+			Primary::new(words.camera_allow(), spot)
 				.test_id("probe-camera-allow")
 				.on_press(|| ask_camera(Question::Request)),
 		);
 	}
 	if matches!(stage, Stage::Blocked | Stage::Waiting) {
-		panel = panel.child(gap(10)).child(
-			LedgerButton::new(words.camera_settings())
+		panel = panel.child(
+			Primary::new(words.camera_settings(), spot)
 				.test_id("probe-camera-settings")
 				.on_press(open_settings),
 		);
 	}
 	if matches!(stage, Stage::Blocked | Stage::Waiting | Stage::Unavailable) {
-		panel = panel.child(gap(10)).child(
-			LedgerButton::new(words.camera_check())
+		panel = panel.child(
+			Secondary::new(words.camera_check())
 				.test_id("probe-camera-check")
 				.on_press(|| ask_camera(Question::Status)),
 		);
 	}
-	panel.child(gap(10)).child(
-		LedgerButton::new(words.common_back())
-			.quiet()
+	panel.child(
+		Quiet::new(words.common_back())
 			.test_id("probe-camera-back")
 			.on_press(stop),
 	)
 }
 
+#[allow(
+	clippy::too_many_lines,
+	reason = "one table of readings, read top to bottom"
+)]
 fn readings(
 	column: Element,
 	words: &dyn Messages,
@@ -311,45 +331,52 @@ fn readings(
 		Tracking::World => words.probe_track_world(),
 	};
 	let mut column = column
-		.child(ledger_row(words.probe_following(), tracking, false))
-		.child(ledger_row(
-			words.probe_facing(),
-			words.probe_facing_value(
-				&format!("{:.0}", pose.forward.yaw().to_degrees()),
-				&format!("{:.0}", pose.forward.pitch().to_degrees()),
-				&format!("{:.1}", pose.turn_speed),
-			),
-			false,
-		))
-		.child(ledger_row(
-			words.probe_lens(),
-			live.fov.map_or_else(
-				|| words.probe_lens_none().to_owned(),
-				|fov| words.probe_lens_value(&format!("{:.1}", fov.to_degrees())),
-			),
-			false,
-		))
-		.child(ledger_row(
-			words.probe_floor(),
-			live.eye_height.map_or_else(
-				|| words.probe_floor_none().to_owned(),
-				|height| words.probe_floor_value(&format!("{height:.2}")),
-			),
-			false,
-		))
-		.child(ledger_row(
-			words.probe_depth(),
-			if live.depth {
-				words.probe_depth_measured()
-			} else {
-				words.probe_depth_none()
-			},
-			live.depth,
-		));
+		.child(StatRow::new(words.probe_following(), tracking).view())
+		.child(
+			StatRow::new(
+				words.probe_facing(),
+				words.probe_facing_value(
+					&format!("{:.0}", pose.forward.yaw().to_degrees()),
+					&format!("{:.0}", pose.forward.pitch().to_degrees()),
+					&format!("{:.1}", pose.turn_speed),
+				),
+			)
+			.view(),
+		)
+		.child(
+			StatRow::new(
+				words.probe_lens(),
+				live.fov.map_or_else(
+					|| words.probe_lens_none().to_owned(),
+					|fov| words.probe_lens_value(&format!("{:.1}", fov.to_degrees())),
+				),
+			)
+			.view(),
+		)
+		.child(
+			StatRow::new(
+				words.probe_floor(),
+				live.eye_height.map_or_else(
+					|| words.probe_floor_none().to_owned(),
+					|height| words.probe_floor_value(&format!("{height:.2}")),
+				),
+			)
+			.view(),
+		)
+		.child(
+			StatRow::new(
+				words.probe_depth(),
+				if live.depth {
+					words.probe_depth_measured()
+				} else {
+					words.probe_depth_none()
+				},
+			)
+			.view(),
+		);
 	if run.is_some() {
-		column = column.child(gap(12)).child(
-			LedgerButton::new(words.probe_stop())
-				.quiet()
+		column = column.child(
+			Secondary::new(words.probe_stop())
 				.test_id("probe-stop")
 				.on_press(stop),
 		);
@@ -364,35 +391,34 @@ fn readings(
 				.filter(|distance| distance.is_some())
 				.count();
 			column = column
-				.child(ledger_row(
-					words.probe_last_look(),
-					words.probe_last_look_value(
-						hits as i64,
-						look.distances.len() as i64,
-						look.millis,
-					),
-					false,
-				))
-				.child(gap(12))
+				.child(
+					StatRow::new(
+						words.probe_last_look(),
+						words.probe_last_look_value(
+							hits as i64,
+							look.distances.len() as i64,
+							look.millis,
+						),
+					)
+					.view(),
+				)
 				.child(picture(words, look));
 		}
 		None => {
-			column = column.child(gap(12)).child(body(
-				if run.is_some() {
-					words.probe_waiting()
-				} else {
-					words.probe_idle()
-				},
-				14,
-				ASH,
-			));
+			column = column.child(aside(if run.is_some() {
+				words.probe_waiting()
+			} else {
+				words.probe_idle()
+			}));
 		}
 	}
 	if run.is_none() {
-		column = column.child(gap(18)).child(
-			LedgerButton::new(words.probe_start())
-				.test_id("probe-start")
-				.on_press(move || start(asks_camera)),
+		column = column.child(
+			View().class("w-full pt-2").child(
+				Primary::new(words.probe_start(), light())
+					.test_id("probe-start")
+					.on_press(move || start(asks_camera)),
+			),
 		);
 	}
 	column

@@ -62,16 +62,19 @@ use crate::seams::shake_turn;
 use crate::seams::viewmodel_marks;
 use crate::seams::viewmodel_show;
 use crate::seams::viewmodel_view;
-use crate::theme::ASH;
-use crate::theme::BONE;
-use crate::theme::INK;
+use crate::theme::PAPER;
 use crate::theme::Rgb;
-use crate::ui::body;
-use crate::ui::display;
-use crate::ui::gap;
-use crate::ui::label;
-use crate::ui::ledger_back;
-use crate::ui::ledger_row;
+use crate::theme::Step;
+use crate::theme::class;
+use crate::theme::seed_for;
+use crate::theme::space;
+use crate::ui::aside;
+use crate::ui::fitted_title;
+use crate::ui::kit::BackButton;
+use crate::ui::kit::Chip;
+use crate::ui::kit::SectionHeading;
+use crate::ui::kit::StatRow;
+use crate::ui::kit::divider;
 use crate::ui::margin;
 
 /// The bench's world: the husk, and the orb and effects around it.
@@ -731,26 +734,31 @@ pub fn page() -> Element {
 		.child(viewmodel_view(&props))
 		.child(viewmodel_marks());
 	let column = View()
-		.class("w-full max-w-[520px] self-center px-5 pt-2 pb-10")
-		.test_id("arms-bench")
-		.child(ledger_back(None))
-		.child(gap(10))
-		.child(display(words.arms_bench(), 30, BONE))
-		.child(gap(6))
-		.child(body(words.arms_bench_about(), 14, ASH))
-		.child(gap(14))
-		.child(viewport)
-		.child(gap(10))
-		.child(ledger_row(
-			words.arms_bench_doing(),
-			action_name(state.action),
-			false,
+		.class(format!(
+			"w-full max-w-[{}px] self-center px-[{}px] pt-2 pb-10 gap-3",
+			space::COLUMN_OUTER,
+			space::MARGIN
 		))
+		.test_id("arms-bench")
+		.child(BackButton::new().back_or_home())
+		.child(fitted_title(
+			words.arms_bench(),
+			crate::ui::kit::measure(),
+			Step::S6,
+			PAPER,
+		))
+		.child(aside(words.arms_bench_about()))
+		.child(viewport)
+		.child(StatRow::new(words.arms_bench_doing(), action_name(state.action)).view())
 		.child(orb_row())
 		.child(controls(&state));
-	ScrollView()
-		.class("flex-1 w-full pt-safe pb-safe")
-		.child(column)
+	View()
+		.class(format!("flex-1 w-full h-full {}", class::VIGIL_BG))
+		.child(
+			ScrollView()
+				.class("flex-1 w-full pt-safe pb-safe")
+				.child(column),
+		)
 }
 
 /// What the arms are drawn over, zoomed by the dive lens about its middle.
@@ -792,26 +800,34 @@ fn orb_row() -> Element {
 	.chain((1..=3).map(|pulse| words.arms_bench_broken(pulse)))
 	.collect();
 	View()
-		.class("flex-row items-end py-[7px] flex-wrap")
-		.child(margin(words.arms_bench_orb()))
-		.child(View().class("flex-1 min-w-[16px]"))
+		.class("w-full gap-2 py-2")
 		.child(
-			Text(move || {
-				let index = match stage.get() {
-					None => 0,
-					Some((OrbStage::Flight, _)) => 1,
-					Some((OrbStage::Drawing, _)) => 2,
-					Some((OrbStage::Falling, _)) => 3,
-					Some((OrbStage::Breath, _)) => 4,
-					Some((OrbStage::Captured, _)) => 5,
-					Some((OrbStage::Missed, _)) => 6,
-					Some((OrbStage::Pulsing, pulse)) => 6 + pulse.clamp(1, 3) as usize,
-					Some((OrbStage::BrokeFree, pulse)) => 9 + pulse.clamp(1, 3) as usize,
-				};
-				names[index].clone()
-			})
-			.class(format!("text-[15px] font-medium text-[{}]", BONE.hex())),
+			View()
+				.class("w-full flex-row flex-wrap items-end justify-between gap-x-4 gap-y-1")
+				.child(margin(words.arms_bench_orb()))
+				.child(
+					Text(move || {
+						let index = match stage.get() {
+							None => 0,
+							Some((OrbStage::Flight, _)) => 1,
+							Some((OrbStage::Drawing, _)) => 2,
+							Some((OrbStage::Falling, _)) => 3,
+							Some((OrbStage::Breath, _)) => 4,
+							Some((OrbStage::Captured, _)) => 5,
+							Some((OrbStage::Missed, _)) => 6,
+							Some((OrbStage::Pulsing, pulse)) => 6 + pulse.clamp(1, 3) as usize,
+							Some((OrbStage::BrokeFree, pulse)) => 9 + pulse.clamp(1, 3) as usize,
+						};
+						names[index].clone()
+					})
+					.class(format!(
+						"{} tabular-nums text-[14px] leading-[19px] {}",
+						crate::theme::Face::Figures.class(),
+						class::PAPER
+					)),
+				),
 		)
+		.child(divider(seed_for("arms-orb")))
 }
 
 /// Every button: the weapon, its motions, the orb, the background and the
@@ -904,7 +920,7 @@ fn controls(state: &Bench) -> Element {
 	let outcomes = outcomes(state);
 	let clock = clock(state);
 	View()
-		.class("w-full gap-[6px] pt-3")
+		.class("w-full gap-1 pt-2")
 		.child(section(words.arms_bench_weapon(), weapons))
 		.child(section(words.arms_bench_motion(), motions))
 		.child(section(words.arms_bench_blow(), outcomes))
@@ -1024,13 +1040,13 @@ fn throws(state: &Bench) -> [Element; 5] {
 
 /// A heading over a row of buttons that wraps.
 fn section(heading: &str, buttons: impl IntoIterator<Item = Element>) -> Element {
-	let mut row = View().class("flex-row flex-wrap gap-2");
+	let mut row = View().class("flex-row flex-wrap gap-1");
 	for button in buttons {
 		row = row.child(button);
 	}
 	View()
-		.class("w-full gap-2 pt-2")
-		.child(margin(heading))
+		.class("w-full gap-1 pt-2")
+		.child(SectionHeading::new(heading).unruled().view())
 		.child(row)
 }
 
@@ -1042,46 +1058,29 @@ fn chip(
 	chosen: bool,
 	press: impl Fn(&mut Bench) + Send + Sync + 'static,
 ) -> Element {
-	pressable_chip(id, text, chosen, true, press)
+	pressable_chip(id, text, chosen, press)
 }
 
-/// A chip that only sets the bench up, pressed without a tap: what a blow
-/// strikes, and the held clock.
+/// A chip that only sets the bench up: what a blow strikes, and the held clock.
 fn quiet_chip(
 	id: &str,
 	text: &str,
 	chosen: bool,
 	press: impl Fn(&mut Bench) + Send + Sync + 'static,
 ) -> Element {
-	pressable_chip(id, text, chosen, false, press)
+	pressable_chip(id, text, chosen, press)
 }
 
 fn pressable_chip(
 	id: &str,
 	text: &str,
 	chosen: bool,
-	tap: bool,
 	press: impl Fn(&mut Bench) + Send + Sync + 'static,
 ) -> Element {
-	let (colour, filled) = if chosen {
-		(INK, "bg-[#ece3cf]")
-	} else {
-		(BONE, "bg-[#2b272c]")
-	};
-	Pressable(text.to_owned())
-		.class(format!(
-			"min-h-[44px] min-w-[44px] px-3 justify-center items-center border border-[#ece3cf5c] {filled}"
-		))
-		.aria_pressed(chosen)
-		.test_id(id)
-		.on_press(move || {
-			if tap {
-				crate::platform::tap();
-			}
-			let bench = bench();
-			press(&mut bench.borrow_mut());
-		})
-		.child(label(text, 12, colour))
+	Chip::new(text, chosen, SPOT).test_id(id).on_press(move || {
+		let bench = bench();
+		press(&mut bench.borrow_mut());
+	})
 }
 
 impl Bench {

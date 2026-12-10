@@ -15,7 +15,6 @@ use reactive_graph::traits::WithValue;
 use reapers_rules::RiftFrame;
 use reapers_rules::RiftSite;
 
-use super::back;
 use super::back_or_home;
 use crate::backend::RiftSession;
 use crate::l10n::use_l10n;
@@ -24,7 +23,6 @@ use crate::seams::RiftViewProps;
 use crate::seams::rift_view;
 use crate::sound::Score;
 use crate::state::Game;
-use crate::ui::ledger_notice;
 
 /// The session, shared between the screen and its reader of frames.
 type Shared = std::rc::Rc<std::cell::RefCell<Box<dyn RiftSession>>>;
@@ -152,12 +150,13 @@ pub fn page(name: &str) -> Element {
 	let game = Game::get();
 	let words = use_l10n();
 	let Some(site) = RiftSite::from_name(name) else {
-		return ledger_notice(
+		return crate::ui::kit::ErrorPage::new(
 			words.rift_lost_title(),
-			&words.rift_lost_body(name),
+			words.rift_lost_body(name),
 			words.common_back(),
-			back,
-		);
+			crate::ui::light(),
+		)
+		.on_action(back_or_home);
 	};
 	let seat = seat();
 	if seat.site.get_untracked() != Some(site) {

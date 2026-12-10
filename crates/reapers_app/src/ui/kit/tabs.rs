@@ -1,18 +1,25 @@
 //! The tab bar (§8): five places, each a drawn icon over a label, under a
-//! rough raised rule.
+//! rough raised rule — plus [`sub_tabs`] for in-page WAI-ARIA tablists.
 
 use leptoskit::native::Current;
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 
 use super::Action;
 use super::State;
-use super::crop_marks;
+use super::Surface;
+use super::crop_marks_on;
+use super::surfaces::divider_on;
 use super::with_tap;
+use crate::l10n::use_l10n;
+use crate::routes::Route;
 use crate::theme::ASH;
+use crate::theme::KEY;
 use crate::theme::PAPER;
 use crate::theme::RAISED;
 use crate::theme::Rgb;
 use crate::theme::Step;
+use crate::theme::seed_for;
 use crate::theme::space;
 use crate::theme::stroke;
 use crate::ui::ink::Ink;
@@ -148,13 +155,15 @@ pub struct Tab {
 	pub open: Action,
 }
 
-/// One tab: 78 by 56 points, its icon and its label.
+/// One tab: responsive width (`min-w-[44px] max-w-[78px] flex-1`) by 56
+/// points tall so five tabs fill 390 pt cleanly without overflowing 360 pt
+/// or 320 pt phones, with its spot underline always mathematically centred.
 ///
 /// - **Inactive:** ash icon and label.
 /// - **Active:** paper icon and label, spot hachure inside the icon, and a
-///   spot underline 28 points long.
+///   centred spot underline 28 points long.
 /// - **Pressed:** the hachure prints at once, held.
-/// - **Focused:** crop marks.
+/// - **Focused:** inset crop marks (`[role="navigation"] button:focus-visible::after`).
 fn tab(tab: Tab, spot: Rgb, seed: u32) -> Element {
 	let Tab {
 		icon,
@@ -182,7 +191,8 @@ fn tab(tab: Tab, spot: Rgb, seed: u32) -> Element {
 	};
 	let mut cell = Pressable(text.clone())
 		.class(format!(
-			"relative w-[{}px] h-[{}px] items-center justify-start pt-[2px] {hachure_ink}",
+			"relative flex-1 min-w-[{}px] max-w-[{}px] h-[{}px] items-center justify-start pt-1 {hachure_ink}",
+			space::TARGET,
 			space::TAB_WIDTH,
 			space::TAB_HEIGHT
 		))
@@ -192,20 +202,26 @@ fn tab(tab: Tab, spot: Rgb, seed: u32) -> Element {
 	if active {
 		cell = cell.aria_current(Current::Page).child(
 			View()
-				.class("absolute left-[25px] bottom-[3px] w-[28px] h-[4px]")
+				.class("absolute left-0 right-0 bottom-0 items-center")
+				.aria_hidden(true)
 				.child(
-					Plate::new(28.0, 4.0)
-						.stroke(
-							&Recipe::once(Mark::line(0.5, 2.4, 27.5, 1.8), seed.wrapping_add(5)),
-							spot,
-							stroke::EMPHASIS,
-						)
-						.over(),
+					View().class("relative w-[28px] h-[4px]").child(
+						Plate::new(28.0, 4.0)
+							.stroke(
+								&Recipe::once(
+									Mark::line(0.5, 2.4, 27.5, 1.8),
+									seed.wrapping_add(5),
+								),
+								spot,
+								stroke::EMPHASIS,
+							)
+							.over(),
+					),
 				),
 		);
 	}
 	if state == State::Focused {
-		cell = cell.child(crop_marks());
+		cell = cell.child(crop_marks_on(Surface::Vigil));
 	}
 	if state.takes_presses() {
 		cell.on_press(with_tap(open))
@@ -217,19 +233,21 @@ fn tab(tab: Tab, spot: Rgb, seed: u32) -> Element {
 /// The tab bar: a rough raised rule over five tabs, in the spot of the
 /// bound reaper's light, padded clear of the home indicator.
 pub fn tab_bar(tabs: Vec<Tab>, spot: Rgb) -> Element {
+	let words = use_l10n();
 	let width = space::TAB_WIDTH as f32 * 5.0;
 	let rule = Plate::new(width, 4.0).stroke(
 		&Recipe::once(Mark::line(10.0, 2.0, width - 10.0, 2.4), 7701),
 		RAISED,
 		stroke::TAB_RULE,
 	);
-	let mut row = View().class("w-full flex-row justify-center");
+	let mut row = View().class(format!("w-full max-w-[{width}px] flex-row justify-center"));
 	for (index, entry) in tabs.into_iter().enumerate() {
 		row = row.child(tab(entry, spot, 7710 + index as u32 * 101));
 	}
 	View()
 		.class("w-full items-center pb-safe")
-		.role(leptoskit::native::Role::Navigation)
+		.role(Role::Navigation)
+		.accessibility_label(words.nav_primary())
 		.child(
 			View()
 				.class(format!("relative w-full max-w-[{width}px] h-[4px]"))
@@ -237,4 +255,148 @@ pub fn tab_bar(tabs: Vec<Tab>, spot: Rgb) -> Element {
 				.child(rule.over()),
 		)
 		.child(row)
+}
+
+/// The persistent five-tab bar shared across Sanctum, Vault, Armory, Codex,
+/// and Rifts. Moving from Sanctum pushes onto the back stack; moving among
+/// sibling tabs replaces so Back returns cleanly to the Sanctum.
+pub fn app_tabs(active: TabIcon, spot: Rgb) -> Element {
+	let words = use_l10n();
+	let entry = |icon: TabIcon, text: &str, id: &str, route: Route| {
+		let is_active = icon == active;
+		let from_sanctum = active == TabIcon::Lamp;
+		Tab {
+			icon,
+			label: text.to_owned(),
+			test_id: id.to_owned(),
+			active: is_active,
+			state: State::Rest,
+			open: Box::new(move || {
+				if is_active {
+					return;
+				}
+				if icon == TabIcon::Lamp {
+					crate::screens::home();
+				} else if from_sanctum {
+					crate::screens::open(route.clone());
+				} else if let Some(nav) = crate::screens::navigation() {
+					nav.replace(route.clone());
+				}
+			}),
+		}
+	};
+	tab_bar(
+		vec![
+			entry(
+				TabIcon::Lamp,
+				words.sanctum_overline(),
+				"sanctum-tab",
+				Route::Index,
+			),
+			entry(
+				TabIcon::Box,
+				words.sanctum_vault(),
+				"sanctum-vault",
+				Route::Vault,
+			),
+			entry(
+				TabIcon::Blade,
+				words.sanctum_armory(),
+				"sanctum-armory",
+				Route::Armory,
+			),
+			entry(
+				TabIcon::Book,
+				words.sanctum_codex(),
+				"sanctum-codex",
+				Route::Codex,
+			),
+			entry(
+				TabIcon::Crack,
+				words.sanctum_rifts(),
+				"sanctum-rifts",
+				Route::Rifts,
+			),
+		],
+		spot,
+	)
+}
+
+/// One tab inside an in-page [`sub_tabs`] strip (Vault filters, Armory
+/// categories, Studio modes).
+pub struct SubTab {
+	pub label: String,
+	pub test_id: String,
+	pub active: bool,
+	pub open: Action,
+}
+
+impl SubTab {
+	pub fn new(
+		label: impl Into<String>,
+		test_id: impl Into<String>,
+		active: bool,
+		open: impl Fn() + Send + Sync + 'static,
+	) -> Self {
+		Self {
+			label: label.into(),
+			test_id: test_id.into(),
+			active,
+			open: Box::new(open),
+		}
+	}
+}
+
+/// A WAI-ARIA `Role::TabList` strip of in-page tabs: each tab keeps a 44 pt
+/// target height, prints in neutral ink (never small text in spot light),
+/// and underlines the active tab with a two-point spot stroke on vigil (or
+/// key ink on paper so contrast never dips on cream stock).
+pub fn sub_tabs(tabs: Vec<SubTab>, spot: Rgb, surface: Surface, accessible_label: &str) -> Element {
+	let (active_ink, inactive_ink, underline_ink) = match surface {
+		Surface::Vigil => (PAPER, ASH, spot),
+		Surface::Paper => (KEY, RAISED, KEY),
+	};
+	let mut strip = View()
+		.class("w-full flex-row flex-wrap items-stretch gap-x-2 gap-y-1")
+		.role(Role::TabList)
+		.accessibility_label(accessible_label.to_owned());
+	for entry in tabs {
+		let seed = seed_for(&entry.test_id);
+		let ink = if entry.active {
+			active_ink
+		} else {
+			inactive_ink
+		};
+		let mut button = Pressable(entry.label.clone())
+			.class(format!(
+				"relative flex-1 min-w-[68px] min-h-[{target}px] items-center justify-center px-2 py-2",
+				target = space::TARGET
+			))
+			.role(Role::Tab)
+			.aria_selected(entry.active)
+			.test_id(entry.test_id)
+			.on_press(with_tap(entry.open))
+			.child(label(&entry.label, Step::S2.size(), ink));
+		if entry.active {
+			button = button.child(
+				View()
+					.class("absolute left-2 right-2 bottom-0 h-[4px]")
+					.aria_hidden(true)
+					.child(
+						Plate::new(64.0, 4.0)
+							.stroke(
+								&Recipe::once(Mark::line(0.5, 2.2, 63.5, 1.8), seed),
+								underline_ink,
+								stroke::EMPHASIS,
+							)
+							.over(),
+					),
+			);
+		}
+		strip = strip.child(button);
+	}
+	View()
+		.class("w-full")
+		.child(strip)
+		.child(divider_on(surface, seed_for(accessible_label)))
 }

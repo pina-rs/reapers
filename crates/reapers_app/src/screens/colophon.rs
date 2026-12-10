@@ -1,5 +1,5 @@
-//! Who made what the game is made of, and the one switch that goes with
-//! it: whether the music plays.
+//! Who made what the game is made of, and the sound switches that go with
+//! it — printed on the dark vigil page with genuine Second Ink switches.
 //!
 //! The recordings are free to use on the condition that their composer is
 //! named in his own words, so this page is part of what lets the game use
@@ -11,88 +11,136 @@ use leptoskit::prelude::*;
 use crate::l10n::use_l10n;
 use crate::state::Game;
 use crate::theme::ASH;
-use crate::theme::BONE;
-use crate::ui::LedgerButton;
+use crate::theme::PAPER;
+use crate::theme::Step;
+use crate::theme::class;
+use crate::theme::seed_for;
+use crate::theme::space;
 use crate::ui::body;
-use crate::ui::gap;
+use crate::ui::fitted_title;
+use crate::ui::kit::BackButton;
+use crate::ui::kit::SectionHeading;
+use crate::ui::kit::Toggle;
+use crate::ui::kit::ToggleKind;
+use crate::ui::kit::divider;
+use crate::ui::kit::measure;
 use crate::ui::label;
-use crate::ui::ledger_heading;
-use crate::ui::ledger_page;
+use crate::ui::light;
 
 /// The colophon.
 pub fn page() -> Element {
 	let game = Game::get();
 	let words = use_l10n();
+	let spot = light();
 	let music = game.music.get();
 	let effects = game.effects.get();
-	ledger_page(
-		words.colophon_overline(),
-		Some(words.colophon_title()),
-		None,
-		vec![
-			gap(14),
-			LedgerButton::new(words.colophon_music())
-				.detail(if music {
-					words.colophon_music_on()
-				} else {
-					words.colophon_music_off()
-				})
-				.test_id("colophon-music")
-				.on_press(move || game.toggle_music()),
-			gap(8),
-			LedgerButton::new(words.colophon_effects())
-				.detail(if effects {
-					words.colophon_music_on()
-				} else {
-					words.colophon_music_off()
-				})
-				.test_id("colophon-effects")
-				.on_press(move || game.toggle_effects()),
-			ledger_heading(words.colophon_music_heading(), None),
-			credit(
-				words.colophon_effects(),
-				words.colophon_effects_piece(),
-				words.colophon_effects_credit(),
+
+	View()
+		.class(format!("flex-1 min-h-screen w-full {}", class::VIGIL_BG))
+		.test_id("colophon")
+		.child(
+			ScrollView().class("flex-1 w-full").child(
+				View()
+					.class(format!(
+						"w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-2 pb-safe-offset-8 gap-3",
+						space::COLUMN_OUTER,
+						space::MARGIN
+					))
+					.child(BackButton::new().back_or_home())
+					.child(label(words.colophon_overline(), Step::S2.size(), ASH))
+					.child(fitted_title(
+						words.colophon_title(),
+						measure(),
+						Step::S6,
+						PAPER,
+					))
+					.child(
+						View()
+							.class("w-full gap-1 pt-2")
+							.child(
+								Toggle::new(
+									ToggleKind::Switch,
+									words.colophon_music(),
+									music,
+									spot,
+								)
+								.test_id("colophon-music")
+								.on_press(move || game.toggle_music()),
+							)
+							.child(
+								Toggle::new(
+									ToggleKind::Switch,
+									words.colophon_effects(),
+									effects,
+									spot,
+								)
+								.test_id("colophon-effects")
+								.on_press(move || game.toggle_effects()),
+							),
+					)
+					.child(
+						View()
+							.class("w-full pt-4")
+							.child(SectionHeading::new(words.colophon_effects_heading()).view()),
+					)
+					.child(credit(
+						words.colophon_effects_place(),
+						words.colophon_effects_piece(),
+						words.colophon_effects_credit(),
+					))
+					.child(
+						View()
+							.class("w-full pt-4")
+							.child(SectionHeading::new(words.colophon_music_heading()).view()),
+					)
+					.child(credit(
+						words.colophon_sanctum(),
+						words.colophon_sanctum_piece(),
+						words.colophon_sanctum_credit(),
+					))
+					.child(credit(
+						words.colophon_hunt(),
+						words.colophon_hunt_piece(),
+						words.colophon_hunt_credit(),
+					))
+					.child(credit(
+						words.colophon_rift(),
+						words.colophon_rift_piece(),
+						words.colophon_rift_credit(),
+					))
+					.child(
+						View()
+							.class("w-full pt-4")
+							.child(SectionHeading::new(words.colophon_sight_heading()).view()),
+					)
+					.child(credit(
+						words.colophon_sight(),
+						words.colophon_depth_piece(),
+						words.colophon_depth_credit(),
+					))
+					.child(
+						View()
+							.class("w-full pt-4")
+							.child(SectionHeading::new(words.colophon_type_heading()).view()),
+					)
+					.child(credit(
+						words.colophon_type(),
+						words.colophon_type_piece(),
+						words.colophon_type_credit(),
+					)),
 			),
-			credit(
-				words.colophon_sanctum(),
-				words.colophon_sanctum_piece(),
-				words.colophon_sanctum_credit(),
-			),
-			credit(
-				words.colophon_hunt(),
-				words.colophon_hunt_piece(),
-				words.colophon_hunt_credit(),
-			),
-			credit(
-				words.colophon_rift(),
-				words.colophon_rift_piece(),
-				words.colophon_rift_credit(),
-			),
-			ledger_heading(words.colophon_sight_heading(), None),
-			credit(
-				words.colophon_sight(),
-				words.colophon_depth_piece(),
-				words.colophon_depth_credit(),
-			),
-			ledger_heading(words.colophon_type_heading(), None),
-			credit(
-				words.colophon_type(),
-				words.colophon_type_piece(),
-				words.colophon_type_credit(),
-			),
-		],
-	)
+		)
 }
 
 /// One thing somebody else made: where it is used, what it is, and whose
-/// it is.
+/// it is. All labels sit at `Step::S1` (11pt) or above.
 fn credit(place: &str, what: &str, whose: &str) -> Element {
 	View()
-		.class("pb-4 gap-1")
-		.child(label(place, 10, ASH))
-		.child(body(what, 15, BONE))
-		.child(body(whose, 13, ASH))
+		.class("w-full gap-1 py-2")
+		.child(label(place, Step::S1.size(), ASH))
+		.child(body(what, Step::S4.size(), PAPER))
+		.child(crate::ui::aside(whose))
+		.child(View().class("pt-2").child(divider(seed_for(place))))
 }
 
 #[cfg(test)]

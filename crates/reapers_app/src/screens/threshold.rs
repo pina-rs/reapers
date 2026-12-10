@@ -1,46 +1,94 @@
-//! The first thing an unbound player sees: the name, the premise, and the
-//! two ways in.
-
-use std::sync::LazyLock;
+//! The first thing an unbound player sees: the mark, the long drawn blade,
+//! the name, the premise, and the two ways in — printed on the dark vigil
+//! page before any reaper's spot light is bound (§9).
 
 use leptoskit::prelude::*;
 
 use super::open;
 use crate::brand::reapers_mark;
 use crate::l10n::use_l10n;
+use crate::platform;
 use crate::routes::Route;
-use crate::theme::ASH;
-use crate::theme::BONE;
-use crate::theme::CONTENT_WIDTH;
-use crate::ui::LedgerButton;
-use crate::ui::body;
-use crate::ui::display;
-use crate::ui::gap;
+use crate::theme::PAPER;
+use crate::theme::RAISED;
+use crate::theme::Step;
+use crate::theme::UNBOUND;
+use crate::theme::class;
+use crate::theme::seed_for;
+use crate::theme::space;
+use crate::theme::stroke;
+use crate::ui::aside;
+use crate::ui::fitted_title;
+use crate::ui::ink::Mark;
+use crate::ui::ink::Plate;
+use crate::ui::ink::Recipe;
+use crate::ui::kit::Primary;
+use crate::ui::kit::measure;
+use crate::ui::kit::steady;
 
-/// The blade's spine and edge, across a 100 by 100 page: the same arc the
-/// player will later sweep with their phone.
-static SPINE: LazyLock<PathData> = LazyLock::new(|| {
-	PathData::parse("M108 5 C55 2 2 20 -6 52").expect("the spine's path is valid")
-});
-static EDGE: LazyLock<PathData> = LazyLock::new(|| {
-	PathData::parse("M108 13 C62 12 16 26 -6 52").expect("the edge's path is valid")
-});
+/// Evaluates a quadratic Bézier curve at `t` in `[0.0, 1.0]`.
+fn quad(p0: (f32, f32), p1: (f32, f32), p2: (f32, f32), t: f32) -> (f32, f32) {
+	let u = 1.0 - t;
+	(
+		u * u * p0.0 + 2.0 * u * t * p1.0 + t * t * p2.0,
+		u * u * p0.1 + 2.0 * u * t * p1.1 + t * t * p2.1,
+	)
+}
 
-/// One long blade drawn across the page.
+/// Samples a smooth 24-segment quadratic Bézier polyline so the threshold
+/// blade never shows polygonal kinks or non-uniform aspect stretching.
+fn arc(p0: (f32, f32), p1: (f32, f32), p2: (f32, f32)) -> Vec<(f32, f32)> {
+	const STEPS: usize = 24;
+	(0..=STEPS)
+		.map(|step| quad(p0, p1, p2, step as f32 / STEPS as f32))
+		.collect()
+}
+
+/// One long hand-drawn blade swept across the upper page: the same arc the
+/// player will later sweep with their phone, inked in paper and raised inside
+/// a viewport-proportioned band so stroke weight holds true at 1:1.
 fn blade() -> Element {
-	let ink = |alpha| Color::rgba(0xE9, 0xE4, 0xD4, alpha);
-	Vector(ViewBox::new(0.0, 0.0, 100.0, 100.0).expect("a positive size"))
-		.scaling(VectorScaling::Stretch)
-		.path(
-			VectorPath::new(SPINE.clone())
-				.stroke(Stroke::new(ink(0x2E), 1.0).expect("a positive width")),
+	let (vw, vh) = platform::viewport();
+	let w = (vw as f32).clamp(300.0, 900.0).round();
+	let h = (vh as f32 * 0.44).clamp(160.0, 380.0).round();
+	let tip = (-14.0, h * 0.90);
+	let spine = arc((w + 16.0, h * 0.12), (w * 0.44, h * 0.08), tip);
+	let edge = arc((w + 16.0, h * 0.28), (w * 0.46, h * 0.24), tip);
+	let seed = seed_for("threshold-blade");
+	let plate = Plate::new(w, h)
+		.stroke(
+			&Recipe::once(Mark::path(&spine, false), seed),
+			RAISED,
+			stroke::DIVIDER,
 		)
-		.path(
-			VectorPath::new(EDGE.clone())
-				.stroke(Stroke::new(ink(0xD9), 1.4).expect("a positive width")),
-		)
-		.class("absolute inset-0 starting:opacity-0 transition-opacity duration-1000")
+		.stroke(
+			&Recipe::twice(Mark::path(&edge, false), seed.wrapping_add(1)),
+			PAPER,
+			stroke::CARD,
+		);
+	let motion = if steady() {
+		String::new()
+	} else {
+		"starting:opacity-0 transition-opacity duration-[320ms]".to_owned()
+	};
+	View()
+		.class(format!(
+			"absolute top-0 left-0 right-0 h-[{}px] overflow-hidden {motion}",
+			h as u32
+		))
+		.enabled(false)
 		.aria_hidden(true)
+		.child(plate.over())
+}
+
+/// The secondary way in: "Walk as a shade" paired with "A practice hunt" inside
+/// one full-row accessible `kit::Quiet` press target.
+fn walk_as_shade() -> Element {
+	let words = use_l10n();
+	crate::ui::kit::Quiet::new(words.threshold_shade())
+		.detail(words.threshold_shade_detail())
+		.test_id("threshold-shade")
+		.on_press(|| open(Route::Practice))
 }
 
 /// The threshold.
@@ -49,36 +97,46 @@ pub fn page() -> Element {
 		game.play(crate::sound::Score::Sanctum);
 	}
 	let words = use_l10n();
+	let content_motion = if steady() {
+		String::new()
+	} else {
+		"starting:translate-y-[8px] transition-transform duration-[333ms] ease-out".to_owned()
+	};
 	View()
-		.class("relative flex-1 h-full w-full")
+		.class(format!(
+			"relative flex-1 min-h-screen w-full {}",
+			class::VIGIL_BG
+		))
 		.test_id("threshold")
 		.child(blade())
 		.child(
 			ScrollView().class("relative flex-1 w-full").child(
 				View()
 					.class(format!(
-						"flex-1 min-h-screen w-full {CONTENT_WIDTH} self-center justify-end px-7 pt-safe-offset-6 pb-safe-offset-7 \
-						 starting:opacity-0 transition-opacity duration-700 delay-500"
+						"flex-1 min-h-screen w-full max-w-[{}px] self-center justify-end px-[{}px] pt-safe-offset-6 pb-safe-offset-8 gap-6 {content_motion}",
+						space::COLUMN_OUTER,
+						space::MARGIN
 					))
 					.child(reapers_mark(88, false))
-					.child(gap(20))
-					.child(display(words.app_title(), 84, BONE).test_id("threshold-title"))
-					.child(gap(18))
-					.child(body(words.threshold_tagline(), 16, ASH))
-					.child(gap(34))
 					.child(
-						LedgerButton::new(words.threshold_oath())
-							.detail(words.threshold_oath_detail())
-							.test_id("threshold-oath")
-							.on_press(|| open(Route::Oath)),
+						View()
+							.class("w-full gap-3")
+							.child(
+								fitted_title(words.app_title(), measure(), Step::S7, PAPER)
+									.test_id("threshold-title"),
+							)
+							.child(aside(words.threshold_tagline())),
 					)
-					.child(gap(4))
 					.child(
-						LedgerButton::new(words.threshold_shade())
-							.detail(words.threshold_shade_detail())
-							.quiet()
-							.test_id("threshold-shade")
-							.on_press(|| open(Route::Practice)),
+						View()
+							.class("w-full gap-2 pt-2")
+							.child(
+								Primary::new(words.threshold_oath(), UNBOUND)
+									.detail(words.threshold_oath_detail())
+									.test_id("threshold-oath")
+									.on_press(|| open(Route::Oath)),
+							)
+							.child(walk_as_shade()),
 					),
 			),
 		)

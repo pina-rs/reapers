@@ -41,12 +41,7 @@ use leptoskit::prelude::*;
 use crate::l10n::Messages;
 use crate::platform;
 use crate::theme::ASH;
-use crate::theme::BONE;
-use crate::theme::CONTENT_WIDTH;
-use crate::ui::LedgerButton;
 use crate::ui::body;
-use crate::ui::display;
-use crate::ui::gap;
 use crate::ui::label;
 
 /// How long the gate waits between looks at the OS while the player is in
@@ -751,7 +746,9 @@ fn press(action: Action) -> impl Fn() + Send + Sync + 'static {
 }
 
 /// The panel that stands between the player and a hunt while the camera is
-/// sorted out. `prefix` names its test ids: `hunt` or `rift`.
+/// sorted out: opaque vigil page so words keep full contrast over any room,
+/// and one clear primary action per permission state. `prefix` names its
+/// test ids: `hunt` or `rift`.
 pub fn panel(words: &dyn Messages, gate: &Gate, prefix: &str, actions: &Actions) -> Element {
 	let stage = gate.stage();
 	let (title, text) = match stage {
@@ -780,95 +777,122 @@ pub fn panel(words: &dyn Messages, gate: &Gate, prefix: &str, actions: &Actions)
 		None => text,
 	};
 	View()
-		.class("absolute inset-0 pt-safe pb-safe bg-[#16121ad1]")
+		.class(format!(
+			"absolute inset-0 {}",
+			crate::theme::class::VIGIL_BG
+		))
 		.child(
 			ScrollView().class("flex-1 w-full").child(
-				View().class("flex-1 justify-center").child(
+				View().class("flex-1 min-h-screen justify-center").child(
 					View()
 						.class(format!(
-							"w-full {CONTENT_WIDTH} self-center px-7 pt-safe-offset-6 pb-safe-offset-7"
+							"w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-6 pb-safe-offset-8 gap-4",
+							crate::theme::space::COLUMN_OUTER,
+							crate::theme::space::MARGIN
 						))
 						.role(Role::Dialog)
 						.aria_modal(true)
+						.accessibility_label(title.to_owned())
 						.test_id(format!("{prefix}-camera"))
-						.child(label(words.camera_label(), 11, ASH))
-						.child(gap(10))
-						.child(display(title, 34, BONE))
-						.child(gap(14))
+						.child(label(
+							words.camera_label(),
+							crate::theme::Step::S2.size(),
+							ASH,
+						))
+						.child(crate::ui::fitted_title(
+							title,
+							crate::ui::kit::measure(),
+							crate::theme::Step::S6,
+							crate::theme::PAPER,
+						))
 						.child(
-							body(text, 15, BONE)
+							body(text, crate::theme::Step::S3.size(), crate::theme::PAPER)
 								.test_id(format!("{prefix}-camera-body"))
 								.aria_live(Live::Polite),
 						)
-						.child(gap(26))
-						.child(buttons(words, stage, prefix, actions)),
+						.child(
+							View()
+								.class("w-full pt-2")
+								.child(buttons(words, stage, prefix, actions)),
+						),
 				),
 			),
 		)
 }
 
-/// The panel's buttons, one set for each answer the screen can be showing.
+/// The panel's buttons, one set for each answer the screen can be showing:
+/// at most one Primary, followed by Secondary / Quiet fallbacks.
 fn buttons(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions) -> Element {
+	let spot = crate::ui::light();
 	match stage {
 		// No prompt is up: a look at the OS's state either answers or the
 		// gate offers the ways on, and a device that forbids the camera
 		// cannot be asked. Both leave going on without the picture.
-		Stage::Checking | Stage::Restricted => without_and_back(words, prefix, actions, false),
+		Stage::Checking | Stage::Restricted => without_and_back(words, prefix, actions, true),
 		// The OS's dialog is up, or was meant to be. A phone that never puts
 		// it up must not leave the player with nothing but leaving: the hunt
 		// without the picture is always theirs to choose.
-		Stage::Asking => without_and_back(words, prefix, actions, true),
+		Stage::Asking => without_and_back(words, prefix, actions, false),
 		Stage::Unavailable => {
 			View()
+				.class("w-full gap-3")
 				.child(
-					LedgerButton::new(words.camera_check())
+					crate::ui::kit::Primary::new(words.camera_check(), spot)
 						.test_id(format!("{prefix}-camera-check"))
 						.on_press(press(actions.check.clone())),
 				)
-				.child(gap(10))
-				.child(without_and_back(words, prefix, actions, true))
+				.child(without_and_back(words, prefix, actions, false))
 		}
 		Stage::Denied => {
 			View()
+				.class("w-full gap-3")
 				.child(
-					LedgerButton::new(words.camera_allow())
+					crate::ui::kit::Primary::new(words.camera_allow(), spot)
 						.test_id(format!("{prefix}-camera-allow"))
 						.on_press(press(actions.allow.clone())),
 				)
-				.child(gap(10))
-				.child(without_and_back(words, prefix, actions, true))
+				.child(without_and_back(words, prefix, actions, false))
 		}
 		Stage::Blocked | Stage::Waiting => {
-			let (primary, secondary, primary_id, secondary_id) = if stage == Stage::Waiting {
+			let (
+				primary_label,
+				secondary_label,
+				primary_id,
+				secondary_id,
+				press_primary,
+				press_secondary,
+			) = if stage == Stage::Waiting {
 				(
-					LedgerButton::new(words.camera_check()),
-					LedgerButton::new(words.camera_settings()).quiet(),
+					words.camera_check(),
+					words.camera_settings(),
 					format!("{prefix}-camera-check"),
 					format!("{prefix}-camera-settings"),
+					actions.check.clone(),
+					actions.settings.clone(),
 				)
 			} else {
 				(
-					LedgerButton::new(words.camera_settings()),
-					LedgerButton::new(words.camera_check()).quiet(),
+					words.camera_settings(),
+					words.camera_check(),
 					format!("{prefix}-camera-settings"),
 					format!("{prefix}-camera-check"),
+					actions.settings.clone(),
+					actions.check.clone(),
 				)
-			};
-			let (press_primary, press_secondary) = if stage == Stage::Waiting {
-				(actions.check.clone(), actions.settings.clone())
-			} else {
-				(actions.settings.clone(), actions.check.clone())
 			};
 			View()
-				.child(primary.test_id(primary_id).on_press(press(press_primary)))
-				.child(gap(10))
+				.class("w-full gap-3")
 				.child(
-					secondary
+					crate::ui::kit::Primary::new(primary_label, spot)
+						.test_id(primary_id)
+						.on_press(press(press_primary)),
+				)
+				.child(
+					crate::ui::kit::Secondary::new(secondary_label)
 						.test_id(secondary_id)
 						.on_press(press(press_secondary)),
 				)
-				.child(gap(10))
-				.child(without_and_back(words, prefix, actions, true))
+				.child(without_and_back(words, prefix, actions, false))
 		}
 		// Neither is ever drawn: the panel only stands where a question does.
 		Stage::Closed | Stage::Open => View(),
@@ -876,21 +900,28 @@ fn buttons(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions) 
 }
 
 /// Going on without the picture, and the way back: the pair every panel that
-/// is not the OS's own prompt offers. `quiet` keeps them out of the primary
-/// button's way.
-fn without_and_back(words: &dyn Messages, prefix: &str, actions: &Actions, quiet: bool) -> Element {
-	let without = LedgerButton::new(words.camera_without()).detail(words.camera_without_detail());
-	let without = if quiet { without.quiet() } else { without };
+/// is not the OS's own prompt offers.
+fn without_and_back(
+	words: &dyn Messages,
+	prefix: &str,
+	actions: &Actions,
+	as_primary: bool,
+) -> Element {
+	let without = if as_primary {
+		crate::ui::kit::Primary::new(words.camera_without(), crate::ui::light())
+			.test_id(format!("{prefix}-camera-without"))
+			.on_press(press(actions.without.clone()))
+	} else {
+		crate::ui::kit::Secondary::new(words.camera_without())
+			.test_id(format!("{prefix}-camera-without"))
+			.on_press(press(actions.without.clone()))
+	};
 	View()
+		.class("w-full gap-2")
+		.child(without)
+		.child(crate::ui::aside(words.camera_without_detail()))
 		.child(
-			without
-				.test_id(format!("{prefix}-camera-without"))
-				.on_press(press(actions.without.clone())),
-		)
-		.child(gap(10))
-		.child(
-			LedgerButton::new(words.common_back())
-				.quiet()
+			crate::ui::kit::Quiet::new(words.common_back())
 				.test_id(format!("{prefix}-camera-back"))
 				.on_press(press(actions.back.clone())),
 		)
