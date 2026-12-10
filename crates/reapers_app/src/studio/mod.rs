@@ -31,6 +31,7 @@ use std::time::Duration;
 
 use leptoskit::prelude::*;
 use reactive_graph::traits::UpdateUntracked;
+use reapers_rules::Progression;
 use reapers_rules::ReaperGenome;
 
 use self::controls::tabs;
@@ -40,21 +41,32 @@ pub use self::specimen::Section;
 pub use self::specimen::Specimen;
 use crate::l10n::use_l10n;
 use crate::lookups::class_name;
+use crate::lookups::light_name;
 use crate::lookups::outfit_name;
 use crate::platform;
 use crate::render::scene::STUDIO;
 use crate::render::stage::Loading;
 use crate::render::stage::stage;
 use crate::render::stage::stage_view;
-use crate::theme::ASH;
-use crate::theme::BONE;
-use crate::theme::CONTENT_WIDTH;
-use crate::theme::reaper_light;
+use crate::theme;
+use crate::theme::PAPER;
+use crate::theme::Step;
+use crate::theme::class;
+use crate::theme::roman_numeral;
+use crate::theme::seed_for;
+use crate::theme::space;
+use crate::ui::aside;
 use crate::ui::body;
-use crate::ui::display;
-use crate::ui::foot_scrim;
-use crate::ui::gap;
-use crate::ui::label;
+use crate::ui::fitted_title;
+use crate::ui::kit::BackButton;
+use crate::ui::kit::Row;
+use crate::ui::kit::Slip;
+use crate::ui::kit::class_mark;
+use crate::ui::kit::divider;
+use crate::ui::kit::lamp;
+use crate::ui::kit::stage_floor;
+use crate::ui::kit::stamp;
+use crate::ui::margin;
 
 /// How long the specimen turns once started: one slow revolution, then it
 /// holds still. The player can start it again.
@@ -135,122 +147,179 @@ pub fn gallery(genome: ReaperGenome) -> Element {
 
 fn page(specimen: &Specimen) -> Element {
 	let words = use_l10n();
-	controls::set_light(reaper_light(&specimen.genome));
+	let spot = theme::light(specimen.genome.reaper_class);
+	controls::set_light(spot);
 	if specimen.book {
 		return book::book_view(|| act(|s| s.book = false));
 	}
-	let content = View()
-		.class(format!(
-			"w-full {CONTENT_WIDTH} self-center px-6 pt-6 pb-10 pb-safe"
-		))
-		.child(display(words.studio_title(), 38, BONE))
-		.child(gap(12))
-		.child(body(words.studio_intro(), 15, ASH))
+	let genome = specimen.genome;
+	let seed = seed_for(&genome.name());
+	let (stage_element, failed) = portrait(specimen, spot, seed);
+
+	let name_width = (crate::ui::kit::measure() - 88.0).max(160.0);
+	let mut identity_left = View()
+		.class("flex-1 min-w-0 gap-2")
+		.child(
+			View()
+				.class("flex-row items-center gap-2")
+				.child(class_mark(spot, seed))
+				.child(margin(&words.roster_light(
+					class_name(&*words, genome.reaper_class),
+					light_name(&*words, genome.reaper_class),
+				))),
+		)
+		.child(fitted_title(genome.name(), name_width, Step::S6, PAPER).test_id("studio-name"));
+	identity_left = identity_left.child(aside(words.studio_drag()));
+
+	let identity = View()
+		.class("w-full flex-row items-start justify-between gap-3")
+		.child(identity_left)
+		.child(View().class("shrink-0 pt-1").child(stamp(
+			&roman_numeral(specimen.level()),
+			spot,
+			seed.wrapping_add(11),
+		)));
+
+	let mut content = View().class(format!(
+		"w-full max-w-[{}px] self-center px-[{}px] pt-3 pb-12 pb-safe gap-3",
+		space::COLUMN_OUTER,
+		space::MARGIN
+	));
+	if let Some(index) = specimen.gallery {
+		content = content.child(gallery_bar(index));
+	}
+	content = content.child(identity);
+	if failed {
+		content = content.child(
+			Slip::new(words.studio_model_failed())
+				.torn()
+				.full_width()
+				.view(),
+		);
+	}
+	content = content
+		.child(aside(words.studio_intro()))
 		.child(motion::motion_controls(specimen))
-		.child(gap(12))
-		.child(tabs(vec![
-			(
-				words.studio_traits(),
-				"studio-tab-appearance",
-				specimen.section == Section::Appearance,
-				Box::new(|| act(|s| s.section = Section::Appearance)),
-			),
-			(
-				words.studio_growth(),
-				"studio-tab-growth",
-				specimen.section == Section::Growth,
-				Box::new(|| act(|s| s.section = Section::Growth)),
-			),
-			(
-				words.soul_tab(),
-				"studio-tab-soul",
-				specimen.section == Section::Soul,
-				Box::new(|| act(|s| s.section = Section::Soul)),
-			),
-		]))
+		.child(tabs(
+			words.studio_title(),
+			vec![
+				(
+					words.studio_traits(),
+					"studio-tab-appearance",
+					specimen.section == Section::Appearance,
+					Box::new(|| act(|s| s.section = Section::Appearance)),
+				),
+				(
+					words.studio_growth(),
+					"studio-tab-growth",
+					specimen.section == Section::Growth,
+					Box::new(|| act(|s| s.section = Section::Growth)),
+				),
+				(
+					words.soul_tab(),
+					"studio-tab-soul",
+					specimen.section == Section::Soul,
+					Box::new(|| act(|s| s.section = Section::Soul)),
+				),
+			],
+		))
 		.child(match specimen.section {
 			Section::Appearance => appearance::appearance(specimen),
 			Section::Growth => growth::growth(specimen),
 			Section::Soul => soul::soul(specimen),
-		});
-	let mut view = View()
-		.class("flex-1 h-full w-full")
+		})
+		.child(
+			View().class("w-full pt-4").child(
+				Row::new(words.ledger_open())
+					.test_id("studio-book-open")
+					.on_press(|| {
+						book::book().set(book::Book::default());
+						act(|s| s.book = true);
+					}),
+			),
+		);
+
+	// Keep the 3D stage in one stable slot above the scrollable controls so
+	// rotating the viewport never unmounts the WebGL2 canvas.
+	View()
+		.class(format!("flex-1 h-full w-full {}", class::VIGIL_BG))
 		.test_id("studio-view")
-		.child(portrait(specimen));
-	if let Some(index) = specimen.gallery {
-		view = view.child(gallery_bar(index));
-	}
-	view.child(ScrollView().class("flex-1 w-full").child(content))
+		.child(top_bar(specimen, spot))
+		.child(stage_element)
+		.child(
+			ScrollView()
+				.class("flex-1 min-h-[120px] w-full")
+				.child(content),
+		)
 }
 
-/// The specimen on its stage, with its name and the stage's controls.
-fn portrait(specimen: &Specimen) -> Element {
+/// Top controls kept on one clean 44 pt header row above the 3D stage.
+fn top_bar(specimen: &Specimen, spot: theme::Rgb) -> Element {
 	let words = use_l10n();
-	let genome = specimen.genome;
-	let light = reaper_light(&genome);
+	let left = if specimen.gallery.is_none() {
+		BackButton::new().on_press(leave)
+	} else {
+		View()
+			.class("flex-row items-center gap-2 min-h-[44px]")
+			.child(class_mark(spot, 41))
+			.child(margin(words.studio_gallery()))
+	};
+	let actions = View()
+		.class("flex-row flex-wrap items-center justify-end gap-x-3 gap-y-1 min-w-0")
+		.child(text_button(
+			if specimen.spinning {
+				words.studio_pause()
+			} else {
+				words.studio_rotate()
+			},
+			"studio-rotate",
+			rotate,
+		))
+		.child(text_button(
+			if specimen.focus_face {
+				words.studio_full_figure()
+			} else {
+				words.studio_face_closeup()
+			},
+			"studio-face",
+			|| act(Specimen::toggle_face),
+		));
+	View()
+		.class(format!(
+			"w-full max-w-[{}px] self-center flex-row items-center justify-between gap-2 px-[{}px] pt-safe-offset-2 pb-1 shrink-0",
+			space::COLUMN_OUTER,
+			space::MARGIN
+		))
+		.child(left)
+		.child(actions)
+}
+
+/// The specimen on its Second Ink stage: spot lamp behind, 3D model, and
+/// hatched key floor beneath — with no text laid over the reaper.
+fn portrait(specimen: &Specimen, spot: theme::Rgb, seed: u32) -> (Element, bool) {
 	let (stage, view) = stage_view(STUDIO, specimen.show());
 	let failed = stage.borrow().loading() == Loading::Failed;
-	let mut top = View().class(
-		"absolute left-0 right-0 top-0 flex-row items-start justify-between px-4 pt-safe-offset-2",
-	);
-	let mut left = View().class("gap-1");
-	if specimen.gallery.is_none() {
-		left = left.child(
-			Pressable(words.common_back().to_owned())
-				.class("min-w-[48px] min-h-[48px] justify-center")
-				.test_id("ledger-back")
-				.on_press(|| {
-					platform::tap();
-					leave();
-				})
-				.child(label("←", 13, BONE)),
-		);
-	}
-	left = left.child(View().class("px-2").child(label(
-		class_name(&*words, genome.reaper_class),
-		12,
-		light,
-	)));
-	top = top.child(left).child(
-		View()
-			.class("items-end")
-			.child(text_button(
-				if specimen.spinning {
-					words.studio_pause()
-				} else {
-					words.studio_rotate()
-				},
-				"studio-rotate",
-				rotate,
-			))
-			.child(text_button(
-				if specimen.focus_face {
-					words.studio_full_figure()
-				} else {
-					words.studio_face_closeup()
-				},
-				"studio-face",
-				|| act(Specimen::toggle_face),
-			))
-			.child(text_button(words.ledger_open(), "studio-book-open", || {
-				book::book().set(book::Book::default());
-				act(|s| s.book = true);
-			})),
-	);
-	let mut foot = View()
-		.enabled(false)
-		.class("absolute left-6 right-6 bottom-6 gap-[10px]")
-		.child(display(genome.name(), 34, BONE).test_id("studio-name"))
-		.child(body(words.studio_drag(), 13, ASH));
-	if failed {
-		foot = foot.child(body(words.studio_model_failed(), 13, ASH));
-	}
-	View()
-		.class("relative w-full h-[44vh] min-h-[280px] max-h-[390px] shrink-0 overflow-hidden")
+	let (_, viewport_h) = platform::viewport();
+	let (height_class, lamp_radius) = if viewport_h >= 560.0 {
+		("h-[30vh] min-h-[200px] max-h-[280px] shrink-0", 84.0)
+	} else {
+		("h-[148px] min-h-[148px] shrink-0", 54.0)
+	};
+	let lamp_progress = Progression::level_progress(specimen.xp);
+	let stage_box = View()
+		.class(format!(
+			"relative w-full {height_class} overflow-hidden items-center justify-center"
+		))
+		.child(
+			View()
+				.class("absolute inset-0 items-center justify-center")
+				.enabled(false)
+				.aria_hidden(true)
+				.child(lamp(lamp_radius, lamp_progress, spot, seed.wrapping_add(3))),
+		)
 		.child(view)
-		.child(foot_scrim(40, 0xd0))
-		.child(top)
-		.child(foot)
+		.child(stage_floor(seed.wrapping_add(7)));
+	(stage_box, failed)
 }
 
 /// Starts or stops the rotation; a started one stops by itself after
@@ -281,11 +350,8 @@ fn gallery_bar(index: usize) -> Element {
 	let words = use_l10n();
 	let (calling, outfit) = GALLERY[index];
 	View()
-		.class(format!(
-			"w-full {CONTENT_WIDTH} self-center px-6 pt-4 gap-2"
-		))
+		.class("w-full gap-2")
 		.test_id("studio-gallery")
-		.child(label(words.studio_gallery(), 11, ASH))
 		.child(
 			View()
 				.class("flex-row items-center justify-between gap-3")
@@ -304,8 +370,8 @@ fn gallery_bar(index: usize) -> Element {
 							index as i64 + 1,
 							GALLERY.len() as i64,
 						),
-						13,
-						BONE,
+						Step::S3.size(),
+						PAPER,
 					)
 					.class("flex-1 text-center")
 					.test_id("gallery-position"),
@@ -318,6 +384,7 @@ fn gallery_bar(index: usize) -> Element {
 					},
 				)),
 		)
+		.child(divider(seed_for("studio-gallery")))
 }
 
 /// A number as Dart's `toString` writes it: `1.0`, `0.85`, `2.2`, as the

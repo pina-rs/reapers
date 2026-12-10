@@ -23,11 +23,13 @@ use crate::l10n::Messages;
 use crate::l10n::use_l10n;
 use crate::platform;
 use crate::theme::ASH;
-use crate::theme::BONE;
+use crate::theme::PAPER;
+use crate::theme::Step;
+use crate::ui::aside;
 use crate::ui::body;
-use crate::ui::gap;
+use crate::ui::kit::Row;
+use crate::ui::kit::SectionHeading;
 use crate::ui::label;
-use crate::ui::ledger_heading;
 
 /// Every group, in the order the studio offers them.
 pub const GROUPS: [MotionGroup; 5] = [
@@ -89,17 +91,11 @@ pub fn motion_group_name(words: &dyn Messages, group: MotionGroup) -> &'static s
 pub fn motion_controls(specimen: &Specimen) -> Element {
 	let words = use_l10n();
 	let open = specimen.motions_open;
-	let mut column = View().class("w-full pt-4").child(
-		Pressable(words.motion_title().to_owned())
-			.class("min-h-[52px] flex-row items-center justify-between")
+	let mut column = View().class("w-full gap-3").child(
+		Row::new(words.motion_title())
+			.disclosure(open)
 			.test_id("studio-motions")
-			.aria_expanded(open)
-			.on_press(|| {
-				platform::tap();
-				act(|specimen| specimen.motions_open = !specimen.motions_open);
-			})
-			.child(body(words.motion_title(), 16, BONE))
-			.child(label(if open { "−" } else { "+" }, 16, BONE)),
+			.on_press(|| act(|specimen| specimen.motions_open = !specimen.motions_open)),
 	);
 	if !open {
 		return column;
@@ -111,8 +107,7 @@ pub fn motion_controls(specimen: &Specimen) -> Element {
 	let group = specimen.group;
 
 	column = column
-		.child(body(words.motion_intro(), 13, ASH))
-		.child(gap(12))
+		.child(aside(words.motion_intro()))
 		.child(chips(
 			GROUPS
 				.into_iter()
@@ -128,7 +123,11 @@ pub fn motion_controls(specimen: &Specimen) -> Element {
 				})
 				.collect(),
 		))
-		.child(ledger_heading(words.motion_select(), None))
+		.child(
+			View()
+				.class("w-full pt-2")
+				.child(SectionHeading::new(words.motion_select()).view()),
+		)
 		.child(chips(
 			ReaperMotion::ALL
 				.into_iter()
@@ -153,11 +152,11 @@ pub fn motion_controls(specimen: &Specimen) -> Element {
 	if group == MotionGroup::Finisher {
 		column = column.child(help(words.motion_weapon_hint()));
 	}
-	column = column
-		.child(gap(14))
-		.child(body(motion_name(&*words, motion), 15, BONE).test_id("motion-current"))
-		.child(body(
-			words.motion_timing(
+	let mut details = View()
+		.class("w-full gap-1 pt-2")
+		.child(body(motion_name(&*words, motion), Step::S4.size(), PAPER).test_id("motion-current"))
+		.child(label(
+			&words.motion_timing(
 				&format!("{:.1}", motion.seconds()),
 				if motion.loops() {
 					words.motion_loop()
@@ -165,16 +164,17 @@ pub fn motion_controls(specimen: &Specimen) -> Element {
 					words.motion_once()
 				},
 			),
-			12,
+			Step::S2.size(),
 			ASH,
 		));
 	if motion.unarmed() {
-		column = column.child(body(words.motion_unarmed(), 12, ASH));
+		details = details.child(label(words.motion_unarmed(), Step::S2.size(), ASH));
 	}
+	column = column.child(details);
 
 	let playing = clock.playing() && !reduced;
 	let mut buttons = View()
-		.class("flex-row flex-wrap items-center gap-x-2 pt-2")
+		.class("flex-row flex-wrap items-center gap-x-4 gap-y-1")
 		.child(text_button(
 			if playing {
 				words.motion_pause()
@@ -198,9 +198,13 @@ pub fn motion_controls(specimen: &Specimen) -> Element {
 			|| act(Specimen::inspect_expression),
 		));
 	}
-	column = column.child(buttons);
 	column = column
-		.child(ledger_heading(words.motion_speed(), None))
+		.child(buttons)
+		.child(
+			View()
+				.class("w-full pt-2")
+				.child(SectionHeading::new(words.motion_speed()).view()),
+		)
 		.child(chips(
 			SPEEDS
 				.into_iter()
@@ -220,8 +224,7 @@ pub fn motion_controls(specimen: &Specimen) -> Element {
 			words.motion_reduced_held()
 		} else {
 			words.motion_no_seek()
-		}))
-		.child(gap(16));
+		}));
 	column
 }
 

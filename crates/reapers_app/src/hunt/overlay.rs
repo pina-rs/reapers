@@ -23,7 +23,7 @@ use reapers_rules::SigilTrace;
 use reapers_rules::Vec3;
 use reapers_world::ArPose;
 
-use crate::theme::BONE;
+use crate::theme::PAPER;
 use crate::theme::Rgb;
 use crate::theme::WOUND;
 
@@ -366,9 +366,13 @@ pub fn frame_class(camera: bool) -> &'static str {
 }
 
 /// How brightly the next light of a sigil shows at `seconds`: it breathes,
-/// slowly, so that the eye finds it.
+/// slowly, so that the eye finds it — or holds steady under reduced motion.
 fn breath(seconds: f64) -> f64 {
-	0.75 + 0.25 * (seconds * 2.4).sin()
+	if crate::platform::reduced_motion() {
+		1.0
+	} else {
+		0.75 + 0.25 * (seconds * 2.4).sin()
+	}
 }
 
 /// The ink under everything drawn over a camera's picture, so a light mark
@@ -523,7 +527,7 @@ pub fn sigil(sketch: &mut Sketch, lens: &Lens, trace: &SigilTrace, light: Rgb) {
 				sketch.ring(at, 15.0, colour(SHADOW, 0.6), 4.0);
 				sketch.ring(at, 14.0, colour(light, glow), 2.0);
 				sketch.dot(at, 5.0, colour(SHADOW, 0.75));
-				sketch.dot(at, 4.0, colour(BONE, glow));
+				sketch.dot(at, 4.0, colour(PAPER, glow));
 			}
 			std::cmp::Ordering::Greater => {
 				sketch.ring(at, 9.0, colour(SHADOW, 0.45), 3.0);
@@ -536,7 +540,7 @@ pub fn sigil(sketch: &mut Sketch, lens: &Lens, trace: &SigilTrace, light: Rgb) {
 	// arc rather than a colour alone.
 	let centre = lens.centre();
 	sketch.ring(centre, 26.0, colour(SHADOW, 0.55), 3.4);
-	sketch.ring(centre, 26.0, colour(BONE, 0.35), 1.0);
+	sketch.ring(centre, 26.0, colour(PAPER, 0.35), 1.0);
 	sketch.arc(
 		centre,
 		27.0,
@@ -554,7 +558,7 @@ pub fn sigil(sketch: &mut Sketch, lens: &Lens, trace: &SigilTrace, light: Rgb) {
 		2.6,
 	);
 	sketch.dot(centre, 2.6, colour(SHADOW, 0.7));
-	sketch.dot(centre, 1.8, colour(BONE, 0.9));
+	sketch.dot(centre, 1.8, colour(PAPER, 0.9));
 	if caught < count && places[caught].is_none_or(|(x, y)| off_screen(lens, x, y)) {
 		edge_pointer(
 			sketch,
@@ -653,7 +657,11 @@ pub fn fight(
 	// origin: the marks sit on what the player is shown.
 	let way = pose.position - lens.eye;
 	let seen = || lens.place_point(pose.position);
-	let pulse = 0.55 + 0.45 * (sim.tick() as f64 / 9.0).sin();
+	let pulse = if crate::platform::reduced_motion() {
+		1.0
+	} else {
+		0.55 + 0.45 * (sim.tick() as f64 / 9.0).sin()
+	};
 	let pointer = |sketch: &mut Sketch| {
 		if seen().is_none_or(|(x, y)| off_screen(lens, x, y)) {
 			edge_pointer(sketch, lens, way, light, pulse);
@@ -713,9 +721,14 @@ fn stalk_ring(sketch: &mut Sketch, lens: &Lens, sim: &HuntSim) {
 	let alarm = sim.awareness();
 	let eased = 1.0 - (1.0 - steady).powi(2);
 	let radius = 40.0 - 18.0 * eased;
-	let tint = BONE.lerp(WOUND, alarm);
+	let tint = crate::theme::PAPER.lerp(WOUND, alarm);
 	let (cx, cy) = lens.centre();
-	let at = (cx + alarm * 3.0 * (sim.tick() as f64 * 1.7).sin(), cy);
+	let jitter = if crate::platform::reduced_motion() {
+		0.0
+	} else {
+		alarm * 3.0 * (sim.tick() as f64 * 1.7).sin()
+	};
+	let at = (cx + jitter, cy);
 	sketch.ring(at, radius, colour(SHADOW, 0.55), 3.4);
 	sketch.ring(at, radius, colour(tint, 0.35), 1.0);
 	sketch.arc(
@@ -736,7 +749,7 @@ fn shriek_ring(sketch: &mut Sketch, lens: &Lens, sim: &HuntSim, light: Rgb) {
 	let centre = lens.centre();
 	let sweep = TAU * (1.0 - sim.shriek_progress());
 	sketch.ring(centre, 54.0, colour(SHADOW, 0.55), 3.6);
-	sketch.ring(centre, 54.0, colour(BONE, 0.25), 1.0);
+	sketch.ring(centre, 54.0, colour(PAPER, 0.25), 1.0);
 	sketch.arc(centre, 54.0, -FRAC_PI_2, sweep, colour(SHADOW, 0.65), 5.4);
 	sketch.arc(centre, 54.0, -FRAC_PI_2, sweep, colour(light, 0.95), 3.0);
 }
@@ -846,24 +859,15 @@ fn seal_hatch(at: (f64, f64)) -> Vec<PathCommand> {
 	commands
 }
 
-/// The gold of a husk weak enough for an orb, and of an excellent throw.
-pub(crate) const ORB_GOLD: Rgb = Rgb(0xE9, 0xC2, 0x5C);
-/// The amber of a husk drawing breath.
-const AMBER: Rgb = Rgb(0xE3, 0xA2, 0x3B);
-/// The blue of a stunned husk.
-const STUN_BLUE: Rgb = Rgb(0x6F, 0xA9, 0xE6);
-
-/// The colour of the ring under the husk. These are signals, the same for
-/// every reaper, not the reaper's own light: white is open, amber is a
-/// shriek coming, red is a charge, blue is stunned, gold is weak enough for
-/// an orb.
+/// The colour of the ring under the husk, drawn strictly from Second Ink's
+/// neutral and wound inks so nothing outside the palette or another class's
+/// light is borrowed: Paper is open/weakened, Wound is danger (drawing breath
+/// or charging), and Ash is stunned (differentiated by double-ring shape too).
 pub(crate) const fn ring_colour(ring: HuskRing) -> Rgb {
 	match ring {
-		HuskRing::Open => BONE,
-		HuskRing::DrawingBreath => AMBER,
-		HuskRing::Charging => WOUND,
-		HuskRing::Stunned => STUN_BLUE,
-		HuskRing::Weakened => ORB_GOLD,
+		HuskRing::Open | HuskRing::Weakened => PAPER,
+		HuskRing::DrawingBreath | HuskRing::Charging => WOUND,
+		HuskRing::Stunned => crate::theme::ASH,
 	}
 }
 
@@ -871,8 +875,8 @@ pub(crate) const fn ring_colour(ring: HuskRing) -> Rgb {
 fn orb_grade_colour(grade: reapers_rules::CaptureGrade) -> Rgb {
 	match grade {
 		reapers_rules::CaptureGrade::Plain => crate::theme::ASH,
-		reapers_rules::CaptureGrade::Great => BONE.lerp(ORB_GOLD, 0.5),
-		reapers_rules::CaptureGrade::Excellent => ORB_GOLD,
+		reapers_rules::CaptureGrade::Great => crate::theme::ASH.lerp(PAPER, 0.5),
+		reapers_rules::CaptureGrade::Excellent => PAPER,
 	}
 }
 
@@ -908,7 +912,11 @@ fn draw_husk_ring(sketch: &mut Sketch, lens: &Lens, sim: &HuntSim) {
 	let down = (below - lens.eye).normalized().y.abs();
 	let flat = down.clamp(RING_FLATTEST, 1.0);
 	let ring = sim.ring();
-	let beat = 0.5 + 0.5 * (seconds * if ring == HuskRing::Open { 3.0 } else { 8.0 }).sin();
+	let beat = if crate::platform::reduced_motion() {
+		1.0
+	} else {
+		0.5 + 0.5 * (seconds * if ring == HuskRing::Open { 3.0 } else { 8.0 }).sin()
+	};
 	let paint = colour(ring_colour(ring), 0.7 + 0.3 * beat);
 	let width = if ring == HuskRing::Open { 2.0 } else { 3.2 };
 	let key = colour(crate::ink::KEY, 1.0);
@@ -970,10 +978,10 @@ impl Sight {
 pub(crate) fn crosshair(sketch: &mut Sketch, centre: (f64, f64), sight: Sight, out: f64) {
 	let (cx, cy) = centre;
 	let (tint, alpha, width, gap) = match sight {
-		Sight::Off => (BONE, 0.75, 1.6, 7.0),
+		Sight::Off => (PAPER, 0.75, 1.6, 7.0),
 		Sight::TooFar => (crate::theme::ASH, 0.9, 1.8, 7.0),
-		Sight::On => (BONE, 1.0, 2.0, 4.0),
-		Sight::Seal => (BONE, 1.0, 2.4, 4.0),
+		Sight::On => (PAPER, 1.0, 2.0, 4.0),
+		Sight::Seal => (PAPER, 1.0, 2.4, 4.0),
 	};
 	let paint = colour(tint, alpha);
 	// A dark edge under every stroke, so the crosshair reads over a bright
@@ -1034,12 +1042,12 @@ fn orb_ring(sketch: &mut Sketch, lens: &Lens, sim: &HuntSim) {
 	);
 	let outer = f64::min(lens.width, lens.height) * 0.48;
 	let radius_at = |share: f64| outer - (outer - husk_radius) * share;
-	let guide = colour(BONE, 0.18);
+	let guide = colour(PAPER, 0.18);
 
 	for third in [1.0 / 3.0, 2.0 / 3.0] {
 		sketch.ring((cx, cy), radius_at(third), guide, 1.0);
 	}
-	sketch.ring((cx, cy), husk_radius, colour(BONE, 0.32), 1.0);
+	sketch.ring((cx, cy), husk_radius, colour(PAPER, 0.32), 1.0);
 	let grade = sim.orb_grade(lens.pose.forward);
 	sketch.ring(
 		(cx, cy),
@@ -1142,7 +1150,7 @@ mod tests {
 			.map(|(_, stroke, _)| *stroke)
 			.collect();
 		assert_eq!(rings, [Some(key), Some(paper)], "key over a paper edge");
-		let inks = [key, paper, colour(BONE, 1.0), colour(SHADOW, 0.55)];
+		let inks = [key, paper, colour(PAPER, 1.0), colour(SHADOW, 0.55)];
 		for (fill, stroke, _) in paths {
 			for paint in fill.into_iter().chain(stroke) {
 				assert!(inks.contains(&paint), "{paint:?}");
@@ -1285,7 +1293,7 @@ mod tests {
 		);
 		let draw = || {
 			let mut sketch = Sketch::default();
-			sigil(&mut sketch, &lens(), &trace, BONE);
+			sigil(&mut sketch, &lens(), &trace, PAPER);
 			sketch.paths
 		};
 		assert_eq!(draw(), draw());

@@ -77,6 +77,14 @@ pub enum Mark {
 		height: Quarter,
 		over: Quarter,
 	},
+	/// A box at `(x, y)`, `width` by `height`, with edges pulled `over` past
+	/// its corners.
+	Rect {
+		origin: (Quarter, Quarter),
+		width: Quarter,
+		height: Quarter,
+		over: Quarter,
+	},
 	/// A straight stroke.
 	Line {
 		from: (Quarter, Quarter),
@@ -131,6 +139,17 @@ impl Mark {
 	/// A box `width` by `height` with edges pulled `over` past the corners.
 	pub fn frame(width: f32, height: f32, over: f32) -> Self {
 		Self::Frame {
+			width: quarter(width),
+			height: quarter(height),
+			over: quarter(over),
+		}
+	}
+
+	/// A box at `(x, y)`, `width` by `height`, with edges pulled `over` past
+	/// the corners.
+	pub fn rect(x: f32, y: f32, width: f32, height: f32, over: f32) -> Self {
+		Self::Rect {
+			origin: (quarter(x), quarter(y)),
 			width: quarter(width),
 			height: quarter(height),
 			over: quarter(over),
@@ -529,6 +548,36 @@ fn generate(recipe: &Recipe, theme: &Theme) -> PathData {
 				commands(&drawable, rough::OpSetKind::Path, passes, &mut out);
 			}
 		}
+		Mark::Rect {
+			origin,
+			width,
+			height,
+			over,
+		} => {
+			let (left, top) = (points(origin.0), points(origin.1));
+			let (box_w, box_h, overshoot) = (points(*width), points(*height), points(*over));
+			let edges = [
+				(left - overshoot, top, left + box_w + overshoot, top),
+				(
+					left + box_w,
+					top - overshoot,
+					left + box_w,
+					top + box_h + overshoot,
+				),
+				(
+					left + box_w + overshoot,
+					top + box_h,
+					left - overshoot,
+					top + box_h,
+				),
+				(left, top + box_h + overshoot, left, top - overshoot),
+			];
+			for (index, (x1, y1, x2, y2)) in edges.into_iter().enumerate() {
+				let seed = seed.wrapping_add(index as u32 * 7919);
+				let drawable = generator(seed, theme, FillStyleChoice::None).line(x1, y1, x2, y2);
+				commands(&drawable, rough::OpSetKind::Path, passes, &mut out);
+			}
+		}
 		Mark::Line { .. } | Mark::Ellipse { .. } | Mark::Arc { .. } | Mark::Path { .. } => {
 			let drawable = outline(mark, &mut generator(seed, theme, FillStyleChoice::None));
 			commands(&drawable, rough::OpSetKind::Path, passes, &mut out);
@@ -571,7 +620,11 @@ fn outline(mark: &Mark, generator: &mut rough::Generator) -> rough::Drawable {
 			points: through,
 			closed,
 		} => generator.linear_path(&rough_points(through), *closed),
-		Mark::Frame { .. } | Mark::Hatch { .. } | Mark::Halftone { .. } | Mark::Waxing { .. } => {
+		Mark::Frame { .. }
+		| Mark::Rect { .. }
+		| Mark::Hatch { .. }
+		| Mark::Halftone { .. }
+		| Mark::Waxing { .. } => {
 			unreachable!("{mark:?} is not one outline")
 		}
 	}
@@ -881,24 +934,6 @@ impl Plate {
 			.collect()
 	}
 }
-
-/// A rough box over its parent in `colour` at `alpha`, drawn twice: the
-/// ledger's box, for the screens not yet rebuilt on the kit. Lay it first
-/// inside a `relative` container.
-pub fn sketch(seed: u32, colour: crate::theme::Rgb, alpha: f64) -> Element {
-	Plate::new(SKETCH_WIDTH, SKETCH_HEIGHT)
-		.stroke(
-			&Recipe::twice(Mark::frame(SKETCH_WIDTH, SKETCH_HEIGHT, 1.5), seed),
-			colour.color_alpha(alpha),
-			1.2,
-		)
-		.over()
-}
-
-/// The box a legacy sketch is drawn in before it is stretched over its
-/// parent: about a ledger row's shape.
-const SKETCH_WIDTH: f32 = 320.0;
-const SKETCH_HEIGHT: f32 = 60.0;
 
 #[cfg(test)]
 mod tests {

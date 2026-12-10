@@ -75,6 +75,23 @@ pub fn home() {
 	}
 }
 
+/// Renders `render` for the open player, or a Second Ink loading/recovery
+/// page when books are still opening, unreadable, or not yet oathbound
+/// (so deep links never land on a blank `View()`).
+pub fn with_player(
+	render: impl FnOnce(&reapers_rules::PlayerState) -> leptoskit::prelude::Element,
+) -> leptoskit::prelude::Element {
+	use reactive_graph::traits::Get as _;
+
+	let game = crate::state::Game::get();
+	match game.books.get() {
+		crate::state::Books::Open(player) if player.oath_taken() => render(&player),
+		crate::state::Books::Open(_) => threshold::page(),
+		crate::state::Books::Opening => home::opening_books(),
+		crate::state::Books::Unreadable(failure) => home::unreadable(game, &failure),
+	}
+}
+
 /// Handles a platform Back action (Android Back gesture or hardware button).
 /// Returns `true` when the app consumed it, `false` when the platform should
 /// leave the app.

@@ -32,8 +32,6 @@ use crate::hunt::camera;
 use crate::hunt::camera::Gate;
 use crate::hunt::controller::Fight;
 use crate::hunt::controller::HuntController;
-use crate::hunt::controls::SCRIM;
-use crate::hunt::controls::legible;
 use crate::hunt::hud::Banner;
 use crate::hunt::hud::Telling;
 use crate::hunt::hud::banner_for;
@@ -59,20 +57,13 @@ use crate::seams::RiftViewProps;
 use crate::seams::viewmodel_marks;
 use crate::seams::viewmodel_view;
 use crate::theme::ASH;
-use crate::theme::BONE;
-use crate::theme::INK;
-use crate::theme::Rgb;
+use crate::theme::KEY;
+use crate::theme::PAPER;
+use crate::theme::Step;
 use crate::theme::WOUND;
-use crate::ui::LedgerButton;
 use crate::ui::body;
-use crate::ui::display;
-use crate::ui::gap;
 use crate::ui::label;
-use crate::ui::ledger_heading;
-use crate::ui::ledger_meter;
-use crate::ui::ledger_row;
 use crate::ui::light;
-use crate::ui::margin;
 
 /// A reaper who joins a fight already under way plays at most this much of
 /// it standing still, to fall into step with the circle.
@@ -120,7 +111,6 @@ pub struct RiftState {
 	ticking: bool,
 	drawn: RwSignal<u64>,
 	fingerprint: u64,
-	light: Rgb,
 	size: (f64, f64),
 }
 
@@ -180,8 +170,23 @@ fn fire() {
 	});
 }
 
+/// Toggles holding/releasing ORB for keyboard and assistive-technology activation.
+fn toggle_orb() {
+	if crate::render::pointer::consume_orb_pointer_click() {
+		return;
+	}
+	platform::tap();
+	with_rift(|rift| {
+		if let Some(controller) = rift.arena.controller.as_mut() {
+			let held = controller.orb_held();
+			controller.hold_orb(!held);
+		}
+	});
+}
+
 /// Draws the weapon in `slot`.
 fn select_slot(slot: usize) {
+	platform::tap();
 	with_rift(|rift| {
 		if let Some(controller) = rift.arena.controller.as_mut() {
 			controller.select(slot);
@@ -194,7 +199,6 @@ impl RiftState {
 		let size = platform::viewport();
 		let relics = props.site.relics();
 		let first = relics[0];
-		let accent = reapers_rules::NftLook::of(&first).accent;
 		let audio = reactive_graph::owner::use_context::<crate::state::Game>();
 		// As the hunt's: the camera's picture behind it in the native apps.
 		let mut arena = Arena::new(
@@ -205,7 +209,11 @@ impl RiftState {
 			cfg!(feature = "native"),
 		);
 		arena.height = size.1;
-		arena.spot = crate::ink::light(loadout.reaper_class);
+		arena.spot = if audio.is_some() {
+			light()
+		} else {
+			crate::ink::light(loadout.reaper_class)
+		};
 		let shared = Shared {
 			environment: arena.environment.clone(),
 			scene: Some(arena.scene.id().0),
@@ -234,7 +242,6 @@ impl RiftState {
 			ticking: false,
 			drawn: crate::ui::lasting(|| RwSignal::new(0)),
 			fingerprint: 0,
-			light: Rgb((accent >> 16) as u8, (accent >> 8) as u8, accent as u8),
 			size,
 		}
 	}
@@ -675,7 +682,9 @@ fn thumbs(
 		spot: state.arena.spot,
 		aim: state.arena.pose(live.pose()).forward,
 		touchable: !controller.plays_itself(),
+		orb_held: controller.orb_held(),
 		on_fire: fire,
+		on_orb: toggle_orb,
 		on_slot: select_slot,
 	};
 	super::super::hunt::controls::controls(words, &thumbs)
@@ -775,7 +784,7 @@ pub fn rift_view(props: &RiftViewProps) -> Element {
 					.child(status_view(
 						&*words,
 						&shown,
-						Some(circle(&*words, frame, state.light)),
+						Some(circle(&*words, frame)),
 						Some(Box::new(move || leave())),
 					))
 					.child(controls),
@@ -858,11 +867,56 @@ fn fight_marks(state: &RiftState, lens: &Lens, sim: &HuntSim) -> Element {
 	marks.into_view(state.size.0, state.size.1)
 }
 
-/// The circle during the fight: who is in it, how much of the ward each
-/// has taken, and who has made their cut.
-fn circle(words: &dyn Messages, frame: &RiftFrame, light: Rgb) -> Element {
+/// One circle member's Second Ink meter bar on paper (hatched key normally,
+/// solid key when cut, hatched wound when cast out).
+fn circle_bar(share: f64, standing: bool, cut: bool, seed: u32) -> Element {
+	use crate::ui::ink::Mark;
+	use crate::ui::ink::Plate;
+	use crate::ui::ink::Recipe;
+
+	let mut bar = Plate::new(64.0, 8.0).flood(1.0, 1.0, 62.0, 6.0, PAPER);
+	let fill_w = (share as f32 * 60.0).round();
+	if fill_w > 0.5 {
+		let poly = [
+			(2.0, 2.0),
+			(2.0 + fill_w, 2.0),
+			(2.0 + fill_w, 6.0),
+			(2.0, 6.0),
+		];
+		if !standing {
+			bar = bar.stroke(
+				&Recipe::once(Mark::hatch(&poly, 4.0, 60), seed.wrapping_add(1)),
+				WOUND,
+				1.3,
+			);
+		} else if cut {
+			bar = bar.flood(2.0, 2.0, fill_w, 4.0, KEY);
+		} else {
+			bar = bar.stroke(
+				&Recipe::once(Mark::hatch(&poly, 4.0, 60), seed.wrapping_add(1)),
+				KEY,
+				1.3,
+			);
+		}
+	}
+	bar = bar.stroke(
+		&Recipe::once(Mark::rect(1.0, 1.0, 62.0, 6.0, 0.5), seed),
+		if standing { KEY } else { WOUND },
+		crate::theme::stroke::METER,
+	);
+	View()
+		.class("relative w-full h-[8px]")
+		.aria_hidden(true)
+		.child(bar.over())
+}
+
+/// The circle during the fight, printed on a flat Second Ink paper slip
+/// (hand-drawn key/wound meter plates, zero CSS borders, zero spot on paper,
+/// ≥ 12 pt hunt floor, non-colour fallen/cut badges): who is in it, how much
+/// of the ward each has taken, and who has made their cut.
+fn circle(words: &dyn Messages, frame: &RiftFrame) -> Element {
 	let fair_share = frame.ward_max / RiftRules::CIRCLE as f64;
-	let mut row = View().class("flex-row gap-[10px]");
+	let mut row = View().class("w-full flex-row gap-3");
 	for (index, member) in frame.members.iter().enumerate() {
 		let you = index as i64 == frame.seat;
 		let name = if you {
@@ -870,14 +924,14 @@ fn circle(words: &dyn Messages, frame: &RiftFrame, light: Rgb) -> Element {
 		} else {
 			member.name.clone()
 		};
-		// Wound carries no words on a dark ground: a fallen seat's name is
-		// lifted until it reads, as every word over the room is.
-		let colour = if !member.standing {
-			legible(WOUND, INK)
+		let (name_ink, badge) = if !member.standing {
+			(WOUND, Some(words.rift_member_cast_out()))
+		} else if member.cut.is_some() {
+			(KEY, Some(words.rift_member_cut()))
 		} else if you {
-			BONE
+			(KEY, None)
 		} else {
-			ASH
+			(crate::theme::RAISED, None)
 		};
 		let share = if member.cut.is_some() {
 			1.0
@@ -886,70 +940,104 @@ fn circle(words: &dyn Messages, frame: &RiftFrame, light: Rgb) -> Element {
 		} else {
 			0.0
 		};
-		row = row.child(
-			View()
-				.class("flex-1")
-				.accessibility_label(format!("{name}, {:.0}%", share * 100.0))
-				.child(label(&name, 9, colour))
-				.child(gap(4))
-				.child(
-					View()
-						.class("w-full h-[2px] bg-[#ece3cf2e]")
-						.child(View().class(format!(
-							"h-full w-[{:.0}%] bg-[{}]",
-							share * 100.0,
-							if member.cut.is_some() {
-								BONE.hex()
-							} else {
-								light.hex()
-							}
-						))),
-				),
-		);
+		let seed = crate::theme::seed_for("rift-circle-bar").wrapping_add(index as u32 * 17);
+		let mut cell = View()
+			.class("flex-1 min-w-0 gap-1")
+			.role(leptoskit::native::Role::Group)
+			.accessibility_label(format!(
+				"{name}, {:.0}%{}",
+				share * 100.0,
+				badge.map_or(String::new(), |b| format!(", {b}"))
+			))
+			.child(
+				label(&name, Step::S2.size(), name_ink)
+					.class("truncate")
+					.aria_hidden(true),
+			)
+			.child(circle_bar(
+				share,
+				member.standing,
+				member.cut.is_some(),
+				seed,
+			));
+		if let Some(badge) = badge {
+			cell = cell.child(
+				label(badge, Step::S2.size(), name_ink)
+					.class("truncate")
+					.aria_hidden(true),
+			);
+		}
+		row = row.child(cell);
 	}
-	let mut column = View()
-		.class(format!("px-3 py-2 rounded-[8px] {SCRIM}"))
+	let mut column = crate::hunt::hud::paper_slip("rift-circle")
+		.class("w-full px-3 py-2 gap-2")
 		.child(row);
 	if frame.phase == RiftPhase::Reap {
-		column = column.child(gap(8)).child(label(
+		column = column.child(label(
 			&words.rift_cuts(frame.cuts() as i64, frame.cuts_needed() as i64),
-			11,
-			BONE,
+			Step::S2.size(),
+			KEY,
 		));
 	}
 	column
 }
 
-/// Before the fight, and after it: where this is, who has come, standing
-/// ready, and how it ended.
+/// Before the fight, and after it: opaque vigil page with `BackButton`,
+/// ready count during gathering, kit meter, wound-marked failure, and a
+/// pinned Primary CTA.
 #[allow(clippy::too_many_lines, reason = "one ledger, read top to bottom")]
 fn lobby(props: &RiftViewProps, state: &RiftState, rift: &Rc<RefCell<RiftState>>) -> Element {
 	let words = use_l10n();
-	let light = light();
-	let leave = props.on_leave.clone();
+	let spot = light();
+	let leave_top = props.on_leave.clone();
+	let leave_bottom = props.on_leave.clone();
 	let mut column = View()
-		.class("w-full max-w-[520px] self-center px-7 pt-6 pb-7")
-		.child(margin(words.rift_label()))
-		.child(gap(10))
-		.child(display(props.site.title(), 36, BONE));
+		.class(format!(
+			"w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-2 pb-6 gap-3",
+			crate::theme::space::COLUMN_OUTER,
+			crate::theme::space::MARGIN
+		))
+		.child(crate::ui::kit::BackButton::new().on_press(move || leave_top()))
+		.child(label(words.rift_label(), Step::S2.size(), ASH))
+		.child(crate::ui::fitted_title(
+			props.site.title(),
+			crate::ui::kit::measure(),
+			Step::S6,
+			PAPER,
+		));
+	let mut ready_button: Option<Element> = None;
+	let is_over = props
+		.frame
+		.as_ref()
+		.is_some_and(|frame| frame.phase.is_over());
 	match &props.frame {
 		None => {
-			column = column
-				.child(gap(14))
-				.child(body(words.rift_entering(), 15, ASH));
+			column = column.child(crate::ui::status_body(
+				words.rift_entering(),
+				Step::S3.size(),
+				ASH,
+			));
 		}
 		Some(frame) => {
-			let (title, colour) = match frame.phase {
-				RiftPhase::Sealed => (words.rift_sealed_title().to_owned(), light),
-				RiftPhase::Failed => (words.rift_failed_title().to_owned(), legible(WOUND, INK)),
-				RiftPhase::Gathering if frame.counting_down => {
-					(
-						words.rift_begins(frame.ticks_left / HuntRules::TICK_RATE + 1),
-						BONE,
+			let status_el = match frame.phase {
+				RiftPhase::Sealed => body(words.rift_sealed_title(), Step::S4.size(), PAPER),
+				RiftPhase::Failed => {
+					crate::ui::wound_words(
+						body(words.rift_failed_title(), Step::S4.size(), PAPER),
+						Step::S4.size(),
 					)
 				}
-				RiftPhase::Gathering => (words.rift_waiting().to_owned(), BONE),
-				RiftPhase::Fight | RiftPhase::Reap => (words.rift_circle().to_owned(), BONE),
+				RiftPhase::Gathering if frame.counting_down => {
+					body(
+						words.rift_begins(frame.ticks_left / HuntRules::TICK_RATE + 1),
+						Step::S4.size(),
+						PAPER,
+					)
+				}
+				RiftPhase::Gathering => body(words.rift_waiting(), Step::S4.size(), PAPER),
+				RiftPhase::Fight | RiftPhase::Reap => {
+					body(words.rift_circle(), Step::S4.size(), PAPER)
+				}
 			};
 			let placing = if state.placer.fix.is_none() {
 				if state.placer.still_looking() {
@@ -960,25 +1048,45 @@ fn lobby(props: &RiftViewProps, state: &RiftState, rift: &Rc<RefCell<RiftState>>
 			} else {
 				words.rift_no_compass()
 			};
-			column = column.child(gap(14)).child(body(title, 15, colour));
+			column = column.child(status_el);
 			if frame.phase == RiftPhase::Gathering {
-				column = column.child(gap(6)).child(body(placing, 13, ASH));
+				column = column.child(crate::ui::aside(placing));
 			}
+			let ward_fraction = if frame.ward_max > 0.0 {
+				frame.ward / frame.ward_max
+			} else {
+				0.0
+			};
+			let ward_pct = format!("{:.0}%", ward_fraction.clamp(0.0, 1.0) * 100.0);
+			let meter_w = (crate::ui::kit::measure() - 72.0).clamp(120.0, 260.0);
+			let circle_detail = if frame.phase == RiftPhase::Gathering {
+				let ready = frame.members.iter().filter(|m| m.ready || m.shade).count() as i64;
+				words.rift_ready_count(ready, frame.members.len() as i64)
+			} else {
+				format!("{}/{}", frame.cuts(), frame.cuts_needed())
+			};
 			column = column
-				.child(gap(18))
-				.child(ledger_meter(
-					words.hunt_ward(),
-					if frame.ward_max > 0.0 {
-						frame.ward / frame.ward_max
-					} else {
-						0.0
-					},
-					light,
-				))
-				.child(ledger_heading(
-					words.rift_circle(),
-					Some(format!("{}/{}", frame.cuts(), frame.cuts_needed())),
-				));
+				.child(
+					View()
+						.class("w-full pt-1 gap-1")
+						.child(label(words.hunt_ward(), Step::S2.size(), ASH))
+						.child(crate::ui::kit::meter_with(
+							words.hunt_ward(),
+							ward_fraction,
+							&ward_pct,
+							None,
+							meter_w,
+							crate::ui::kit::Surface::Vigil,
+							crate::theme::seed_for("rift-lobby-ward"),
+						)),
+				)
+				.child(
+					View().class("w-full pt-3").child(
+						crate::ui::kit::SectionHeading::new(words.rift_circle())
+							.detail(circle_detail)
+							.view(),
+					),
+				);
 			for member in &frame.members {
 				let seat_state = if member.shade {
 					words.rift_seat_shade()
@@ -987,11 +1095,12 @@ fn lobby(props: &RiftViewProps, state: &RiftState, rift: &Rc<RefCell<RiftState>>
 				} else {
 					words.rift_seat_waiting()
 				};
-				column = column.child(ledger_row(&member.name, seat_state, member.ready));
+				column =
+					column.child(crate::ui::kit::StatRow::new(&member.name, seat_state).view());
 			}
 			if frame.phase == RiftPhase::Gathering && !frame.you().is_some_and(|you| you.ready) {
-				column = column.child(gap(18)).child(
-					LedgerButton::new(words.rift_stand_ready())
+				ready_button = Some(
+					crate::ui::kit::Primary::new(words.rift_stand_ready(), spot)
 						.test_id("rift-ready")
 						// Standing ready is the press the browser needs to
 						// follow the phone's turning; the camera is settled
@@ -1003,38 +1112,62 @@ fn lobby(props: &RiftViewProps, state: &RiftState, rift: &Rc<RefCell<RiftState>>
 			}
 			if frame.phase.is_over() {
 				column = column
-					.child(gap(14))
-					.child(body(
-						if frame.phase == RiftPhase::Sealed {
-							words.rift_sealed_body(props.site.title())
-						} else {
-							words.rift_failed_body().to_owned()
-						},
-						15,
-						ASH,
-					))
-					.child(ledger_row(
-						words.common_experience(),
-						format!("+{}", frame.xp),
-						false,
-					))
-					.child(ledger_row(
-						words.common_anima(),
-						format!("+{}", frame.anima),
-						false,
-					));
+					.child(crate::ui::aside(if frame.phase == RiftPhase::Sealed {
+						words.rift_sealed_body(props.site.title())
+					} else {
+						words.rift_failed_body().to_owned()
+					}))
+					.child(
+						crate::ui::kit::StatRow::new(
+							words.common_experience(),
+							format!("+{}", frame.xp),
+						)
+						.view(),
+					)
+					.child(
+						crate::ui::kit::StatRow::new(
+							words.common_anima(),
+							format!("+{}", frame.anima),
+						)
+						.unruled()
+						.view(),
+					);
 			}
 		}
 	}
-	column = column.child(gap(24)).child(
-		LedgerButton::new(words.rift_leave())
-			.quiet()
-			.test_id("rift-leave")
-			.on_press(move || leave()),
-	);
-	ScrollView()
-		.class("absolute inset-0 pt-safe pb-safe bg-[#16121ac7]")
-		.child(column)
+
+	let mut footer = View().class(format!(
+		"w-full max-w-[{}px] self-center shrink-0 px-[{}px] pt-2 pb-safe-offset-4 gap-2",
+		crate::theme::space::COLUMN_OUTER,
+		crate::theme::space::MARGIN
+	));
+	if let Some(ready) = ready_button {
+		footer = footer.child(ready).child(
+			crate::ui::kit::Quiet::new(words.rift_leave())
+				.test_id("rift-leave")
+				.on_press(move || leave_bottom()),
+		);
+	} else if is_over {
+		footer = footer.child(
+			crate::ui::kit::Primary::new(words.rift_leave(), spot)
+				.test_id("rift-leave")
+				.on_press(move || leave_bottom()),
+		);
+	} else {
+		footer = footer.child(
+			crate::ui::kit::Secondary::new(words.rift_leave())
+				.test_id("rift-leave")
+				.on_press(move || leave_bottom()),
+		);
+	}
+
+	View()
+		.class(format!(
+			"absolute inset-0 flex-1 {}",
+			crate::theme::class::VIGIL_BG
+		))
+		.child(ScrollView().class("flex-1 w-full").child(column))
+		.child(footer)
 }
 
 #[cfg(test)]
@@ -1263,5 +1396,38 @@ mod tests {
 			);
 			assert_eq!(rift.arena.spot, crate::ink::light(class), "{class:?}");
 		}
+	}
+
+	#[test]
+	fn circle_bar_floods_completed_cut_in_solid_key() {
+		fn count_key_fills(
+			element: &Element,
+			key_color: leptoskit::native::Color,
+			fills: &mut usize,
+		) {
+			if let Some(drawing) = &element.props.drawing {
+				for path in drawing.paths() {
+					if path.fill_color() == Some(key_color)
+						&& path
+							.data()
+							.commands()
+							.contains(&leptoskit::native::vector::PathCommand::Close)
+					{
+						*fills += 1;
+					}
+				}
+			}
+			for child in &element.children {
+				count_key_fills(child, key_color, fills);
+			}
+		}
+		let bar = circle_bar(1.0, true, true, 1);
+		let mut closed_key_fills = 0usize;
+		let key_color = crate::hunt::overlay::colour(KEY, 1.0);
+		count_key_fills(&bar, key_color, &mut closed_key_fills);
+		assert!(
+			closed_key_fills >= 1,
+			"completed circle_bar must render a closed solid KEY flood fill"
+		);
 	}
 }

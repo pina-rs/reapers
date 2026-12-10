@@ -492,36 +492,41 @@ mod web {
 	}
 
 	pub fn viewport() -> (f64, f64) {
-		use std::cell::Cell;
+		use leptoskit::prelude::RwSignal;
+		use reactive_graph::traits::Get as _;
+		use reactive_graph::traits::Set as _;
 
 		thread_local! {
-			static CACHED: Cell<Option<(f64, f64)>> = const { Cell::new(None) };
+			static SIGNAL: RefCell<Option<RwSignal<(f64, f64)>>> = const { RefCell::new(None) };
 		}
-		if let Some(size) = CACHED.with(Cell::get) {
-			return size;
+		if let Some(signal) = SIGNAL.with_borrow(|slot| *slot) {
+			return signal.get();
 		}
 		let size = read_viewport();
-		CACHED.with(|cached| cached.set(Some(size)));
+		let signal = crate::ui::lasting(|| RwSignal::new(size));
+		SIGNAL.with_borrow_mut(|slot| *slot = Some(signal));
 		if let Some(window) = web_sys::window() {
-			let on_resize = Closure::<dyn FnMut()>::new(|| {
-				CACHED.with(|cached| cached.set(Some(read_viewport())));
+			let on_resize = Closure::<dyn FnMut()>::new(move || {
+				signal.set(read_viewport());
 			});
 			let _ = window
 				.add_event_listener_with_callback("resize", on_resize.as_ref().unchecked_ref());
 			on_resize.forget();
 		}
-		size
+		signal.get()
 	}
 
 	pub fn reduced_motion() -> bool {
-		use std::cell::Cell;
+		use leptoskit::prelude::RwSignal;
+		use reactive_graph::traits::Get as _;
+		use reactive_graph::traits::Set as _;
 
 		thread_local! {
-			static CACHED: Cell<Option<bool>> = const { Cell::new(None) };
+			static SIGNAL: RefCell<Option<RwSignal<bool>>> = const { RefCell::new(None) };
 			static QUERY: RefCell<Option<web_sys::MediaQueryList>> = const { RefCell::new(None) };
 		}
-		if let Some(reduced) = CACHED.with(Cell::get) {
-			return reduced;
+		if let Some(signal) = SIGNAL.with_borrow(|slot| *slot) {
+			return signal.get();
 		}
 		let query = web_sys::window().and_then(|window| {
 			window
@@ -530,18 +535,19 @@ mod web {
 				.flatten()
 		});
 		let reduced = query.as_ref().is_some_and(web_sys::MediaQueryList::matches);
-		CACHED.with(|cached| cached.set(Some(reduced)));
+		let signal = crate::ui::lasting(|| RwSignal::new(reduced));
+		SIGNAL.with_borrow_mut(|slot| *slot = Some(signal));
 		if let Some(mql) = query {
 			let mql_for_cb = mql.clone();
 			let on_change = Closure::<dyn FnMut()>::new(move || {
-				CACHED.with(|cached| cached.set(Some(mql_for_cb.matches())));
+				signal.set(mql_for_cb.matches());
 			});
 			let _ =
 				mql.add_event_listener_with_callback("change", on_change.as_ref().unchecked_ref());
 			on_change.forget();
 			QUERY.with_borrow_mut(|slot| *slot = Some(mql));
 		}
-		reduced
+		signal.get()
 	}
 
 	pub async fn post(

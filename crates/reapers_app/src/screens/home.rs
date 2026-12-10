@@ -9,8 +9,9 @@ use crate::l10n::use_l10n;
 use crate::state::Books;
 use crate::state::BooksFailure;
 use crate::state::Game;
-use crate::theme::ASH;
-use crate::ui::ledger_notice;
+use crate::theme::UNBOUND;
+use crate::ui::kit::ErrorPage;
+use crate::ui::kit::LoadingNotice;
 
 /// The home screen for the books as they stand.
 pub fn page() -> Element {
@@ -32,20 +33,16 @@ pub fn page() -> Element {
 	}
 }
 
-fn opening_books() -> Element {
+pub(crate) fn opening_books() -> Element {
 	let words = use_l10n();
-	View()
-		.class("flex-1 min-h-screen items-center justify-center p-7")
+	LoadingNotice::new(words.startup_opening_books(), UNBOUND)
+		.view()
 		.test_id("opening-books")
-		.child(
-			Status(words.startup_opening_books())
-				.class(format!("text-[15px] text-[{}]", ASH.hex())),
-		)
 }
 
 /// Shown when the player could not be read at all: a damaged save, or a
 /// keeper that cannot be reached.
-fn unreadable(game: Game, failure: &BooksFailure) -> Element {
+pub(crate) fn unreadable(game: Game, failure: &BooksFailure) -> Element {
 	let words = use_l10n();
 	let text = match failure {
 		BooksFailure::Unreachable => words.common_unreachable(),
@@ -55,10 +52,11 @@ fn unreadable(game: Game, failure: &BooksFailure) -> Element {
 		// A build whose flags cannot work says why, for whoever built it.
 		crate::platform::log(&error.to_string());
 	}
-	ledger_notice(
+	ErrorPage::new(
 		words.common_failed_title(),
 		text,
 		words.common_retry(),
-		move || game.retry(),
+		UNBOUND,
 	)
+	.on_action(move || game.retry())
 }

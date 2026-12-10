@@ -1,38 +1,66 @@
-//! Every reaper the player holds, the one that hunts tonight, and the
-//! wallet that proves the NFT ones.
+//! Every reaper the player holds — each printed in its own class's spot
+//! light (§3) — the one that hunts tonight, and the wallet that proves the
+//! NFT ones.
 
 use std::rc::Rc;
 
 use leptoskit::prelude::*;
+use reapers_rules::PlayerState;
 use reapers_rules::Refusal;
 use solana_kit_core::Address;
 
 use super::open;
+use super::with_player;
 use crate::backend::ChainStatus;
 use crate::backend::KeeperError;
 use crate::backend::KeeperKind;
 use crate::l10n::use_l10n;
+use crate::lookups::class_name;
 use crate::lookups::gift_name;
+use crate::lookups::light_name;
 use crate::lookups::refusal_message;
 use crate::lookups::temperament_name;
 use crate::platform;
 use crate::routes::Route;
 use crate::state::Game;
 use crate::theme::ASH;
-use crate::theme::BONE;
+use crate::theme::KEY;
+use crate::theme::PAPER;
+use crate::theme::Rgb;
+use crate::theme::SCRIM;
+use crate::theme::Step;
+use crate::theme::class;
+use crate::theme::light as class_light;
+use crate::theme::roman_numeral;
+use crate::theme::seed_for;
 use crate::theme::sol_amount;
-use crate::ui::LedgerButton;
+use crate::theme::space;
+use crate::theme::stroke;
 use crate::ui::aside;
-use crate::ui::body;
-use crate::ui::display;
 use crate::ui::figure;
-use crate::ui::gap;
-use crate::ui::ledger_heading;
-use crate::ui::ledger_page;
-use crate::ui::ledger_pip;
-use crate::ui::ledger_row;
+use crate::ui::fitted_display;
+use crate::ui::fitted_title;
+use crate::ui::ink::Mark;
+use crate::ui::ink::Plate;
+use crate::ui::ink::Recipe;
+use crate::ui::kit::BackButton;
+use crate::ui::kit::Field;
+use crate::ui::kit::FieldState;
+use crate::ui::kit::Primary;
+use crate::ui::kit::Quiet;
+use crate::ui::kit::Row;
+use crate::ui::kit::Secondary;
+use crate::ui::kit::SectionHeading;
+use crate::ui::kit::Slip;
+use crate::ui::kit::StatRow;
+use crate::ui::kit::State;
+use crate::ui::kit::class_mark;
+use crate::ui::kit::divider;
+use crate::ui::kit::measure;
+use crate::ui::kit::stamp;
+use crate::ui::label;
 use crate::ui::light;
-use crate::ui::wound_words;
+use crate::ui::status_body;
 use crate::wallet::device_wallet;
 
 /// What the roster has asked the server about the chain.
@@ -50,6 +78,7 @@ struct Panel {
 	busy: RwSignal<bool>,
 	failure: RwSignal<Option<String>>,
 	asset: RwSignal<String>,
+	submitted: RwSignal<bool>,
 }
 
 fn panel() -> Panel {
@@ -59,6 +88,7 @@ fn panel() -> Panel {
 			busy: RwSignal::new(false),
 			failure: RwSignal::new(None),
 			asset: RwSignal::new(String::new()),
+			submitted: RwSignal::new(false),
 		});
 	}
 	PANEL.with(|panel| *panel)
@@ -118,76 +148,159 @@ fn run(
 	});
 }
 
+/// A visible flat badge on the active reaper card: spot fill under a key
+/// frame with key text (≥ 4.78:1 across all six lights).
+fn active_badge(text: &str, spot: Rgb, seed: u32) -> Element {
+	let width = ((text.chars().count() as f32 * 7.5) + 18.0).clamp(80.0, 180.0);
+	let plate = Plate::new(width, 24.0).stroke(
+		&Recipe::twice(Mark::frame(width, 24.0, 1.5), seed),
+		KEY,
+		stroke::CARD,
+	);
+	View()
+		.class(format!("relative self-start px-2 py-1 bg-[{}]", spot.hex()))
+		.child(plate.over())
+		.child(label(text, Step::S1.size(), KEY))
+}
+
 /// The roster.
 pub fn page() -> Element {
+	with_player(roster_page)
+}
+
+fn roster_page(player: &PlayerState) -> Element {
 	let game = Game::get();
 	let words = use_l10n();
-	let light = light();
+	let spot = light();
 	let panel = panel();
-	let Some(player) = game.player() else {
-		return View();
-	};
 	let busy = panel.busy.get();
+	let locked = !player.sightings().is_empty();
+	// Active cards carry 24 pt horizontal padding + 12 pt gap + 72 pt stamp.
+	let name_room = (measure() - 108.0).max(140.0);
 
-	let mut entries = vec![body(words.roster_intro(), 15, ASH), gap(16)];
+	let mut entries = vec![aside(words.roster_intro())];
+	if player.reapers().len() > 1 && locked {
+		entries.push(aside(words.refusal_reaper_busy()));
+	}
 	for reaper in player.reapers() {
 		let active = player.active_reaper_id() == Some(reaper.id());
+		let genome = reaper.genome();
+		let reaper_spot = class_light(genome.reaper_class);
 		let soul = reaper.soul();
 		let id = reaper.id().to_owned();
+		let seed = seed_for(&id);
+		let level_roman = roman_numeral(reaper.level());
 		let kind = if reaper.is_nft() {
 			words.roster_nft()
 		} else {
 			words.roster_starter()
 		};
-		let mut row = Pressable(reaper.genome().name())
-			.class("flex-row items-center gap-3 py-3")
-			.test_id(format!("roster-reaper-{}", reaper.id()))
-			.aria_selected(active)
+		let calling_light = words.roster_light(
+			class_name(&*words, genome.reaper_class),
+			light_name(&*words, genome.reaper_class),
+		);
+		let soul_line = format!(
+			"{} · {}",
+			gift_name(&*words, soul.gift),
+			temperament_name(&*words, soul.temperament)
+		);
+		let mut info = View()
+			.class("flex-1 min-w-0 gap-1")
 			.child(
 				View()
-					.class("flex-1 gap-1")
-					.child(display(reaper.genome().name(), 22, BONE))
-					.child(body(
-						format!("{kind} · {}", words.studio_level_value(reaper.level())),
-						13,
-						ASH,
-					))
-					.child(body(
-						format!(
-							"{} · {}",
-							gift_name(&*words, soul.gift),
-							temperament_name(&*words, soul.temperament)
-						),
-						13,
-						ASH,
-					)),
-			);
+					.class("flex-row items-center gap-2")
+					.child(
+						View()
+							.aria_hidden(true)
+							.child(class_mark(reaper_spot, seed)),
+					)
+					.child(label(&calling_light, Step::S1.size(), PAPER)),
+			)
+			.child(fitted_display(genome.name(), name_room, Step::S5, PAPER))
+			.child(aside(kind))
+			.child(label(&soul_line, Step::S1.size(), ASH));
 		if active {
-			row = row.child(
-				ledger_pip(true, light).accessibility_label(words.roster_active().to_owned()),
-			);
+			info = info.child(View().class("pt-1").child(active_badge(
+				words.roster_active(),
+				reaper_spot,
+				seed,
+			)));
 		}
-		entries.push(if busy || active {
-			row.enabled(!busy)
+		let stamp_el = stamp(&level_roman, reaper_spot, seed.wrapping_add(7));
+		let test_id = format!("roster-reaper-{}", reaper.id());
+		if active {
+			let w = measure();
+			let border = Plate::new(w, 148.0).stroke(
+				&Recipe::twice(Mark::frame(w, 148.0, 2.5), seed),
+				PAPER,
+				stroke::CARD,
+			);
+			// The active reaper is already selected: render as a non-interactive
+			// framed card (with the border painted behind content) rather than a
+			// dead focusable button.
+			entries.push(
+				View()
+					.class("relative w-full flex-row items-center gap-3 px-3 py-3")
+					.test_id(test_id)
+					.accessibility_label(format!(
+						"{}, {calling_light}, {} {level_roman}, {}",
+						genome.name(),
+						words.common_level(),
+						words.roster_active()
+					))
+					.child(border.over())
+					.child(info)
+					.child(stamp_el),
+			);
 		} else {
-			row.on_press(move || {
-				let preview_id = id.clone();
-				let request_id = id.clone();
-				game.change_optimistic(
-					move |state| state.select_reaper(&preview_id),
-					move |keeper| async move { keeper.select_reaper(&request_id).await },
-					|_| {},
+			let accessible = format!(
+				"{}, {calling_light}, {} {level_roman}",
+				genome.name(),
+				words.common_level()
+			);
+			let card = Pressable(accessible)
+				.class(format!(
+					"relative w-full flex-row items-center gap-3 px-3 py-3 active:bg-[{}]",
+					SCRIM.hex()
+				))
+				.aria_pressed(false)
+				.test_id(test_id)
+				.child(info)
+				.child(stamp_el)
+				.child(
+					View()
+						.class("absolute left-0 right-0 bottom-[-2px]")
+						.child(divider(seed)),
 				);
-			})
-		});
+			entries.push(if busy || locked {
+				card.enabled(false)
+			} else {
+				card.on_press(move || {
+					platform::tap();
+					let preview_id = id.clone();
+					let request_id = id.clone();
+					game.change_optimistic(
+						move |state| state.select_reaper(&preview_id),
+						move |keeper| async move { keeper.select_reaper(&request_id).await },
+						|_| {},
+					);
+				})
+			});
+		}
 	}
-	entries.push(gap(16));
+
 	entries.push(
-		LedgerButton::new(words.sanctum_studio())
-			.detail(words.sanctum_studio_detail())
-			.on_press(|| open(Route::Studio)),
+		View().class("w-full pt-2").child(
+			Row::new(words.sanctum_studio())
+				.status(words.sanctum_studio_detail())
+				.on_press(|| open(Route::Studio)),
+		),
 	);
-	entries.push(ledger_heading(words.roster_linked(), None));
+	entries.push(
+		View()
+			.class("w-full pt-4")
+			.child(SectionHeading::new(words.roster_linked()).view()),
+	);
 
 	match game.keeper_kind.get() {
 		Some(KeeperKind::Simnet) => {
@@ -195,101 +308,116 @@ pub fn page() -> Element {
 				.simnet()
 				.map(|chain| chain.wallet())
 				.unwrap_or_default();
-			entries.push(ledger_row(
-				words.roster_network(),
-				words.simnet_network_name(),
-				false,
-			));
-			entries.push(figure(wallet, 12, BONE));
-			entries.push(ledger_row(
-				words.roster_balance(),
-				sol_amount(player.lamports()),
-				false,
-			));
-			entries.push(gap(12));
+			entries.push(StatRow::new(words.roster_network(), words.simnet_network_name()).view());
+			entries.push(StatRow::new(words.simnet_wallet(), wallet).address().view());
+			entries.push(
+				StatRow::new(
+					words.roster_balance(),
+					words.common_sol(&sol_amount(player.lamports())),
+				)
+				.view(),
+			);
 			entries.push(aside(words.roster_simnet()));
-			entries.push(gap(12));
-			entries
-				.push(LedgerButton::new(words.sanctum_simnet()).on_press(|| open(Route::Simnet)));
+			entries.push(Row::new(words.sanctum_simnet()).on_press(|| open(Route::Simnet)));
 		}
-		Some(KeeperKind::Server) => entries.extend(chain_panel(game, panel)),
-		_ => entries.push(body(words.roster_offline(), 15, ASH)),
+		Some(KeeperKind::Server) => entries.extend(chain_panel(game, panel, spot)),
+		_ => entries.push(aside(words.roster_offline())),
 	}
 
-	if busy {
-		entries.push(View().class("pt-[18px]").child(LinearProgressIndicator(
-			leptoskit::native::Progress::Indeterminate,
-		)));
-	}
 	if let Some(message) = panel.failure.get() {
-		entries.push(View().class("pt-[18px]").child(wound_words(
-			Alert(message).class(format!("text-[15px] text-[{}]", BONE.hex())),
-			15,
-		)));
+		entries.push(
+			View()
+				.class("w-full pt-2")
+				.child(Slip::new(message).torn().full_width().view()),
+		);
 	}
 
-	ledger_page(words.roster_title(), None, None, entries)
+	View()
+		.class(format!("flex-1 min-h-screen w-full {}", class::VIGIL_BG))
+		.test_id("roster")
+		.child(
+			ScrollView().class("flex-1 w-full").child(
+				View()
+					.class(format!(
+						"w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-2 pb-safe-offset-8 gap-3",
+						space::COLUMN_OUTER,
+						space::MARGIN
+					))
+					.child(BackButton::new().back_or_home())
+					.child(
+						View()
+							.class("w-full flex-row items-center justify-between gap-3")
+							.child(label(words.roster_overline(), Step::S2.size(), ASH))
+							.child(figure(
+								words.sanctum_roster(player.reapers().len() as i64),
+								Step::S2.size(),
+								PAPER,
+							)),
+					)
+					.child(fitted_title(
+						words.roster_title(),
+						measure(),
+						Step::S6,
+						PAPER,
+					))
+					.children(entries),
+			),
+		)
 }
 
 /// The server's chain, the linked wallet, and the ways to link one and to
 /// bring a reaper NFT in.
-fn chain_panel(game: Game, panel: Panel) -> Vec<Element> {
+fn chain_panel(game: Game, panel: Panel, spot: Rgb) -> Vec<Element> {
 	let words = use_l10n();
 	let busy = panel.busy.get();
 	let status = match panel.chain.get() {
 		Chain::Unasked => {
 			ask_chain(game, panel);
-			return vec![LinearProgressIndicator(
-				leptoskit::native::Progress::Indeterminate,
-			)];
+			return vec![status_body(words.common_loading(), Step::S3.size(), ASH)];
 		}
 		Chain::Asking => {
-			return vec![LinearProgressIndicator(
-				leptoskit::native::Progress::Indeterminate,
-			)];
+			return vec![status_body(words.common_loading(), Step::S3.size(), ASH)];
 		}
 		Chain::Unreachable => {
 			return vec![
-				wound_words(body(words.common_unreachable(), 15, BONE), 15),
-				LedgerButton::new(words.common_retry())
-					.quiet()
-					.on_press(move || ask_chain(game, panel)),
+				Slip::new(words.common_unreachable())
+					.torn()
+					.full_width()
+					.view(),
+				Quiet::new(words.common_retry()).on_press(move || ask_chain(game, panel)),
 			];
 		}
-		Chain::Known(None) => return vec![body(words.roster_offline(), 15, ASH)],
+		Chain::Known(None) => return vec![aside(words.roster_offline())],
 		Chain::Known(Some(status)) => status,
 	};
 
 	let wallet = device_wallet();
 	let can_connect = wallet.available();
-	let mut entries = vec![ledger_row(
-		words.roster_network(),
-		status.chain.clone(),
-		false,
-	)];
+	let mut entries = vec![StatRow::new(words.roster_network(), status.chain.clone()).view()];
 	if let Some(address) = &status.wallet {
-		entries.push(figure(address.clone(), 12, BONE));
+		entries.push(
+			StatRow::new(words.roster_linked(), address.clone())
+				.address()
+				.view(),
+		);
 		if let Some(lamports) = status.lamports {
-			entries.push(ledger_row(
-				words.roster_balance(),
-				sol_amount(lamports),
-				false,
-			));
+			entries.push(
+				StatRow::new(
+					words.roster_balance(),
+					words.common_sol(&sol_amount(lamports)),
+				)
+				.view(),
+			);
 		}
 	}
-	entries.push(gap(12));
 	entries.push(aside(words.roster_link_help()));
-	entries.push(gap(12));
-	if !can_connect {
-		entries.push(aside(words.roster_wallet_unsupported()));
-	}
-	let connect = LedgerButton::new(words.roster_connect()).test_id("roster-connect");
-	entries.push(if busy || !can_connect || !status.wallets_enabled() {
-		connect.disabled()
-	} else {
-		let status = status.clone();
-		connect.on_press(move || {
-			let status = status.clone();
+
+	// One Primary per screen: connecting a wallet is Primary only when no
+	// wallet is linked yet; once linked, re-connecting and refreshing are Secondary.
+	let connect_action = {
+		let status_clone = status.clone();
+		move || {
+			let status = status_clone.clone();
 			run(game, panel, async move || {
 				let keeper = game
 					.keeper()
@@ -298,12 +426,34 @@ fn chain_panel(game: Game, panel: Panel) -> Vec<Element> {
 				keeper.connect_wallet(&status, &*prover).await?;
 				Ok(None)
 			});
-		})
-	});
-	entries.push(gap(8));
-	let refresh = LedgerButton::new(words.roster_refresh());
+		}
+	};
+	let connect_el = if status.wallet.is_none() {
+		let btn = Primary::new(words.roster_connect(), spot).test_id("roster-connect");
+		if busy {
+			btn.state(State::Busy).print()
+		} else if !can_connect {
+			btn.disabled(words.roster_wallet_unsupported()).print()
+		} else if !status.wallets_enabled() {
+			btn.disabled(words.roster_unconfigured()).print()
+		} else {
+			btn.on_press(connect_action)
+		}
+	} else {
+		let btn = Secondary::new(words.roster_connect()).test_id("roster-connect");
+		if busy {
+			btn.state(State::Busy).print()
+		} else if !can_connect || !status.wallets_enabled() {
+			btn.state(State::Disabled).print()
+		} else {
+			btn.on_press(connect_action)
+		}
+	};
+	entries.push(connect_el);
+
+	let refresh = Secondary::new(words.roster_refresh());
 	entries.push(if busy {
-		refresh.disabled()
+		refresh.state(State::Busy).print()
 	} else {
 		refresh.on_press(move || run(game, panel, async move || Ok(None)))
 	});
@@ -311,34 +461,61 @@ fn chain_panel(game: Game, panel: Panel) -> Vec<Element> {
 	if status.collection.is_none() {
 		entries.push(
 			View()
-				.class("pt-[18px]")
-				.child(body(words.roster_unconfigured(), 15, ASH)),
+				.class("w-full pt-2")
+				.child(aside(words.roster_unconfigured())),
 		);
 		return entries;
 	}
 
-	entries.push(ledger_heading(words.roster_import(), None));
-	entries.push(aside(words.roster_import_help()));
-	entries.push(gap(12));
 	entries.push(
-		TextInput()
-			.class(
-				"w-full min-h-[48px] px-3 border border-[#ece3cf2e] text-[15px] text-[#ece3cf] bg-[#2b272c]",
-			)
-			.accessibility_label(words.roster_asset().to_owned())
-			.placeholder(words.roster_asset())
-			.value(panel.asset.get())
-			.autocomplete("off")
-			.test_id("roster-asset")
-			.on_change(move |text: &str| panel.asset.set(text.to_owned())),
+		View()
+			.class("w-full pt-4")
+			.child(SectionHeading::new(words.roster_import()).view()),
 	);
-	entries.push(gap(12));
-	let import = LedgerButton::new(words.roster_import()).test_id("roster-import");
-	entries.push(if busy || status.wallet.is_none() {
-		import.disabled()
+	entries.push(aside(words.roster_import_help()));
+
+	let raw_address = panel.asset.get();
+	let empty = raw_address.trim().is_empty();
+	let valid_address = !empty && raw_address.trim().parse::<Address>().is_ok();
+	let show_error = panel.submitted.get() && !empty && !valid_address;
+	let field_state = if busy {
+		FieldState::Disabled
+	} else if empty {
+		FieldState::Empty
+	} else if show_error {
+		FieldState::Error(words.roster_address_invalid().to_owned())
 	} else {
-		import.on_press(move || {
+		FieldState::Filled
+	};
+	entries.push(
+		Field::new(words.roster_asset(), "roster-asset")
+			.value(raw_address)
+			.placeholder(words.roster_asset())
+			.autocomplete("off")
+			.state(field_state)
+			.on_change(move |text| {
+				panel.submitted.set(false);
+				panel.asset.set(text.to_owned());
+			}),
+	);
+
+	let import_btn = Secondary::new(words.roster_import()).test_id("roster-import");
+	if busy {
+		entries.push(import_btn.state(State::Busy).print());
+	} else if status.wallet.is_none() {
+		entries.push(import_btn.state(State::Disabled).print());
+		entries.push(aside(words.roster_link_required()));
+	} else if empty {
+		entries.push(import_btn.state(State::Disabled).print());
+	} else {
+		entries.push(import_btn.on_press(move || {
 			let address = panel.asset.get_untracked().trim().to_owned();
+			if address.parse::<Address>().is_err() {
+				panel.failure.set(None);
+				panel.submitted.set(true);
+				return;
+			}
+			panel.submitted.set(false);
 			run(game, panel, async move || {
 				if address.parse::<Address>().is_err() {
 					return Err(Refusal::NotOwned.into());
@@ -350,16 +527,18 @@ fn chain_panel(game: Game, panel: Panel) -> Vec<Element> {
 				panel.asset.set(String::new());
 				Ok(Some(player))
 			});
-		})
-	});
+		}));
+	}
 
 	if let Some(market) = status.marketplace_uri.clone() {
-		entries.push(gap(18));
-		entries.push(aside(words.roster_buy_help()));
-		entries.push(gap(12));
-		let buy = LedgerButton::new(words.roster_buy());
+		entries.push(
+			View()
+				.class("w-full pt-3")
+				.child(aside(words.roster_buy_help())),
+		);
+		let buy = Secondary::new(words.roster_buy());
 		entries.push(if busy {
-			buy.disabled()
+			buy.state(State::Busy).print()
 		} else {
 			buy.on_press(move || {
 				let market = market.clone();

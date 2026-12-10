@@ -22,8 +22,8 @@ use reapers_rules::Vec3;
 use super::overlay::Lens;
 use super::overlay::Sketch;
 use super::overlay::colour;
-use crate::theme::BONE;
 use crate::theme::KEY;
+use crate::theme::PAPER;
 use crate::theme::RAISED;
 use crate::theme::SCRIM;
 
@@ -419,7 +419,7 @@ pub fn room(sketch: &mut Sketch, lens: &Lens) {
 			lens.place(speck)
 				.filter(|(x, y)| (0.0..=lens.width).contains(x) && (0.0..=lens.height).contains(y))
 		});
-		sketch.dots(centres, size, colour(BONE, strength));
+		sketch.dots(centres, size, colour(PAPER, strength));
 	}
 	sketch.push_commands(
 		gather(lens, &room.hatch, false),
@@ -518,7 +518,7 @@ mod tests {
 				assert!(stroke.width() <= LINE as f32);
 			}
 			if let Some(fill) = path.fill_color() {
-				let specks = SPECKS.map(|(_, strength)| colour(BONE, strength));
+				let specks = SPECKS.map(|(_, strength)| colour(PAPER, strength));
 				assert!(
 					[colour(SCRIM, 1.0), colour(RAISED, 1.0)].contains(&fill)
 						|| specks.contains(&fill),

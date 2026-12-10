@@ -25,7 +25,6 @@ use super::overlay::Sketch;
 use super::overlay::colour;
 use crate::ink;
 use crate::theme::Rgb;
-use crate::ui::display;
 use crate::ui::label;
 
 /// The frames a second the bible's tables count in.
@@ -547,8 +546,9 @@ pub fn tag_view(look: TagLook) -> Element {
 			leptoskit::native::Transform::rotate(look.turn as f32)
 				.scaled(look.scale as f32, look.scale as f32),
 		)
+		.aria_hidden(true)
 		.child(drawing)
-		.child(display(look.figure, look.size, ink::KEY));
+		.child(crate::ui::display_words(look.figure, look.size, ink::KEY));
 	if let Some(chip) = look.chip {
 		tag = tag.child(
 			View()
@@ -557,12 +557,8 @@ pub fn tag_view(look: TagLook) -> Element {
 					height - inset
 				))
 				.child(
-					View()
-						.class(format!(
-							"px-[6px] py-[2px] border border-[{}] bg-[{}]",
-							ink::KEY.hex(),
-							ink::PAPER.hex()
-						))
+					super::hud::paper_slip_sized("hunt-hit-chip", 72.0, 20.0)
+						.class("px-2 py-1")
 						.child(label(&chip, 12, ink::KEY)),
 				),
 		);

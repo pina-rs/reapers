@@ -19,15 +19,25 @@ use crate::lookups::outfit_name;
 use crate::lookups::temper_name;
 use crate::platform;
 use crate::theme::ASH;
-use crate::theme::BONE;
-use crate::ui::LedgerButton;
+use crate::theme::PAPER;
+use crate::theme::SCRIM;
+use crate::theme::Step;
+use crate::theme::seed_for;
+use crate::ui::aside;
 use crate::ui::body;
-use crate::ui::gap;
+use crate::ui::kit::Primary;
+use crate::ui::kit::Row;
+use crate::ui::kit::Secondary;
+use crate::ui::kit::SectionHeading;
+use crate::ui::kit::Slip;
+use crate::ui::kit::StatRow;
+use crate::ui::kit::Surface;
+use crate::ui::kit::class_mark;
+use crate::ui::kit::divider;
+use crate::ui::kit::measure;
+use crate::ui::kit::meter_with;
 use crate::ui::label;
-use crate::ui::ledger_heading;
-use crate::ui::ledger_meter;
-use crate::ui::ledger_pip;
-use crate::ui::ledger_row;
+use crate::ui::margin;
 
 /// The level slider, shared by growth and soul.
 pub fn level_slider(specimen: &Specimen, id: &str) -> Element {
@@ -47,66 +57,81 @@ pub fn level_slider(specimen: &Specimen, id: &str) -> Element {
 /// The growth section.
 pub fn growth(specimen: &Specimen) -> Element {
 	let words = use_l10n();
-	let light = light();
+	let spot = light();
 	let level = specimen.level();
 	let (damage, _) = specimen.strikes();
 	let soul = specimen.soul();
+	let progress = Progression::level_progress(specimen.xp);
+	let xp_label = if level == Progression::LEVEL_CAP {
+		words.studio_capped()
+	} else {
+		words.studio_xp()
+	};
+	let xp_percent = format!("{}%", (progress * 100.0).round() as i64);
+	let meter_width = (measure() - 56.0).clamp(160.0, 260.0);
 
 	let mut column = View()
+		.class("w-full pt-2 pb-6 gap-3")
 		.child(level_slider(specimen, "studio-level"))
-		.child(ledger_meter(
-			if level == Progression::LEVEL_CAP {
-				words.studio_capped()
-			} else {
-				words.studio_xp()
-			},
-			Progression::level_progress(specimen.xp),
-			light,
-		))
-		.child(gap(12))
-		.child(ledger_row(
-			words.studio_strength(),
-			words.studio_stronger(specimen.strength_percent()),
-			true,
-		))
-		.child(ledger_row(
-			words.studio_damage(),
-			format!("{damage:.1}"),
-			false,
-		))
-		.child(gap(12))
-		.child(body(words.studio_growth_line(), 13, ASH))
-		.child(gap(14))
 		.child(
-			LedgerButton::new(gift_name(&*words, soul.gift))
-				.detail(words.soul_rank(specimen.soul_rank(), SoulRules::MAX_RANK))
-				.quiet()
+			View()
+				.class("w-full gap-2")
+				.child(margin(xp_label))
+				.child(meter_with(
+					xp_label,
+					progress,
+					&xp_percent,
+					None,
+					meter_width,
+					Surface::Vigil,
+					seed_for("studio-xp"),
+				)),
+		)
+		.child(
+			StatRow::new(
+				words.studio_strength(),
+				words.studio_stronger(specimen.strength_percent()),
+			)
+			.view(),
+		)
+		.child(StatRow::new(words.studio_damage(), format!("{damage:.1}")).view())
+		.child(aside(words.studio_growth_line()))
+		.child(
+			Row::new(gift_name(&*words, soul.gift))
+				.status(words.soul_rank(specimen.soul_rank(), SoulRules::MAX_RANK))
 				.test_id("studio-growth-soul")
 				.on_press(|| act(|s| s.section = Section::Soul)),
 		)
-		.child(gap(18))
 		.child(
-			LedgerButton::new(words.studio_absorb())
-				.detail(words.studio_captures(specimen.captures))
-				.test_id("studio-absorb")
-				.on_press(|| {
-					act(|s| {
-						s.absorb(None);
-					});
-				}),
+			View().class("w-full pt-2").child(
+				Primary::new(words.studio_absorb(), spot)
+					.detail(words.studio_captures(specimen.captures))
+					.test_id("studio-absorb")
+					.on_press(|| {
+						act(|s| {
+							s.absorb(None);
+						});
+					}),
+			),
 		);
 	if let Some(earned) = specimen.reward {
 		column = column.child(
 			View()
-				.class("pt-2")
+				.class("w-full pt-1")
 				.aria_live(leptoskit::native::Live::Polite)
-				.child(body(words.studio_reward(earned), 13, light).test_id("studio-reward")),
+				.child(
+					Slip::new(words.studio_reward(earned))
+						.full_width()
+						.test_id("studio-reward")
+						.view(),
+				),
 		);
 	}
-	column = column
-		.child(gap(8))
-		.child(body(words.studio_example(), 13, ASH))
-		.child(ledger_heading(words.studio_weapon(), None));
+	column = column.child(aside(words.studio_example())).child(
+		View()
+			.class("w-full pt-3")
+			.child(SectionHeading::new(words.studio_weapon()).view()),
+	);
 	for temper in Temper::ALL {
 		column = column.child(upgrade(
 			temper_name(&*words, temper),
@@ -118,7 +143,11 @@ pub fn growth(specimen: &Specimen) -> Element {
 			move || act(move |s| s.choose_temper(temper)),
 		));
 	}
-	column = column.child(ledger_heading(words.studio_outfit(), None));
+	column = column.child(
+		View()
+			.class("w-full pt-3")
+			.child(SectionHeading::new(words.studio_outfit()).view()),
+	);
 	for outfit in Outfit::ALL {
 		column = column.child(upgrade(
 			outfit_name(&*words, outfit),
@@ -131,21 +160,20 @@ pub fn growth(specimen: &Specimen) -> Element {
 		));
 	}
 	column
-		.child(gap(12))
-		.child(body(words.studio_cosmetic(), 13, ASH))
-		.child(gap(18))
+		.child(aside(words.studio_cosmetic()))
 		.child(
-			LedgerButton::new(words.studio_potential())
-				.test_id("studio-potential")
-				.on_press(|| act(Specimen::see_potential)),
+			View().class("w-full pt-2").child(
+				Secondary::new(words.studio_potential())
+					.test_id("studio-potential")
+					.on_press(|| act(Specimen::see_potential)),
+			),
 		)
-		.child(gap(12))
-		.child(body(words.studio_multiple(), 13, ASH))
-		.child(gap(24))
+		.child(aside(words.studio_multiple()))
 }
 
-/// One weapon temper or outfit: lit when worn, open once the level reaches
-/// it, and marked with its gate and price.
+/// One weapon temper or outfit: marked with the spot class mark when worn
+/// (keeping all text in neutral Paper/Ash so Cobalt holds WCAG AA), open
+/// once the level reaches it, and showing its gate and price.
 fn upgrade(
 	name: &str,
 	required: i64,
@@ -156,33 +184,45 @@ fn upgrade(
 	on_press: impl Fn() + Send + Sync + 'static,
 ) -> Element {
 	let words = use_l10n();
-	let light = light();
+	let spot = light();
 	let open = level >= required;
-	let mark = if open {
-		ledger_pip(selected, light)
+	let seed = seed_for(id);
+	let mark = if selected {
+		class_mark(spot, seed)
+	} else if open {
+		class_mark(ASH, seed)
 	} else {
-		label("×", 12, ASH).aria_hidden(true)
+		label("×", Step::S2.size(), ASH).aria_hidden(true)
+	};
+	let title_ink = if open { PAPER } else { ASH };
+	let ground = if selected {
+		format!("bg-[{}]", SCRIM.hex())
+	} else if open {
+		format!("active:bg-[{}]", SCRIM.hex())
+	} else {
+		String::new()
 	};
 	let row = Pressable(name.to_owned())
-		.class("min-h-[56px] flex-row items-center gap-[14px] py-2")
+		.class(format!(
+			"relative w-full min-h-[56px] flex-row items-center gap-3 px-1 py-3 {ground}"
+		))
 		.test_id(id.to_owned())
-		.aria_selected(selected)
-		.child(View().class("w-4 items-center").child(mark))
+		.aria_pressed(selected)
+		.child(View().class("w-6 items-center shrink-0").child(mark))
 		.child(
 			View()
-				.class("flex-1 gap-[2px]")
-				.child(body(
-					name,
-					15,
-					if selected {
-						light
-					} else if open {
-						BONE
-					} else {
-						ASH
-					},
-				))
-				.child(body(words.studio_unlock(required, price), 12, ASH)),
+				.class("flex-1 min-w-0 gap-1")
+				.child(body(name, Step::S4.size(), title_ink))
+				.child(label(
+					&words.studio_unlock(required, price),
+					Step::S2.size(),
+					ASH,
+				)),
+		)
+		.child(
+			View()
+				.class("absolute left-0 right-0 bottom-[-2px]")
+				.child(divider(seed)),
 		);
 	if open {
 		row.on_press(move || {

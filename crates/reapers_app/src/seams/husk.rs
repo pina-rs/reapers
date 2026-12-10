@@ -1,10 +1,15 @@
-//! An NFT's portrait: the husk it becomes, in its own colours.
+//! An NFT's portrait: the husk it becomes, squared off in a Second Ink
+//! key frame matching the plate's true aspect ratio.
 
 use leptoskit::prelude::*;
 use reapers_rules::Nft;
 
-use crate::theme::ASH;
-use crate::ui::sketch;
+use crate::theme::KEY;
+use crate::theme::class;
+use crate::theme::stroke;
+use crate::ui::ink::Mark;
+use crate::ui::ink::Plate;
+use crate::ui::ink::Recipe;
 
 /// One NFT's portrait, squared off and ruled like a plate in a catalogue:
 /// the Flutter `NftThumbnail`.
@@ -53,23 +58,27 @@ fn nft_seed(nft: Nft) -> u32 {
 	hash
 }
 
-/// The portrait.
+/// The portrait, printed inside a square two-pass key plate so the rough
+/// stroke never stretches across an unmatched aspect ratio and holds
+/// crisp contrast on both the vigil page and cream paper sheets.
 pub fn husk_portrait(props: HuskPortraitProps) -> Element {
 	let HuskPortraitProps { nft, size, spent } = props;
-	let plate = match size {
-		48 => View().class("relative w-[48px] h-[48px] overflow-hidden bg-[#2b272c]"),
-		44 => View().class("relative w-[44px] h-[44px] overflow-hidden bg-[#2b272c]"),
-		_ => {
-			View().class(format!(
-				"relative w-[{size}px] h-[{size}px] overflow-hidden bg-[#2b272c]"
-			))
-		}
-	}
-	.accessibility_label(nft.title());
-	// The plate carries the name; the picture is its decoration.
+	let side = size as f32;
+	let frame = Plate::new(side, side).stroke(
+		&Recipe::twice(Mark::frame(side, side, 1.5), nft_seed(nft)),
+		KEY,
+		stroke::CARD,
+	);
+	let plate = View()
+		.class(format!(
+			"relative shrink-0 w-[{size}px] h-[{size}px] overflow-hidden {}",
+			class::SCRIM_BG
+		))
+		.accessibility_label(nft.title());
+	// The plate carries the name; the picture and key frame are its decoration.
 	let picture = Image(portrait_source(nft))
 		.class("absolute inset-0 w-full h-full")
 		.aria_hidden(true);
-	let plate = plate.child(picture).child(sketch(nft_seed(nft), ASH, 0.5));
-	if spent { plate.opacity(0.35) } else { plate }
+	let plate = plate.child(picture).child(frame.over());
+	if spent { plate.opacity(0.45) } else { plate }
 }

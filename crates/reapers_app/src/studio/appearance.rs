@@ -29,12 +29,14 @@ use crate::lookups::weapon_name;
 use crate::render::appearance::ReaperAppearance;
 use crate::render::appearance::ReaperClothing;
 use crate::render::appearance::ReaperForm;
-use crate::theme::ASH;
-use crate::theme::BONE;
-use crate::ui::LedgerButton;
-use crate::ui::body;
-use crate::ui::gap;
-use crate::ui::ledger_heading;
+use crate::theme::PAPER;
+use crate::theme::Step;
+use crate::ui::aside;
+use crate::ui::kit::Field;
+use crate::ui::kit::Row;
+use crate::ui::kit::Secondary;
+use crate::ui::kit::SectionHeading;
+use crate::ui::status_body;
 
 /// Which birth trait a row of numbered variants or a slider changes.
 #[derive(Clone, Copy)]
@@ -93,6 +95,14 @@ impl Trait {
 	}
 }
 
+/// A labelled group of chips on the 4-point grid.
+fn section(title: &str, body_el: Element) -> Element {
+	View()
+		.class("w-full gap-3 pt-5")
+		.child(SectionHeading::new(title).view())
+		.child(body_el)
+}
+
 /// The appearance section.
 pub fn appearance(specimen: &Specimen) -> Element {
 	let words = use_l10n();
@@ -101,71 +111,79 @@ pub fn appearance(specimen: &Specimen) -> Element {
 	let soul = specimen.soul();
 
 	let mut column = View()
-		.child(gap(14))
-		.child(body(words.studio_appearance_help(), 13, ASH))
-		.child(ledger_heading(words.studio_class(), None))
-		.child(chips(
-			ReaperClass::ALL
+		.class("w-full pt-4 pb-6 gap-2")
+		.child(aside(words.studio_appearance_help()))
+		.child(section(
+			words.studio_class(),
+			chips(
+				ReaperClass::ALL
+					.into_iter()
+					.map(|calling| {
+						chip(
+							class_name(&*words, calling),
+							genome.reaper_class == calling,
+							format!("studio-class-{}", calling.name()),
+							Some(Box::new(move || act(move |s| s.choose_class(calling)))),
+						)
+					})
+					.collect(),
+			),
+		))
+		.child(
+			section(
+				words.studio_form(),
+				chips(
+					[
+						(ReaperForm::Spirit, words.studio_spirit(), "spirit"),
+						(ReaperForm::Humanoid, words.studio_humanoid(), "humanoid"),
+					]
+					.into_iter()
+					.map(|(form, name, id)| {
+						chip(
+							name,
+							look.form == form,
+							format!("studio-form-{id}"),
+							Some(Box::new(move || {
+								act(move |s| {
+									s.dress(ReaperAppearance {
+										form,
+										..s.appearance
+									});
+								});
+							})),
+						)
+					})
+					.collect(),
+				),
+			)
+			.child(help(words.studio_form_help())),
+		)
+		.child(section(
+			words.studio_clothing(),
+			chips(
+				[
+					(ReaperClothing::Robe, words.studio_long_robe(), "robe"),
+					(ReaperClothing::Tunic, words.studio_tunic(), "tunic"),
+					(ReaperClothing::Unrobed, words.studio_no_robe(), "unrobed"),
+				]
 				.into_iter()
-				.map(|calling| {
+				.map(|(clothing, name, id)| {
 					chip(
-						class_name(&*words, calling),
-						genome.reaper_class == calling,
-						format!("studio-class-{}", calling.name()),
-						Some(Box::new(move || act(move |s| s.choose_class(calling)))),
+						name,
+						look.clothing == clothing,
+						format!("studio-clothing-{id}"),
+						Some(Box::new(move || {
+							act(move |s| {
+								s.dress(ReaperAppearance {
+									clothing,
+									..s.appearance
+								});
+							});
+						})),
 					)
 				})
 				.collect(),
-		))
-		.child(ledger_heading(words.studio_form(), None))
-		.child(chips(
-			[
-				(ReaperForm::Spirit, words.studio_spirit(), "spirit"),
-				(ReaperForm::Humanoid, words.studio_humanoid(), "humanoid"),
-			]
-			.into_iter()
-			.map(|(form, name, id)| {
-				chip(
-					name,
-					look.form == form,
-					format!("studio-form-{id}"),
-					Some(Box::new(move || {
-						act(move |s| {
-							s.dress(ReaperAppearance {
-								form,
-								..s.appearance
-							});
-						});
-					})),
-				)
-			})
-			.collect(),
-		))
-		.child(help(words.studio_form_help()))
-		.child(ledger_heading(words.studio_clothing(), None))
-		.child(chips(
-			[
-				(ReaperClothing::Robe, words.studio_long_robe(), "robe"),
-				(ReaperClothing::Tunic, words.studio_tunic(), "tunic"),
-				(ReaperClothing::Unrobed, words.studio_no_robe(), "unrobed"),
-			]
-			.into_iter()
-			.map(|(clothing, name, id)| {
-				chip(
-					name,
-					look.clothing == clothing,
-					format!("studio-clothing-{id}"),
-					Some(Box::new(move || {
-						act(move |s| {
-							s.dress(ReaperAppearance {
-								clothing,
-								..s.appearance
-							});
-						});
-					})),
-				)
-			})
-			.collect(),
+			),
 		))
 		.child(switch_row(
 			words.studio_show_mantle(),
@@ -197,9 +215,9 @@ pub fn appearance(specimen: &Specimen) -> Element {
 		));
 	if look.holding {
 		let held = specimen.weapon().kind;
-		column = column
-			.child(ledger_heading(words.studio_held_object(), None))
-			.child(chips(
+		column = column.child(section(
+			words.studio_held_object(),
+			chips(
 				WeaponKind::ALL
 					.into_iter()
 					.map(|kind| {
@@ -211,17 +229,19 @@ pub fn appearance(specimen: &Specimen) -> Element {
 						)
 					})
 					.collect(),
-			));
+			),
+		));
 	}
-	column = column.child(gap(14)).child(
-		LedgerButton::new(words.soul_birth_link(
-			gift_name(&*words, soul.gift),
-			temperament_name(&*words, soul.temperament),
-		))
-		.detail(words.soul_tab())
-		.quiet()
-		.test_id("studio-soul-link")
-		.on_press(|| act(|s| s.section = Section::Soul)),
+	column = column.child(
+		View().class("w-full pt-3").child(
+			Row::new(words.soul_birth_link(
+				gift_name(&*words, soul.gift),
+				temperament_name(&*words, soul.temperament),
+			))
+			.status(words.soul_tab())
+			.test_id("studio-soul-link")
+			.on_press(|| act(|s| s.section = Section::Soul)),
+		),
 	);
 	for (name, count, which) in [
 		(
@@ -248,47 +268,51 @@ pub fn appearance(specimen: &Specimen) -> Element {
 		column = column.child(variants(name, count, which, which.of(&genome)));
 	}
 	column = column
-		.child(ledger_heading(words.studio_omen(), None))
-		.child(chips(
-			Omen::ALL
-				.into_iter()
-				.map(|omen| {
-					chip(
-						omen_name(&*words, omen),
-						genome.omen == omen,
-						format!("studio-omen-{}", omen.name()),
-						Some(Box::new(move || {
-							act(move |s| {
-								s.change(GenomeChanges {
-									omen: Some(omen),
-									..GenomeChanges::default()
+		.child(section(
+			words.studio_omen(),
+			chips(
+				Omen::ALL
+					.into_iter()
+					.map(|omen| {
+						chip(
+							omen_name(&*words, omen),
+							genome.omen == omen,
+							format!("studio-omen-{}", omen.name()),
+							Some(Box::new(move || {
+								act(move |s| {
+									s.change(GenomeChanges {
+										omen: Some(omen),
+										..GenomeChanges::default()
+									});
 								});
-							});
-						})),
-					)
-				})
-				.collect(),
+							})),
+						)
+					})
+					.collect(),
+			),
 		))
-		.child(ledger_heading(words.studio_aura(), None))
-		.child(chips(
-			Aura::ALL
-				.into_iter()
-				.map(|aura| {
-					chip(
-						aura_name(&*words, aura),
-						genome.aura == aura,
-						format!("studio-aura-{}", aura.name()),
-						Some(Box::new(move || {
-							act(move |s| {
-								s.change(GenomeChanges {
-									aura: Some(aura),
-									..GenomeChanges::default()
+		.child(section(
+			words.studio_aura(),
+			chips(
+				Aura::ALL
+					.into_iter()
+					.map(|aura| {
+						chip(
+							aura_name(&*words, aura),
+							genome.aura == aura,
+							format!("studio-aura-{}", aura.name()),
+							Some(Box::new(move || {
+								act(move |s| {
+									s.change(GenomeChanges {
+										aura: Some(aura),
+										..GenomeChanges::default()
+									});
 								});
-							});
-						})),
-					)
-				})
-				.collect(),
+							})),
+						)
+					})
+					.collect(),
+			),
 		));
 	for (name, which) in [
 		(words.studio_stature(), Trait::Stature),
@@ -298,70 +322,73 @@ pub fn appearance(specimen: &Specimen) -> Element {
 	] {
 		let value = which.of(&genome);
 		let scale = ReaperGenome::TRAIT_SCALE;
+		let percent = format!("{:.0}%", f64::from(value) / 10.0);
 		column = column.child(slider_row(
 			name,
-			None,
+			Some(percent.clone()),
 			f64::from(value),
 			(0.0, f64::from(scale), f64::from(scale) / 20.0),
 			&format!("studio-trait-{}", which.id()),
-			format!("{}%", (f64::from(value) / 10.0).round()),
+			percent,
 			move |next| act(move |s| s.change(which.change(next.round() as u32))),
 		));
 	}
 	column = column
-		.child(gap(18))
 		.child(
-			LedgerButton::new(words.studio_shuffle())
-				.test_id("studio-shuffle")
-				.on_press(|| act(Specimen::shuffle)),
+			View().class("w-full pt-5").child(
+				Secondary::new(words.studio_shuffle())
+					.test_id("studio-shuffle")
+					.on_press(|| act(Specimen::shuffle)),
+			),
 		)
-		.child(gap(12))
-		.child(body(words.studio_birth_traits(), 13, ASH))
-		.child(text_button(words.studio_copy(), "studio-copy", move || {
-			let copied = copy_text(&genome.code());
-			act(move |s| {
-				s.code_shown = true;
-				s.code_copied = copied;
-			});
-		}));
+		.child(
+			View()
+				.class("w-full gap-2 pt-3")
+				.child(aside(words.studio_birth_traits()))
+				.child(text_button(words.studio_copy(), "studio-copy", move || {
+					let copied = copy_text(&genome.code());
+					act(move |s| {
+						s.code_shown = true;
+						s.code_copied = copied;
+					});
+				})),
+		);
 	if specimen.code_shown {
 		if specimen.code_copied {
-			column = column.child(body(words.studio_copied(), 13, BONE));
+			column = column.child(status_body(words.studio_copied(), Step::S3.size(), PAPER));
 		}
 		column = column.child(
-			TextInput()
+			Field::new(words.studio_genome(), "studio-code")
 				.value(genome.code())
-				.aria_read_only(true)
-				.accessibility_label(words.studio_genome().to_owned())
-				.test_id("studio-code")
-				.class(format!(
-					"w-full min-h-[44px] px-3 text-[13px] text-[{}] border border-[#ece3cf2e]",
-					BONE.hex()
-				)),
+				.read_only()
+				.print(),
 		);
 	}
-	column.child(gap(24))
+	column
 }
 
 /// A heading and one numbered chip per variant.
 fn variants(name: &str, count: u32, which: Trait, value: u32) -> Element {
 	let words = use_l10n();
-	View().child(ledger_heading(name, None)).child(chips(
-		(0..count)
-			.map(|index| {
-				let number = words.studio_variant(i64::from(index) + 1);
-				chip(
-					&number,
-					index == value,
-					format!("studio-{}-{index}", which.id()),
-					Some(Box::new(move || {
-						act(move |s| s.change(which.change(index)));
-					})),
-				)
-				.accessibility_label(format!("{name} {number}"))
-			})
-			.collect(),
-	))
+	section(
+		name,
+		chips(
+			(0..count)
+				.map(|index| {
+					let number = words.studio_variant(i64::from(index) + 1);
+					chip(
+						&number,
+						index == value,
+						format!("studio-{}-{index}", which.id()),
+						Some(Box::new(move || {
+							act(move |s| s.change(which.change(index)));
+						})),
+					)
+					.accessibility_label(format!("{name} {number}"))
+				})
+				.collect(),
+		),
+	)
 }
 
 /// Puts `text` on the clipboard where the platform offers one: the

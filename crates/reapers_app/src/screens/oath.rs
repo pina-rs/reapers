@@ -1,7 +1,7 @@
 //! Where a player is bound to a reaper they did not choose.
 //!
 //! Three moments: the oath is read, the shuffle turns, and the reaper it
-//! drew steps out of the dark.
+//! drew steps out before its lamp in its own class light for the first time.
 
 use std::time::Duration;
 
@@ -14,7 +14,9 @@ use super::home;
 use crate::l10n::use_l10n;
 use crate::lookups::class_line;
 use crate::lookups::class_name;
+use crate::lookups::light_name;
 use crate::lookups::omen_name;
+use crate::lookups::perk_line;
 use crate::lookups::perk_name;
 use crate::lookups::weapon_name;
 use crate::platform;
@@ -22,26 +24,46 @@ use crate::seams::ReaperStageProps;
 use crate::seams::reaper_stage;
 use crate::state::Game;
 use crate::theme::ASH;
-use crate::theme::BONE;
-use crate::theme::CONTENT_WIDTH;
-use crate::theme::reaper_light;
-use crate::ui::LedgerButton;
-use crate::ui::body;
-use crate::ui::display;
-use crate::ui::foot_scrim;
-use crate::ui::gap;
+use crate::theme::KEY;
+use crate::theme::PAPER;
+use crate::theme::SCRIM;
+use crate::theme::Step;
+use crate::theme::UNBOUND;
+use crate::theme::class;
+use crate::theme::light;
+use crate::theme::seed_for;
+use crate::theme::space;
+use crate::theme::stroke;
+use crate::ui::fitted_title;
+use crate::ui::ink::Mark;
+use crate::ui::ink::Plate;
+use crate::ui::ink::Recipe;
+use crate::ui::kit::BackButton;
+use crate::ui::kit::Primary;
+use crate::ui::kit::StatRow;
+use crate::ui::kit::State;
+use crate::ui::kit::Surface;
+use crate::ui::kit::class_mark;
+use crate::ui::kit::divider;
+use crate::ui::kit::lamp;
+use crate::ui::kit::measure;
+use crate::ui::kit::rating_pips;
+use crate::ui::kit::stage_floor;
+use crate::ui::kit::stamp;
+use crate::ui::kit::steady;
 use crate::ui::label;
-use crate::ui::ledger_back;
-use crate::ui::ledger_row;
-use crate::ui::margin;
-use crate::widgets::reaper_stat_rows;
+use crate::ui::status_body;
 
 /// The shuffle turns for at least this long, however fast the keeper
 /// answers, so the draw has weight.
-const SUSPENSE: Duration = Duration::from_millis(1900);
+const SUSPENSE: Duration = Duration::from_millis(1800);
 
-/// How often the shuffle shows another name.
-const SHUFFLE: Duration = Duration::from_millis(90);
+/// Reduced-motion suspense: calm and brief without name strobing.
+const STEADY_SUSPENSE: Duration = Duration::from_millis(400);
+
+/// How often the shuffle prints another name (on twos × 2: 6 prints a
+/// second, readable and well below flicker thresholds).
+const SHUFFLE: Duration = Duration::from_millis(166);
 
 /// What the oath screen is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,31 +103,35 @@ fn moment_signal() -> RwSignal<Moment> {
 }
 
 /// Speaks the oath: asks the keeper to draw a reaper, and turns the shuffle
-/// for at least [`SUSPENSE`] meanwhile.
+/// for at least [`SUSPENSE`] meanwhile (without strobing under reduced motion).
 fn speak(game: Game, moment: RwSignal<Moment>) {
+	let reduced = steady();
+	let suspense = if reduced { STEADY_SUSPENSE } else { SUSPENSE };
 	moment.set(Moment::Turning(0));
-	platform::spawn(async move {
-		let mut index = 0;
-		let mut turned = Duration::ZERO;
-		while turned < SUSPENSE && matches!(moment.get_untracked(), Moment::Turning(_)) {
-			if !platform::sleep(SHUFFLE).await {
-				break;
+	if !reduced {
+		platform::spawn(async move {
+			let mut index = 0;
+			let mut turned = Duration::ZERO;
+			while turned < suspense && matches!(moment.get_untracked(), Moment::Turning(_)) {
+				if !platform::sleep(SHUFFLE).await {
+					break;
+				}
+				turned += SHUFFLE;
+				index = (index + 7) % REAPER_GIVEN_NAMES.len();
+				// A refusal may have stopped the shuffle while it slept.
+				if matches!(moment.get_untracked(), Moment::Turning(_)) {
+					moment.set(Moment::Turning(index));
+				}
 			}
-			turned += SHUFFLE;
-			index = (index + 7) % REAPER_GIVEN_NAMES.len();
-			// A refusal may have stopped the shuffle while it slept.
-			if matches!(moment.get_untracked(), Moment::Turning(_)) {
-				moment.set(Moment::Turning(index));
-			}
-		}
-	});
+		});
+	}
 	game.change(
 		|keeper| async move { keeper.take_oath().await },
 		move |bound| {
 			if bound {
-				platform::thud();
 				platform::spawn(async move {
-					platform::sleep(SUSPENSE).await;
+					platform::sleep(suspense).await;
+					platform::thud();
 					moment.set(Moment::Drawn);
 				});
 			} else {
@@ -117,127 +143,298 @@ fn speak(game: Game, moment: RwSignal<Moment>) {
 
 fn reading(game: Game, moment: RwSignal<Moment>, turning: Option<usize>) -> Element {
 	let words = use_l10n();
-	let mut column = View().class(format!(
-		"flex-1 min-h-screen w-full {CONTENT_WIDTH} self-center px-7 pt-safe-offset-2 pb-safe-offset-7"
-	));
-	column = match turning {
-		None => column.child(ledger_back(None)),
-		Some(_) => column.child(gap(48)),
-	};
-	column = column
-		.child(View().class("flex-1"))
-		.child(margin(words.oath_overline()))
-		.child(gap(12));
-	column = match turning {
-		Some(index) => {
-			column.child(display(REAPER_GIVEN_NAMES[index], 64, ASH).test_id("oath-shuffle"))
+	let reduced = steady();
+	let mut top = View().class("w-full min-h-[44px]");
+	if turning.is_none() {
+		top = top.child(BackButton::new().back_or_home());
+	}
+
+	let body_section = match turning {
+		Some(index) if !reduced => {
+			View()
+				.class("w-full gap-3")
+				.child(label(words.oath_overline(), Step::S2.size(), ASH))
+				.child(
+					fitted_title(REAPER_GIVEN_NAMES[index], measure(), Step::S7, PAPER)
+						.test_id("oath-shuffle"),
+				)
 		}
-		None => {
-			column
-				.child(display(words.oath_title(), 44, BONE))
-				.child(gap(18))
-				.child(body(words.oath_body(), 15, ASH))
-		}
-	};
-	let column = column.child(gap(34)).child(match turning {
 		Some(_) => {
-			LedgerButton::new(words.oath_turning())
-				.test_id("oath-speak")
-				.disabled()
+			View()
+				.class("w-full gap-3")
+				.child(label(words.oath_overline(), Step::S2.size(), ASH))
+				.child(
+					status_body(words.oath_turning(), Step::S4.size(), PAPER)
+						.test_id("oath-shuffle"),
+				)
 		}
 		None => {
-			LedgerButton::new(words.oath_speak())
+			View()
+				.class("w-full gap-3")
+				.child(label(words.oath_overline(), Step::S2.size(), ASH))
+				.child(fitted_title(words.oath_title(), measure(), Step::S7, PAPER))
+				.child(crate::ui::aside(words.oath_body()))
+		}
+	};
+
+	let action = match turning {
+		Some(_) => {
+			Primary::new(words.oath_turning(), UNBOUND)
+				.state(State::Busy)
+				.test_id("oath-speak")
+				.print()
+		}
+		None => {
+			Primary::new(words.oath_speak(), UNBOUND)
 				.test_id("oath-speak")
 				.on_press(move || speak(game, moment))
 		}
-	});
-	ScrollView().class("flex-1 w-full").child(column)
-}
-
-/// The reaper the shuffle drew, shown for the first time.
-fn drawn(player: &PlayerState) -> Element {
-	let words = use_l10n();
-	let genome = player.genome();
-	let light = reaper_light(&genome);
-	let reaper_class = genome.reaper_class;
-	let rising = |delay: u32, element: Element| {
-		element.class(format!(
-			"starting:opacity-0 transition-opacity duration-700 delay-[{delay}ms]"
-		))
 	};
-	let Some(weapon) = player.weapon() else {
-		return View();
-	};
-
-	let mut details = View()
-		.child(reaper_stat_rows(reaper_class.stats(), light))
-		.child(ledger_row(
-			perk_name(&*words, reaper_class.perk()),
-			weapon_name(&*words, reaper_class.weapon()),
-			false,
-		));
-	if genome.omen != Omen::None {
-		details = details.child(ledger_row(
-			words.oath_omen(),
-			omen_name(&*words, genome.omen),
-			true,
-		));
-	}
 
 	View()
-		.class("flex-1 h-full w-full")
-		.test_id("oath-drawn")
-		.child(
-			View()
-				.class("relative w-full h-[46vh] min-h-[260px] shrink-0")
-				.child(rising(
-					0,
-					View()
-						.class("absolute inset-0")
-						.child(reaper_stage(&ReaperStageProps {
-							turns_on_its_own: true,
-							..ReaperStageProps::new(genome, weapon, player.outfit())
-						})),
-				))
-				.child(foot_scrim(38, 0xFF))
-				.child(
-					View()
-						.enabled(false)
-						.class(format!(
-							"absolute left-0 right-0 top-0 w-full {CONTENT_WIDTH} self-center px-7 pt-safe-offset-4"
-						))
-						.child(rising(700, margin(words.oath_drawn_overline()))),
-				),
-		)
+		.class(format!(
+			"flex-1 min-h-screen w-full {}",
+			class::VIGIL_BG
+		))
 		.child(
 			ScrollView().class("flex-1 w-full").child(
 				View()
 					.class(format!(
-						"w-full {CONTENT_WIDTH} self-center px-7 pt-3 pb-safe-offset-7"
+						"flex-1 min-h-screen w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-2 pb-safe-offset-8 gap-6",
+						space::COLUMN_OUTER,
+						space::MARGIN
 					))
-					.child(rising(
-						1100,
-						label(class_name(&*words, reaper_class), 13, light),
-					))
-					.child(gap(8))
-					.child(rising(
-						1300,
-						display(genome.name(), 40, BONE).test_id("oath-name"),
-					))
-					.child(gap(10))
-					.child(rising(
-						1500,
-						body(class_line(&*words, reaper_class), 15, ASH),
-					))
-					.child(gap(14))
-					.child(rising(1650, details))
-					.child(gap(22))
-					.child(rising(
-						1700,
-						LedgerButton::new(words.oath_enter())
-							.test_id("oath-enter")
-							.on_press(home),
-					)),
+					.child(top)
+					.child(unborn_stage(turning.is_some()))
+					.child(body_section)
+					.child(View().class("w-full pt-2").child(action)),
 			),
+		)
+}
+
+/// The unlit veil disc waiting on the stage floor before the oath ignites
+/// the drawn reaper's class light in the same circle.
+fn unborn_stage(turning: bool) -> Element {
+	let seed = seed_for("oath-veil");
+	let outer = Recipe::twice(Mark::circle(110.0, 110.0, 92.0), seed);
+	let inner = Recipe::once(Mark::circle(110.0, 110.0, 74.0), seed.wrapping_add(2));
+	let mut plate = Plate::new(220.0, 220.0).fill(
+		&Recipe::once(Mark::waxing(110.0, 110.0, 88.0, 1.0), 0),
+		SCRIM,
+	);
+	if turning {
+		plate = plate
+			.stroke(&outer, PAPER, stroke::PRIMARY)
+			.stroke(&inner, ASH, stroke::SLIP);
+	} else {
+		plate = plate
+			.dashed(&outer, ASH, stroke::SLIP, 7.0, 6.0)
+			.stroke(&inner, KEY, stroke::CARD);
+	}
+	View()
+		.class("relative flex-1 min-h-[240px] w-full items-center justify-center")
+		.aria_hidden(true)
+		.child(
+			View()
+				.class("relative w-[220px] h-[220px] items-center justify-center")
+				.child(plate.sized())
+				.child(
+					View()
+						.class("absolute inset-0 items-center justify-center")
+						.child(crate::brand::reapers_mark(76, false)),
+				),
+		)
+		.child(stage_floor(seed.wrapping_add(7)))
+}
+
+/// The reaper the shuffle drew, stepping out before its lamp in its own
+/// class light for the first time — no gradient scrim and no words overlaid
+/// on the 3D stage.
+#[allow(
+	clippy::too_many_lines,
+	reason = "one reveal ledger, read top to bottom"
+)]
+fn drawn(player: &PlayerState) -> Element {
+	let words = use_l10n();
+	let genome = player.genome();
+	let reaper_class = genome.reaper_class;
+	let spot = light(reaper_class);
+	let reduced = steady();
+	let rise = |delay: u32, element: Element| {
+		if reduced {
+			element
+		} else {
+			element.class(format!(
+				"starting:translate-y-[8px] transition-transform duration-[333ms] ease-out delay-[{delay}ms]"
+			))
+		}
+	};
+	let Some(weapon) = player.weapon() else {
+		return View();
+	};
+	let stats = reaper_class.stats();
+	let (vw, vh) = platform::viewport();
+	let pinned_stage = vh >= 560.0;
+	let stage_height = if pinned_stage {
+		(vh as f32 * 0.36).max(200.0)
+	} else {
+		180.0
+	};
+	let lamp_radius = (stage_height * 0.28)
+		.min(vw as f32 * 0.30)
+		.min(108.0)
+		.round();
+	let name_width = (measure() - 88.0).max(160.0);
+
+	let mut details = View()
+		.class("w-full gap-1")
+		.child(rating_pips(
+			words.sanctum_stat_strike(),
+			stats.strike as u8,
+			5,
+			spot,
+			Surface::Vigil,
+			seed_for("oath-strike"),
+		))
+		.child(rating_pips(
+			words.sanctum_stat_reach(),
+			stats.reach as u8,
+			5,
+			spot,
+			Surface::Vigil,
+			seed_for("oath-reach"),
+		))
+		.child(rating_pips(
+			words.sanctum_stat_capture(),
+			stats.capture as u8,
+			5,
+			spot,
+			Surface::Vigil,
+			seed_for("oath-capture"),
+		))
+		.child(rating_pips(
+			words.sanctum_stat_resilience(),
+			stats.resilience as u8,
+			5,
+			spot,
+			Surface::Vigil,
+			seed_for("oath-resilience"),
+		))
+		.child(
+			View()
+				.class("w-full pt-2 gap-1")
+				.child(
+					StatRow::new(
+						words.oath_weapon(),
+						weapon_name(&*words, reaper_class.weapon()),
+					)
+					.view(),
+				)
+				.child(
+					StatRow::new(words.oath_perk(), perk_name(&*words, reaper_class.perk()))
+						.unruled()
+						.view(),
+				)
+				.child(crate::ui::aside(perk_line(&*words, reaper_class.perk()))),
+		);
+	if genome.omen != Omen::None {
+		details = details
+			.child(
+				View()
+					.class("w-full pt-1")
+					.child(divider(seed_for("oath-omen-rule"))),
+			)
+			.child(
+				StatRow::new(words.oath_omen(), omen_name(&*words, genome.omen))
+					.unruled()
+					.view(),
+			);
+	}
+
+	let calling_line = words.roster_light(
+		class_name(&*words, reaper_class),
+		light_name(&*words, reaper_class),
+	);
+
+	let stage_class = if pinned_stage {
+		"relative w-full h-[36vh] min-h-[200px] shrink-0 overflow-hidden"
+	} else {
+		"relative w-full h-[180px] min-h-[180px] shrink-0 overflow-hidden"
+	};
+	let stage = View()
+		.class(stage_class)
+		.child(
+			View()
+				.class("absolute inset-0 items-center justify-center")
+				.aria_hidden(true)
+				.child(lamp(lamp_radius, 0.0, spot, seed_for("oath-lamp"))),
+		)
+		.child(stage_floor(seed_for("oath-floor")))
+		.child(reaper_stage(&ReaperStageProps {
+			turns_on_its_own: true,
+			..ReaperStageProps::new(genome, weapon, player.outfit())
+		}));
+
+	let sheet_body = View()
+		.class(format!(
+			"w-full max-w-[{}px] self-center px-[{}px] pt-2 pb-4 gap-3",
+			space::COLUMN_OUTER,
+			space::MARGIN
+		))
+		.child(rise(
+			0,
+			label(words.oath_drawn_overline(), Step::S2.size(), ASH),
+		))
+		.child(rise(
+			83,
+			View()
+				.class("w-full flex-row items-center justify-between gap-3")
+				.child(
+					View()
+						.class("flex-1 min-w-0 gap-1")
+						.child(
+							View()
+								.class("flex-row items-center gap-2")
+								.child(class_mark(spot, seed_for("oath-class")))
+								.child(label(&calling_line, Step::S2.size(), PAPER)),
+						)
+						.child(
+							fitted_title(genome.name(), name_width, Step::S7, PAPER)
+								.test_id("oath-name"),
+						),
+				)
+				.child(stamp(
+					&crate::theme::roman_numeral(player.level()),
+					spot,
+					seed_for(&genome.name()),
+				)),
+		))
+		.child(rise(
+			166,
+			crate::ui::aside(class_line(&*words, reaper_class)),
+		))
+		.child(divider(seed_for("oath-divider")))
+		.child(rise(249, details));
+
+	View()
+		.class(format!("flex-1 min-h-screen w-full {}", class::VIGIL_BG))
+		.test_id("oath-drawn")
+		.child(
+			ScrollView()
+				.class("flex-1 min-h-[120px] w-full")
+				.child(View().class("w-full").child(stage).child(sheet_body)),
+		)
+		.child(
+			View()
+				.class(format!(
+					"w-full max-w-[{}px] self-center shrink-0 px-[{}px] pt-2 pb-safe-offset-4",
+					space::COLUMN_OUTER,
+					space::MARGIN
+				))
+				.child(
+					Primary::new(words.oath_enter(), spot)
+						.test_id("oath-enter")
+						.on_press(home),
+				),
 		)
 }

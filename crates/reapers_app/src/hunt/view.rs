@@ -45,6 +45,8 @@ use super::hud::at_top;
 use super::hud::banner_for;
 use super::hud::knock_for;
 use super::hud::leave_button;
+use super::hud::leave_rule;
+use super::hud::leave_spacer;
 use super::hud::paper_slip;
 use super::hud::status;
 use super::hud::status_view;
@@ -79,20 +81,13 @@ use crate::seams::HuntViewProps;
 use crate::seams::viewmodel_marks;
 use crate::seams::viewmodel_view;
 use crate::theme::ASH;
-use crate::theme::BONE;
 use crate::theme::KEY;
-use crate::theme::Rgb;
 use crate::theme::Step;
 use crate::theme::roman_numeral;
-use crate::ui::LedgerButton;
 use crate::ui::body;
-use crate::ui::display;
 use crate::ui::figure;
-use crate::ui::gap;
 use crate::ui::kit::Slip;
 use crate::ui::label;
-use crate::ui::ledger_row;
-use crate::ui::ledger_step;
 
 /// How long acquisition gets before the player is offered another way in.
 /// In practice this includes the time before the first light can hang.
@@ -237,8 +232,6 @@ pub struct HuntState {
 	fingerprint: u64,
 	/// When the screen was last drawn, in the view's seconds.
 	redrawn_at: f64,
-	/// The hunt's light: its husk's eyes.
-	pub light: Rgb,
 	/// The view's size in layout units.
 	pub size: (f64, f64),
 	/// The room drawn by hand the hunt is played in, with
@@ -342,14 +335,10 @@ fn words() -> &'static dyn Messages {
 	crate::app::messages()
 }
 
-fn light_of(brief: &HuntBrief) -> Rgb {
-	let accent = reapers_rules::NftLook::of(&brief.nft).accent;
-	Rgb((accent >> 16) as u8, (accent >> 8) as u8, accent as u8)
-}
-
 impl HuntState {
 	fn new(props: &HuntViewProps) -> Self {
 		let size = platform::viewport();
+		let game = reactive_graph::owner::use_context::<crate::state::Game>();
 		// The native apps ask for the camera's picture behind the hunt; with
 		// no session to give it, it draws as the browser's does.
 		let mut arena = Arena::new(
@@ -360,13 +349,16 @@ impl HuntState {
 			cfg!(feature = "native"),
 		);
 		arena.height = size.1;
-		arena.spot = crate::ink::light(props.brief.loadout.reaper_class);
+		arena.spot = if game.is_some() {
+			crate::ui::light()
+		} else {
+			crate::ink::light(props.brief.loadout.reaper_class)
+		};
 		let shared = Shared {
 			environment: arena.environment.clone(),
 			scene: Some(arena.scene.id().0),
 			..Shared::default()
 		};
-		let game = reactive_graph::owner::use_context::<crate::state::Game>();
 		let prefs = game.map(|game| game.prefs());
 		let teacher = props.brief.is_practice().then(Teacher::default);
 		if teacher.is_some()
@@ -410,7 +402,6 @@ impl HuntState {
 			drawn: crate::ui::lasting(|| RwSignal::new(0)),
 			fingerprint: 0,
 			redrawn_at: f64::NEG_INFINITY,
-			light: light_of(&props.brief),
 			size,
 			room: crate::dev::drawn_room::room(),
 			overlay: None,
@@ -1212,12 +1203,9 @@ impl HuntState {
 		if let Some(controller) = &self.arena.controller {
 			let sim = controller.sim();
 			let husk = sim.pose();
-			let mut open_mask = 0_u16;
-			for index in 0..sim.vessel().seals().len() {
-				if sim.seal_open(index) {
-					open_mask |= 1 << index;
-				}
-			}
+			let open_mask = (0..sim.vessel().seals().len()).fold(0_u16, |mask, index| {
+				mask | (u16::from(sim.seal_open(index)) << index)
+			});
 			(
 				std::mem::discriminant(&controller.pause_status()),
 				std::mem::discriminant(&sim.phase()),
@@ -1238,6 +1226,7 @@ impl HuntState {
 				sim.dive_charges(),
 				sim.art_charges(),
 				sim.orb_block().map(|b| std::mem::discriminant(&b)),
+				controller.orb_held(),
 				sim.husk_hidden(),
 				open_mask,
 				coarse(husk.position.x),
@@ -1417,9 +1406,9 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 	match &state.stage {
 		Stage::Tracing(trace) => {
 			if let Some(direction) = state.unseen_practice_place() {
-				sigil(&mut marks, &lens, &place_trace(direction), state.light);
+				sigil(&mut marks, &lens, &place_trace(direction), state.arena.spot);
 			} else {
-				sigil(&mut marks, &lens, trace, state.light);
+				sigil(&mut marks, &lens, trace, state.arena.spot);
 			}
 		}
 		Stage::Fighting => {
@@ -1485,7 +1474,7 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 
 /// The way out of a hunt that is still being traced, over its marks.
 fn scan_leave(words: &dyn Messages, audio: Option<crate::state::Game>) -> Element {
-	View().class("absolute left-4 top-0 pt-safe").child(
+	View().class("absolute left-5 top-0 pt-safe").child(
 		View()
 			.class("pt-5")
 			.child(leave_button(words, move || retreat(audio))),
@@ -1569,8 +1558,10 @@ fn fighting(state: &HuntState) -> Element {
 			weapon: state.brief.loadout.weapon.kind,
 			spot: state.arena.spot,
 			aim: pose.forward,
+			orb_held: controller.orb_held(),
 			touchable: !controller.plays_itself(),
 			on_fire: fire,
+			on_orb: toggle_orb,
 			on_slot: select_slot,
 		};
 		screen = screen.child(super::controls::controls(&*words, &thumbs));
@@ -1596,8 +1587,23 @@ fn fire() {
 	});
 }
 
+/// Toggles holding/releasing ORB for keyboard and assistive-technology activation.
+fn toggle_orb() {
+	if crate::render::pointer::consume_orb_pointer_click() {
+		return;
+	}
+	platform::tap();
+	with_hunt(|hunt| {
+		if let Some(controller) = hunt.arena.controller.as_mut() {
+			let held = controller.orb_held();
+			controller.hold_orb(!held);
+		}
+	});
+}
+
 /// Draws the weapon in `slot`.
 fn select_slot(slot: usize) {
+	platform::tap();
 	with_hunt(|hunt| {
 		if let Some(controller) = hunt.arena.controller.as_mut() {
 			controller.select(slot);
@@ -1610,10 +1616,11 @@ fn scan(state: &HuntState, trace: &SigilTrace) -> Element {
 	let practice = state.brief.is_practice();
 	let guidance = scan_line(&*words, state, trace);
 	// The way out stands over the sigil, at this slip's left.
-	let mut column = View().class("flex-1 min-w-0 gap-[2px]").child(
+	let mut column = View().class("flex-1 min-w-0 gap-1").child(
 		View()
 			.class("flex-row items-center gap-2")
-			.child(View().class("flex-1 min-w-0").child(display(
+			.child(View().class("flex-1 min-w-0").child(crate::ui::heading(
+				1,
 				if practice {
 					words.practice_scan_title()
 				} else {
@@ -1653,9 +1660,9 @@ fn scan(state: &HuntState, trace: &SigilTrace) -> Element {
 	View().class("absolute inset-0").child(at_top(
 		View().class("px-4 pt-3").child(
 			paper_slip("hunt-scan")
-				.class("flex-row pr-3 py-2")
+				.class("flex-row items-center pl-1 pr-3 py-2 gap-2")
 				.test_id("hunt-scan-panel")
-				.child(View().class("w-[48px] h-[48px]"))
+				.child(leave_spacer())
 				.child(column),
 		),
 	))
@@ -1821,13 +1828,15 @@ fn aligning(state: &HuntState) -> Element {
 	View().class("absolute inset-0").child(at_top(
 		View().class("px-4 pt-3").child(
 			paper_slip("hunt-scan")
-				.class("flex-row items-center pr-3 py-2")
+				.class("flex-row items-center pl-1 pr-3 py-2 gap-2")
 				.test_id("hunt-aligning")
 				.child(leave_button(&*words, move || retreat(audio)))
+				.child(leave_rule())
 				.child(
 					View()
-						.class("flex-1 min-w-0 gap-[2px]")
-						.child(display(
+						.class("flex-1 min-w-0 gap-1")
+						.child(crate::ui::heading(
+							1,
 							if practice {
 								words.practice_scan_title()
 							} else {
@@ -1845,88 +1854,196 @@ fn aligning(state: &HuntState) -> Element {
 	))
 }
 
-/// What stands between the player and the hunt: which husk it is, and the
-/// one thing to remember before raising the phone.
+/// Whether the hunt briefing's step-by-step guide is expanded.
+fn guide_open() -> RwSignal<bool> {
+	thread_local! {
+		static OPEN: RwSignal<bool> = crate::ui::lasting(|| RwSignal::new(false));
+	}
+	OPEN.with(|open| *open)
+}
+
+const fn rarity_pips(rarity: reapers_rules::Rarity) -> u8 {
+	match rarity {
+		reapers_rules::Rarity::Common => 1,
+		reapers_rules::Rarity::Uncommon => 2,
+		reapers_rules::Rarity::Rare => 3,
+		reapers_rules::Rarity::Epic => 4,
+	}
+}
+
+/// What stands between the player and the hunt: opaque vigil page with the
+/// husk's portrait and rarity pips, tactical summary rows, a collapsible
+/// step-by-step guide so the primary button is never buried, and a pinned
+/// "Raise the blade" primary CTA.
+#[allow(
+	clippy::too_many_lines,
+	reason = "one briefing screen, read top to bottom"
+)]
 fn briefing(state: &HuntState, props: &HuntViewProps) -> Element {
 	let words = use_l10n();
 	let brief = state.brief;
 	let audio = state.audio;
-	let mut column = View()
-		.class("w-full max-w-[520px] self-center px-7 pt-2 pb-7")
-		.child(
-			Pressable(words.common_back().to_owned())
-				.class("min-w-[48px] min-h-[48px] justify-center self-start")
-				.test_id("ledger-back")
-				.on_press(move || {
-					platform::tap();
-					retreat(audio);
-				})
-				.child(label("←", 13, BONE)),
-		)
-		.child(gap(18))
-		.child(label(
-			if brief.is_practice() {
-				words.hunt_practice_label()
-			} else {
-				words.hunt_sighted_label()
-			},
-			12,
-			ASH,
-		))
-		.child(gap(10))
-		.child(display(brief.nft.title(), 40, BONE))
-		.child(gap(18));
-	// The whole of a hunt, in the order it happens. A practice draws its
-	// stray out with one light rather than a rarity's sigil.
+	let spot = crate::ui::light();
+	let guide = guide_open();
+	let expanded = guide.get();
+	let seed = crate::theme::seed_for(&brief.nft.id());
+
 	let first = if brief.is_practice() {
 		words.hunt_practice_how()
 	} else {
 		words.hunt_how_sigil()
 	};
-	for (step, line) in [
-		first,
-		words.hunt_how_stalk(),
-		words.hunt_how_fire(),
-		words.hunt_how_weapons(),
-		words.hunt_how_hold(),
-		words.hunt_how_charge(),
-		words.hunt_how_capture(),
-	]
-	.into_iter()
-	.enumerate()
-	{
-		column = column.child(ledger_step(&roman_numeral(step as i64 + 1), line));
+	let title_room = (crate::ui::kit::measure() - 80.0).max(160.0);
+
+	let mut column = View()
+		.class(format!(
+			"w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-2 pb-6 gap-4",
+			crate::theme::space::COLUMN_OUTER,
+			crate::theme::space::MARGIN
+		))
+		.child(crate::ui::kit::BackButton::new().on_press(move || retreat(audio)))
+		.child(
+			View()
+				.class("w-full flex-row items-center gap-4")
+				.child(View().aria_hidden(true).child(crate::seams::husk_portrait(
+					crate::seams::HuskPortraitProps {
+						nft: brief.nft,
+						size: 64,
+						spent: false,
+					},
+				)))
+				.child(
+					View()
+						.class("flex-1 min-w-0 gap-1")
+						.child(label(
+							if brief.is_practice() {
+								words.hunt_practice_label()
+							} else {
+								words.hunt_sighted_label()
+							},
+							Step::S2.size(),
+							ASH,
+						))
+						.child(crate::ui::fitted_title(
+							brief.nft.title(),
+							title_room,
+							Step::S7,
+							crate::theme::PAPER,
+						))
+						.child(
+							View()
+								.class("flex-row items-center gap-2")
+								.child(crate::ui::kit::pips(rarity_pips(brief.nft.rarity()), seed))
+								.child(label(
+									crate::lookups::rarity_name(&*words, brief.nft.rarity()),
+									Step::S1.size(),
+									ASH,
+								)),
+						),
+				),
+		)
+		.child(crate::ui::aside(words.hunt_safety()))
+		.child(
+			View()
+				.class("w-full gap-1 pt-1")
+				.child(
+					crate::ui::kit::StatRow::new(
+						words.vault_ward(),
+						brief.nft.rarity().ward().to_string(),
+					)
+					.view(),
+				)
+				.child(
+					crate::ui::kit::StatRow::new(
+						words.oath_weapon(),
+						crate::lookups::weapon_name(&*words, brief.loadout.weapon.kind),
+					)
+					.view(),
+				),
+		);
+
+	let mut guide_section = View().class("w-full").child(
+		crate::ui::kit::Row::new(words.hunt_how_title())
+			.disclosure(expanded)
+			.test_id("hunt-how-toggle")
+			.on_press(move || guide.update(|open| *open = !*open)),
+	);
+	if expanded {
+		let mut steps = View().class("w-full pt-2 gap-1");
+		for (step, line) in [
+			first,
+			words.hunt_how_stalk(),
+			words.hunt_how_fire(),
+			words.hunt_how_weapons(),
+			words.hunt_how_hold(),
+			words.hunt_how_charge(),
+			words.hunt_how_capture(),
+		]
+		.into_iter()
+		.enumerate()
+		{
+			steps = steps
+				.child(crate::ui::kit::StepRow::new(roman_numeral(step as i64 + 1), line).view());
+		}
+		guide_section = guide_section.child(steps);
 	}
-	column = column
-		.child(gap(10))
-		.child(body(words.hunt_safety(), 14, ASH))
-		.child(gap(16));
+	column = column.child(guide_section);
+
 	column = match props.on_difficulty.clone() {
 		Some(cycle) => {
+			let current = difficulty_name(&*words, state.difficulty);
 			column.child(
-				LedgerButton::new(words.hunt_difficulty())
-					.detail(difficulty_name(&*words, state.difficulty))
-					.quiet()
-					.test_id("hunt-difficulty")
-					.on_press(move || cycle()),
+				View()
+					.class(
+						"relative w-full min-h-[56px] flex-row items-center justify-between gap-3 py-2",
+					)
+					.child(body(
+						words.hunt_difficulty(),
+						Step::S4.size(),
+						crate::theme::PAPER,
+					))
+					.child(
+						crate::ui::kit::Chip::new(current, false, spot)
+							.action()
+							.accessibility_label(format!("{}: {current}", words.hunt_difficulty()))
+							.test_id("hunt-difficulty")
+							.on_press(move || cycle()),
+					)
+					.child(View().class("absolute left-0 right-0 bottom-[-2px]").child(
+						crate::ui::kit::divider(crate::theme::seed_for(words.hunt_difficulty())),
+					)),
 			)
 		}
 		None => {
-			column.child(ledger_row(
-				words.hunt_difficulty(),
-				difficulty_name(&*words, state.difficulty),
-				false,
-			))
+			column.child(
+				crate::ui::kit::StatRow::new(
+					words.hunt_difficulty(),
+					difficulty_name(&*words, state.difficulty),
+				)
+				.view(),
+			)
 		}
 	};
-	column = column.child(gap(18)).child(
-		LedgerButton::new(words.hunt_begin())
-			.test_id("hunt-begin")
-			.on_press(|| with_hunt_camera(HuntState::begin)),
-	);
-	ScrollView()
-		.class("absolute inset-0 pt-safe pb-safe bg-[#16121ad1]")
-		.child(column)
+
+	View()
+		.class(format!(
+			"absolute inset-0 flex-1 {}",
+			crate::theme::class::VIGIL_BG
+		))
+		.child(ScrollView().class("flex-1 w-full").child(column))
+		.child(
+			View()
+				.class(format!(
+					"w-full max-w-[{}px] self-center shrink-0 px-[{}px] pt-2 pb-safe-offset-4",
+					crate::theme::space::COLUMN_OUTER,
+					crate::theme::space::MARGIN
+				))
+				.child(
+					crate::ui::kit::Primary::new(words.hunt_begin(), spot)
+						.test_id("hunt-begin")
+						.on_press(|| with_hunt_camera(HuntState::begin)),
+				),
+		)
 }
 
 #[cfg(test)]

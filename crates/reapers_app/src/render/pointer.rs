@@ -5,7 +5,49 @@
 //! canvas they land on, even under the words laid over it. Native hosts send
 //! their scene view's touches through a separate stream from model events.
 
+use std::cell::Cell;
+
 use leptoskit::scene3d::SceneId;
+
+thread_local! {
+	/// Set when a pointer gesture ends an ORB press-and-hold so the trailing
+	/// synthetic click on `<button data-testid="hunt-orb">` does not immediately
+	/// re-toggle `orb_held` back on. Keyboard activation never sets this flag.
+	static SUPPRESS_ORB_CLICK: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Records that a pointer gesture just released a held ORB so any synthetic
+/// click emitted immediately after pointer-up is ignored by `toggle_orb`.
+/// On web, clears itself on the next macrotask so dragging off the button
+/// (where no synthetic click fires) can never swallow a later keyboard press.
+pub fn mark_orb_pointer_release() {
+	#[cfg(any(test, all(target_arch = "wasm32", feature = "web")))]
+	SUPPRESS_ORB_CLICK.with(|flag| flag.set(true));
+	#[cfg(all(target_arch = "wasm32", feature = "web"))]
+	{
+		if let Some(window) = web_sys::window() {
+			use wasm_bindgen::JsCast;
+			use wasm_bindgen::closure::Closure;
+			let clear = Closure::once_into_js(|| {
+				SUPPRESS_ORB_CLICK.with(|flag| flag.set(false));
+			});
+			let _ = window
+				.set_timeout_with_callback_and_timeout_and_arguments_0(clear.unchecked_ref(), 50);
+		}
+	}
+}
+
+/// Clears any pending ORB click suppression when a fresh non-pointer interaction
+/// or press begins.
+pub fn clear_orb_pointer_release() {
+	SUPPRESS_ORB_CLICK.with(|flag| flag.set(false));
+}
+
+/// Consumes a pending pointer-release flag; returns `true` when the caller
+/// should ignore a trailing synthetic click from a touch/mouse ORB hold.
+pub fn consume_orb_pointer_click() -> bool {
+	SUPPRESS_ORB_CLICK.with(|flag| flag.replace(false))
+}
 
 /// What a finger did on a scene.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,7 +98,7 @@ mod web {
 			.and_then(|window| window.document())
 			.and_then(|document| {
 				document
-					.query_selector("[aria-modal=\"true\"]")
+					.query_selector("[aria-modal=\"true\"], dialog[open]")
 					.ok()
 					.flatten()
 			})
@@ -122,10 +164,18 @@ mod web {
 				return;
 			}
 			let (x, y) = (f64::from(event.client_x()), f64::from(event.client_y()));
-			// A press on a button over the scene is the button's.
-			let on_control = event
+			// A press on a button over the scene is the button's, except the
+			// ORB hold dial which uses press-and-hold pointer gestures while
+			// keeping its <button> for keyboard and screen-reader activation.
+			let target_el = event
 				.target()
-				.and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+				.and_then(|target| target.dyn_into::<web_sys::Element>().ok());
+			let on_orb = target_el
+				.as_ref()
+				.and_then(|element| element.closest("[data-testid=\"hunt-orb\"]").ok().flatten())
+				.is_some();
+			let on_control = target_el
+				.as_ref()
 				.and_then(|element| {
 					element
 						.closest("button, [role=button], input, a")
@@ -133,7 +183,7 @@ mod web {
 						.flatten()
 				})
 				.is_some();
-			if on_control {
+			if on_control && !on_orb {
 				return;
 			}
 			let Some((id, fx, fy)) = canvas_under(x, y) else {

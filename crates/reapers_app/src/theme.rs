@@ -147,15 +147,6 @@ pub const fn light(reaper_class: ReaperClass) -> Rgb {
 	}
 }
 
-// The ledger's names. Screens that are not yet rebuilt on the kit still
-// say them; each now prints in the Second Ink it stands for, and goes when
-// the last screen saying it does.
-
-/// Words and rules on a dark ground: [`PAPER`].
-pub const BONE: Rgb = PAPER;
-/// The darkest ground, under the hunt's words and the screens not yet on
-/// the vigil page: [`KEY`].
-pub const INK: Rgb = KEY;
 /// The interface light before any reaper is bound: [`PAPER`], since there
 /// is no spot until the oath prints one (§9, Oath).
 pub const UNBOUND: Rgb = PAPER;
@@ -181,16 +172,6 @@ pub mod class {
 	pub const KEY: &str = "text-[#16121a]";
 	/// Words in wound: on paper only.
 	pub const WOUND: &str = "text-[#b92a20]";
-	/// The ledger's name for the key ground.
-	pub const INK_BG: &str = KEY_BG;
-	/// The ledger's name for paper words.
-	pub const BONE: &str = PAPER;
-	/// The ledger's name for key words.
-	pub const INK: &str = KEY;
-	/// A rule or border that is barely there: paper at 18%.
-	pub const HAIRLINE_BORDER: &str = "border-[#ece3cf2e]";
-	/// A hairline drawn as a filled box: paper at 18%.
-	pub const HAIRLINE_BG: &str = "bg-[#ece3cf2e]";
 }
 
 /// The widest a column of content grows, so screens hold their shape on a
@@ -313,6 +294,7 @@ pub fn display_width(text: &str) -> f32 {
 /// fitted Display): its `step`, shrunk 1 pt at a time until it breaks
 /// into no more than two lines, and never below [`Step::S5`].
 pub fn fit_display(text: &str, width: f32, step: Step) -> u32 {
+	let target = (width * 0.92).max(40.0);
 	let words: Vec<f32> = text.split_whitespace().map(display_width).collect();
 	let space = display_width(" ");
 	let lines_at = |size: u32| {
@@ -321,7 +303,7 @@ pub fn fit_display(text: &str, width: f32, step: Step) -> u32 {
 		let mut line = 0.0;
 		for &word in &words {
 			let word = word * size;
-			if line > 0.0 && line + space * size + word > width {
+			if line > 0.0 && line + space * size + word > target {
 				lines += 1;
 				line = word;
 			} else if line > 0.0 {
@@ -329,7 +311,7 @@ pub fn fit_display(text: &str, width: f32, step: Step) -> u32 {
 			} else {
 				line = word;
 			}
-			if word > width {
+			if word > target {
 				// A word wider than the box would break mid-word: count it
 				// as a line too many.
 				lines += 2;
@@ -344,16 +326,22 @@ pub fn fit_display(text: &str, width: f32, step: Step) -> u32 {
 		.unwrap_or(floor)
 }
 
-/// The size a Display label sets at on one line `width` points wide: a
-/// button's or a stamp's word. Its `step`, shrunk 1 pt at a time, and never
-/// below [`Step::S5`]; a label still too long at s5 wraps.
-pub fn fit_display_line(text: &str, width: f32, step: Step) -> u32 {
+/// The largest size at or below `step` (and at least [`Step::S5`]) where
+/// `text` fits on a single line `width` points wide, or `None` if it would
+/// still wrap at [`Step::S5`].
+pub fn display_fits_line(text: &str, width: f32, step: Step) -> Option<u32> {
 	let em = display_width(text);
 	let floor = Step::S5.size();
 	(floor..=step.size().max(floor))
 		.rev()
 		.find(|&size| em * size as f32 <= width)
-		.unwrap_or(floor)
+}
+
+/// The size a Display label sets at on one line `width` points wide: a
+/// button's or a stamp's word. Its `step`, shrunk 1 pt at a time, and never
+/// below [`Step::S5`]; a label still too long at s5 wraps.
+pub fn fit_display_line(text: &str, width: f32, step: Step) -> u32 {
+	display_fits_line(text, width, step).unwrap_or(Step::S5.size())
 }
 
 /// The spacing scale. The bible gives its measures component by component;
@@ -379,8 +367,11 @@ pub mod space {
 
 	/// The side margin every screen keeps.
 	pub const MARGIN: u32 = S5;
-	/// The widest a column grows.
+	/// The widest an interior column of content grows (matching `kit::measure`).
 	pub const COLUMN: u32 = 520;
+	/// Outer `border-box` width of a column carrying `px-[20px]` side margins
+	/// so its interior measure equals [`COLUMN`] on tablets and desktop.
+	pub const COLUMN_OUTER: u32 = COLUMN + 2 * MARGIN;
 	/// The smallest touch target anywhere.
 	pub const TARGET: u32 = 44;
 	/// The primary button's height.
@@ -671,14 +662,6 @@ mod tests {
 			(class::ASH, format!("text-[{}]", ASH.hex())),
 			(class::KEY, format!("text-[{}]", KEY.hex())),
 			(class::WOUND, format!("text-[{}]", WOUND.hex())),
-			(
-				class::HAIRLINE_BORDER,
-				format!("border-[{}]", PAPER.hex_alpha(0.18)),
-			),
-			(
-				class::HAIRLINE_BG,
-				format!("bg-[{}]", PAPER.hex_alpha(0.18)),
-			),
 		];
 		for (class, expected) in pairs {
 			assert_eq!(class, expected);
@@ -811,15 +794,39 @@ mod tests {
 
 	#[test]
 	fn every_name_a_reaper_draws_fits_two_lines_in_the_sanctum() {
-		// A 390 pt phone less its margins, the level stamp and their gap.
-		const ROOM: f32 = 268.0;
+		// 390 pt and narrow 360 pt phones less margins (40), level stamp (72), and gap (12).
+		const ROOM_390: f32 = 266.0;
+		const ROOM_360: f32 = 236.0;
+		let lines_for = |name: &str, width: f32, size: u32| {
+			let space = display_width(" ") * size as f32;
+			let mut lines = 1usize;
+			let mut line = 0.0f32;
+			for word in name.split_whitespace() {
+				let w = display_width(word) * size as f32;
+				if line > 0.0 && line + space + w > width {
+					lines += 1;
+					line = w;
+				} else if line > 0.0 {
+					line += space + w;
+				} else {
+					line = w;
+				}
+			}
+			lines
+		};
 		for class in ReaperClass::ALL {
 			for given in REAPER_GIVEN_NAMES {
 				for epithet in reaper_epithets(class) {
 					let name = format!("{given} {epithet}");
 					// s5 is also what a name too long for two lines falls back to.
-					let size = fit_display(&name, ROOM, Step::S7);
-					assert!(size > Step::S5.size(), "{name}: {size}");
+					let size_390 = fit_display(&name, ROOM_390, Step::S7);
+					assert!(size_390 > Step::S5.size(), "{name} @390: {size_390}");
+					let size_360 = fit_display(&name, ROOM_360, Step::S7);
+					let lines_360 = lines_for(&name, ROOM_360, size_360);
+					assert!(
+						lines_360 <= 2,
+						"{name} @360 wrapped into {lines_360} lines at {size_360}pt"
+					);
 				}
 			}
 		}

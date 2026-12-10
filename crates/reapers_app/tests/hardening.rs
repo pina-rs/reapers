@@ -142,8 +142,11 @@ fn system_back_prioritizes_arrival_overlay_studio_book_hunt_and_history() {
 	assert_eq!(game.overlay.get_untracked(), None);
 
 	// Inside Studio with the Book of Becoming open, Back closes the book first,
-	// then leaves Studio on the second Back.
+	// then leaves Studio on the second Back. WidgetTester does not scroll, so
+	// widen the test viewport height to reach the ledger row at the foot of
+	// Studio (same pattern as `tests/studio.rs`).
 	navigation.navigate(Route::Studio);
+	tester.resize(390.0, 4000.0).expect("resize tall");
 	tester.pump();
 	tester
 		.tap(&Finder::test_id("studio-book-open"))
@@ -154,6 +157,7 @@ fn system_back_prioritizes_arrival_overlay_studio_book_hunt_and_history() {
 	tester.pump();
 	assert!(tester.find(&Finder::test_id("studio-view")).is_ok());
 	assert!(handle_system_back(game));
+	tester.resize(390.0, 844.0).expect("restore phone");
 	tester.pump();
 	assert_eq!(navigation.current(), Route::Index);
 

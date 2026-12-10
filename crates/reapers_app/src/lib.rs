@@ -44,7 +44,6 @@ pub mod studio;
 pub mod theme;
 pub mod ui;
 pub mod wallet;
-pub mod widgets;
 
 /// The browser adapter for the same tree.
 #[cfg(all(target_arch = "wasm32", feature = "web"))]

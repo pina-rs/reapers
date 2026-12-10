@@ -1,7 +1,9 @@
-//! The frame every screen is shown in: the page's ink, the slip for each
-//! simnet transaction as it lands, anything laid over the screen, and the
-//! arrival that opens the game.
+//! The frame every screen is shown in: the vigil page, the paper slip for
+//! each chain or simnet transaction as it lands, any modal sheet laid over
+//! the screen, and the arrival that opens the game.
 
+use leptoskit::native::Live;
+use leptoskit::native::Role;
 use leptoskit::prelude::*;
 
 use super::simnet;
@@ -15,41 +17,57 @@ use crate::lookups::simnet_instruction_name;
 use crate::state::Game;
 use crate::state::Overlay;
 use crate::state::Slip;
-use crate::theme::ASH;
-use crate::theme::BONE;
-use crate::theme::CONTENT_WIDTH;
+use crate::theme::KEY;
+use crate::theme::PAPER;
+use crate::theme::RAISED;
+use crate::theme::Step;
+use crate::theme::WOUND;
 use crate::theme::class;
+use crate::theme::motion;
 use crate::theme::seed_for;
 use crate::theme::short_address;
 use crate::theme::sol_amount;
-use crate::ui::LedgerButton;
+use crate::theme::space;
+use crate::theme::stroke;
 use crate::ui::body;
-use crate::ui::dialog;
-use crate::ui::display;
 use crate::ui::figure;
+use crate::ui::ink::Mark;
+use crate::ui::ink::Plate;
+use crate::ui::ink::Recipe;
+use crate::ui::kit::PaperSheet;
+use crate::ui::kit::Secondary;
+use crate::ui::kit::measure;
+use crate::ui::kit::steady;
 use crate::ui::label;
-use crate::ui::light;
-use crate::ui::sketch;
+use crate::ui::section_label;
 use crate::ui::wound_words;
 
 /// The frame around `children`, the matched route.
 pub fn frame(children: &Children) -> Element {
 	let game = Game::get();
-	// The frame is exactly the screen's height and each route owns its own
-	// scroll container, avoiding nested ScrollViews on 3D stages and AR views
-	// while keeping sheets, dialogs, and slips pinned to the viewport.
+	let overlay = game.overlay.get();
+	let arrived = game.arrived.get();
+	let background_inert = overlay.is_some() || !arrived;
+
+	// The frame is exactly the screen's height on the vigil page and each
+	// route owns its own scroll container, avoiding nested ScrollViews on
+	// 3D stages and AR views while keeping sheets and slips pinned.
+	let mut content = View()
+		.class("flex-1 w-full overflow-hidden")
+		.role(Role::Main)
+		.children(children.elements().iter().cloned());
+	if background_inert {
+		content = content.aria_hidden(true).enabled(false);
+	}
+
 	let mut root = View()
 		.class(format!(
 			"relative w-full h-screen overflow-hidden {} {}",
-			class::KEY_BG,
+			class::VIGIL_BG,
 			class::PAPER
 		))
-		.child(
-			View()
-				.class("flex-1 w-full overflow-hidden")
-				.children(children.elements().iter().cloned()),
-		);
-	if let Some(overlay) = game.overlay.get() {
+		.child(content);
+	if let Some(overlay) = overlay {
 		root = root.child(overlay_view(game, overlay));
 	}
 	// The slip sits over everything but the arrival, a sheet included, and
@@ -58,11 +76,14 @@ pub fn frame(children: &Children) -> Element {
 		root = root.child(
 			View()
 				.enabled(false)
-				.class("absolute left-0 right-0 top-0 items-center px-4 pt-safe-offset-2")
+				.class(format!(
+					"absolute left-0 right-0 top-0 items-center px-[{}px] pt-safe-offset-2",
+					space::MARGIN
+				))
 				.child(slip_view(&slip)),
 		);
 	}
-	if !game.arrived.get() {
+	if !arrived {
 		root = root.child(arrival());
 	}
 	root
@@ -98,24 +119,33 @@ fn overlay_view(game: Game, overlay: Overlay) -> Element {
 	}
 }
 
-/// Why a request did not go through, and the way out.
+/// Why a request did not go through, and the way out: a Second Ink paper
+/// sheet with a wound heading, key body copy, and a paper-polarity dismiss
+/// button.
 fn notice(game: Game, title: &str, text: &str) -> Element {
 	let words = use_l10n();
-	dialog(
-		game,
-		title,
+	PaperSheet::new(
+		seed_for(title),
 		vec![
-			wound_words(label(title, 11, BONE), 11),
-			display(text, 24, BONE),
-			View().class("h-2"),
-			LedgerButton::new(words.common_dismiss())
+			wound_words(
+				section_label(title, Step::S2.size(), WOUND),
+				Step::S2.size(),
+			),
+			body(text, Step::S4.size(), KEY),
+			View().class("h-1"),
+			Secondary::new(words.common_dismiss())
+				.on_paper()
 				.test_id("refusal-dismiss")
 				.on_press(move || game.overlay.set(None)),
 		],
 	)
+	.title(title)
+	.test_id("dialog")
+	.overlay(move || game.overlay.set(None))
 }
 
-/// One transaction, as a slip of paper pinned to the top of the screen.
+/// One transaction, as an opaque paper slip pinned to the top of the
+/// screen: key frame, key title, raised figures, and never small spot text.
 fn slip_view(slip: &Slip) -> Element {
 	let words = use_l10n();
 	let transaction = &slip.transaction;
@@ -143,48 +173,71 @@ fn slip_view(slip: &Slip) -> Element {
 			.to_owned(),
 		);
 	}
+	let width = measure();
+	let plate = Plate::new(width, 64.0).stroke(
+		&Recipe::twice(Mark::frame(width, 64.0, 2.5), seed_for("simnet-slip")),
+		KEY,
+		stroke::SLIP,
+	);
+	let header = format!(
+		"{} · {instruction}",
+		slip.cluster.map_or_else(
+			|| words.simnet_overline(),
+			|cluster| cluster_name(&*words, cluster)
+		)
+	);
+	let entrance = if steady() {
+		String::new()
+	} else {
+		format!(
+			"starting:translate-y-[-{}px] transition-transform duration-[{}ms] ease-out",
+			motion::RISE_PT,
+			motion::RISE_MS
+		)
+	};
 	View()
 		.class(format!(
-			"relative w-full {CONTENT_WIDTH} flex-row items-center gap-3 px-4 py-3 {}",
-			class::SCRIM_BG
+			"relative w-full max-w-[{}px] flex-row items-center gap-3 px-4 py-3 {} {entrance}",
+			space::COLUMN,
+			class::PAPER_BG
 		))
 		.test_id("simnet-slip")
-		.aria_live(leptoskit::native::Live::Polite)
-		.child(sketch(seed_for(&transaction.signature), BONE, 0.18))
+		.aria_live(Live::Polite)
+		.child(plate.over())
 		.child(
 			View()
-				.class("flex-1 gap-1")
-				.child(label(
-					&format!(
-						"{} · {instruction}",
-						slip.cluster.map_or_else(
-							|| words.simnet_overline(),
-							|cluster| cluster_name(&*words, cluster)
-						)
-					),
-					11,
-					light(),
-				))
-				.child(body(subject.join(" · "), 14, BONE))
-				.child(body(detail.join(" · "), 12, ASH)),
+				.class("flex-1 min-w-0 gap-1")
+				.child(label(&header, Step::S1.size(), RAISED))
+				.child(body(subject.join(" · "), Step::S3.size(), KEY))
+				.child(figure(detail.join(" · "), Step::S2.size(), RAISED)),
 		)
-		.child(figure(short_address(&transaction.signature), 12, ASH))
+		.child(View().class("shrink-0").child(figure(
+			short_address(&transaction.signature),
+			Step::S2.size(),
+			RAISED,
+		)))
 }
 
-/// The arrival: the mark at the launch screen's own position, and the name
-/// beneath it. The game beneath cannot be touched until it lifts.
+/// The arrival: the mark on the vigil page, and the name beneath it. The
+/// game beneath stays inert until it lifts.
 fn arrival() -> Element {
 	let words = use_l10n();
+	let title_motion = if steady() {
+		String::new()
+	} else {
+		"starting:opacity-0 transition-opacity duration-[320ms]".to_owned()
+	};
 	View()
 		.class(format!(
 			"absolute inset-0 items-center justify-center gap-6 {}",
-			class::KEY_BG
+			class::VIGIL_BG
 		))
 		.accessibility_label(words.app_title())
 		.test_id("arrival")
 		.child(reapers_mark(288, true))
 		.child(
-			display(words.app_title(), 42, BONE)
-				.class("starting:opacity-0 transition-opacity duration-700"),
+			crate::ui::display_words(words.app_title(), Step::S7.size(), PAPER)
+				.class(title_motion)
+				.aria_hidden(true),
 		)
 }

@@ -92,13 +92,6 @@ impl Harness {
 		self.settle();
 	}
 
-	fn toggle(&mut self, id: &str, checked: bool) {
-		self.tester
-			.toggle(&Finder::test_id(id), checked)
-			.unwrap_or_else(|error| panic!("{id}: {error:?}\n{}", self.tester.tree()));
-		self.settle();
-	}
-
 	fn slide(&mut self, id: &str, value: f64) {
 		self.tester
 			.set_slider_value(&Finder::test_id(id), value)
@@ -147,13 +140,13 @@ fn customization_and_progression_change_the_stage_and_never_the_books() {
 	assert_eq!(shown().appearance.clothing, ReaperClothing::Unrobed);
 	harness.tap("studio-held-scythe");
 	assert_eq!(shown().weapon.kind, WeaponKind::Scythe);
-	harness.toggle("studio-holding", false);
+	harness.tap("studio-holding");
 	assert!(!shown().appearance.holding);
 	assert!(
 		!harness.has("studio-held-scythe"),
 		"no held object to choose"
 	);
-	harness.toggle("studio-mantle", false);
+	harness.tap("studio-mantle");
 	assert!(!shown().appearance.mantle);
 	harness.tap("studio-head-1");
 	assert_eq!(shown().genome.head, 1);
@@ -167,7 +160,7 @@ fn customization_and_progression_change_the_stage_and_never_the_books() {
 	harness.tap("studio-tab-growth");
 	harness.tap("studio-absorb");
 	assert!(harness.has("studio-reward"));
-	assert!(harness.shows("1 absorbed"));
+	assert!(harness.shows("1 ABSORBED"));
 	assert!(
 		harness
 			.tester
@@ -194,11 +187,11 @@ fn customization_and_progression_change_the_stage_and_never_the_books() {
 		ReaperSoul::from_genome(&shown().genome).gift,
 		ReaperGift::Reprisal
 	);
-	assert!(harness.shows("Awakening 3 / 3"));
+	assert!(harness.shows("AWAKENING 3 / 3"));
 	harness.tap("studio-memory-reset");
-	assert!(harness.shows("Awakening 0 / 3"));
+	assert!(harness.shows("AWAKENING 0 / 3"));
 	harness.tap("studio-memory-stillness");
-	assert!(harness.shows("Awakening 0 / 3"));
+	assert!(harness.shows("AWAKENING 0 / 3"));
 
 	assert_eq!(
 		serde_json::to_string(&harness.player()).unwrap(),
@@ -251,8 +244,8 @@ fn the_animations_play_pause_replay_and_hold_a_face() {
 	harness.tap("motion-inspect");
 	assert_eq!(stage(STUDIO).borrow().held_face(), Some(("joy", 1.0)));
 	assert!(shown().focus_face);
-	assert!(harness.shows("FULL FIGURE"));
-	assert!(harness.shows("PLAY ANIMATION"));
+	assert!(harness.shows("Full figure"));
+	assert!(harness.shows("Play animation"));
 	harness.tap("studio-face");
 	assert!(!shown().focus_face);
 	assert_eq!(stage(STUDIO).borrow().held_face(), None);
@@ -266,9 +259,9 @@ fn the_book_of_becoming_exercises_the_rules_it_explains() {
 	harness.tap("ledger-calling-ferryman");
 	harness.tap("ledger-gift-anchor");
 	harness.slide("ledger-level", 30.0);
-	assert!(harness.shows("Awakening 0 / 3"));
+	assert!(harness.shows("AWAKENING 0 / 3"));
 	harness.tap("ledger-marks-30");
-	assert!(harness.shows("Awakening 3 / 3"));
+	assert!(harness.shows("AWAKENING 3 / 3"));
 
 	harness.tap("ledger-chapter-1");
 	assert!(harness.shows("25% · ×0.85 XP · 43 XP"));

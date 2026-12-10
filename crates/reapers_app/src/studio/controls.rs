@@ -1,27 +1,29 @@
-//! The studio's small controls, ruled like the rest of the ledger: chips
-//! for a choice among a few, a switch on a line, and a slider under its
-//! heading. They stand in for the Flutter studio's `ChoiceChip`,
-//! `SwitchListTile`, `Slider` and `SegmentedButton`.
+//! The studio's small controls, built on the Second Ink kit: flat chips
+//! (`Chip`) for a choice among a few, a drawn switch (`Toggle`), a 44-point
+//! slider under a `SectionHeading`, and WAI-ARIA `sub_tabs`.
 
 use leptoskit::prelude::*;
 
-use crate::platform;
-use crate::theme::ASH;
-use crate::theme::BONE;
 use crate::theme::Rgb;
-use crate::theme::class;
+use crate::theme::UNBOUND;
+use crate::theme::space;
 use crate::ui::aside;
-use crate::ui::body;
-use crate::ui::label;
-use crate::ui::ledger_heading;
+use crate::ui::kit::Chip;
+use crate::ui::kit::Quiet;
+use crate::ui::kit::SectionHeading;
+use crate::ui::kit::State;
+use crate::ui::kit::SubTab;
+use crate::ui::kit::Surface;
+use crate::ui::kit::Toggle;
+use crate::ui::kit::ToggleKind;
+use crate::ui::kit::sub_tabs;
 
 thread_local! {
-	/// The specimen's light, which the studio is lit with as it renders.
-	static LIGHT: std::cell::Cell<Rgb> = const { std::cell::Cell::new(crate::theme::UNBOUND) };
+	/// The specimen's class light, which the studio is lit with as it renders.
+	static LIGHT: std::cell::Cell<Rgb> = const { std::cell::Cell::new(UNBOUND) };
 }
 
-/// Lights the studio's controls with `light`: the specimen's, as the
-/// Flutter studio themed itself with it.
+/// Lights the studio's controls with `light`: the specimen's class spot.
 pub fn set_light(light: Rgb) {
 	LIGHT.with(|cell| cell.set(light));
 }
@@ -34,49 +36,27 @@ pub fn light() -> Rgb {
 /// What a control does when pressed.
 pub type Action = Box<dyn Fn() + Send + Sync>;
 
-/// A row of chips that wraps.
+/// A row of chips that wraps, spaced on the 4-point grid.
 pub fn chips(children: Vec<Element>) -> Element {
-	View()
-		.class("flex-row flex-wrap gap-[6px]")
-		.children(children)
+	View().class("flex-row flex-wrap gap-2").children(children)
 }
 
-/// One choice among a few: outlined, and lit when chosen. `on_press` is
-/// `None` for a choice that cannot be made now.
+/// One choice among a few: a flat Second Ink chip (`≥ 44 pt`, zero radius,
+/// `aria_pressed`). `on_press` is `None` for a choice that cannot be made now.
 pub fn chip(
 	text: &str,
 	selected: bool,
 	id: impl Into<String>,
 	on_press: Option<Action>,
 ) -> Element {
-	let enabled = on_press.is_some();
-	let light = light();
-	let (border, fill, colour) = if selected {
-		(light.hex(), format!("{}2e", light.hex()), light)
-	} else if enabled {
-		("#ece3cf59".to_owned(), "#00000000".to_owned(), BONE)
-	} else {
-		("#ece3cf1f".to_owned(), "#00000000".to_owned(), ASH)
-	};
-	let chip = Pressable(text.to_owned())
-		.class(format!(
-			"min-h-[40px] px-3 justify-center border border-[{border}] bg-[{fill}] rounded-[2px]"
-		))
-		.test_id(id.into())
-		.aria_selected(selected)
-		.child(body(text, 13, colour));
+	let chip = Chip::new(text, selected, light()).test_id(id);
 	match on_press {
-		Some(on_press) => {
-			chip.on_press(move || {
-				platform::tap();
-				on_press();
-			})
-		}
-		None => chip.enabled(false),
+		Some(on_press) => chip.on_press(on_press),
+		None => chip.state(State::Disabled).print(),
 	}
 }
 
-/// A line with a switch at its end, and help beneath.
+/// A Second Ink switch row, with optional helper copy beneath.
 pub fn switch_row(
 	text: &str,
 	help: Option<&str>,
@@ -84,24 +64,16 @@ pub fn switch_row(
 	id: &str,
 	on_toggle: impl Fn(bool) + Send + Sync + 'static,
 ) -> Element {
-	let mut words = View().class("flex-1 gap-1").child(body(text, 15, BONE));
+	let mut toggle = Toggle::new(ToggleKind::Switch, text, checked, light()).test_id(id);
 	if let Some(help) = help {
-		words = words.child(body(help, 12, ASH));
+		toggle = toggle.help(help);
 	}
-	View()
-		.class("flex-row items-center gap-4 py-[10px]")
-		.child(words)
-		.child(
-			Switch(checked)
-				.accessibility_label(text.to_owned())
-				.test_id(id.to_owned())
-				.on_toggle(on_toggle),
-		)
+	toggle.on_press(move || on_toggle(!checked))
 }
 
-/// A heading with a slider under it, over `min..=max` in steps of `step`.
-/// `value` is shown at the nearest step; a move proposes the step it lands
-/// on.
+/// A heading with a 44-point touch-target slider under it, over `min..=max`
+/// in steps of `step`. `value` is shown at the nearest step; a move proposes
+/// the step it lands on.
 pub fn slider_row(
 	text: &str,
 	trailing: Option<String>,
@@ -115,54 +87,43 @@ pub fn slider_row(
 	let slider = SliderState::new(min, max, snapped, Some(step))
 		.or_else(|_| SliderState::new(min, max, min, Some(step)))
 		.unwrap_or_default();
-	View().child(ledger_heading(text, trailing)).child(
-		Slider(slider)
-			.class("w-full h-[32px]")
-			.accessibility_label(text.to_owned())
-			.aria_value_text(value_text)
-			.test_id(id.to_owned())
-			.on_value_change(on_change),
-	)
-}
-
-/// The tabs across a section: names on a rule, the chosen one lit.
-pub fn tabs(entries: Vec<(&str, &str, bool, Action)>) -> Element {
-	let light = light();
-	let mut row = View().class(format!("flex-row border-b {}", class::HAIRLINE_BORDER));
-	for (name, id, chosen, on_press) in entries {
-		let underline = if chosen {
-			light.hex()
-		} else {
-			"#00000000".to_owned()
-		};
-		row = row.child(
-			Pressable(name.to_owned())
-				.class(format!(
-					"flex-1 min-h-[48px] items-center justify-center border-b-2 border-[{underline}]"
-				))
-				.test_id(id.to_owned())
-				.aria_selected(chosen)
-				.on_press(move || {
-					platform::tap();
-					on_press();
-				})
-				.child(label(name, 12, if chosen { BONE } else { ASH })),
-		);
+	let mut heading = SectionHeading::new(text);
+	if let Some(detail) = trailing {
+		heading = heading.detail(detail);
 	}
-	row
+	View()
+		.class("w-full gap-1 pt-5")
+		.child(heading.view())
+		.child(
+			Slider(slider)
+				.class(format!("w-full h-[{}px]", space::TARGET))
+				.accessibility_label(text.to_owned())
+				.aria_value_text(value_text)
+				.test_id(id.to_owned())
+				.on_value_change(on_change),
+		)
 }
 
-/// A small action written as a word, for the stage's corners and the
-/// lesser actions of a section.
-pub fn text_button(text: &str, id: &str, on_press: impl Fn() + Send + Sync + 'static) -> Element {
-	Pressable(text.to_owned())
-		.class("min-h-[44px] justify-center px-2")
-		.test_id(id.to_owned())
-		.on_press(move || {
-			platform::tap();
-			on_press();
+/// The tabs across a section: a WAI-ARIA tablist with neutral labels and a
+/// drawn spot underline on the active tab.
+pub fn tabs(accessible_label: &str, entries: Vec<(&str, &str, bool, Action)>) -> Element {
+	let items = entries
+		.into_iter()
+		.map(|(name, id, chosen, on_press)| {
+			SubTab {
+				label: name.to_owned(),
+				test_id: id.to_owned(),
+				active: chosen,
+				open: on_press,
+			}
 		})
-		.child(label(text, 12, BONE))
+		.collect();
+	sub_tabs(items, light(), Surface::Vigil, accessible_label)
+}
+
+/// A small quiet action under a rough underline.
+pub fn text_button(text: &str, id: &str, on_press: impl Fn() + Send + Sync + 'static) -> Element {
+	Quiet::new(text).test_id(id).on_press(on_press)
 }
 
 /// Running help under a control.

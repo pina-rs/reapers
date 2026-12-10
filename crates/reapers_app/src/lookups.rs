@@ -52,6 +52,19 @@ pub fn class_line(words: &dyn Messages, value: ReaperClass) -> &'static str {
 	}
 }
 
+/// The name of `value`'s spot light (§3.2): Chaff, Lantern, Verdigris,
+/// Cobalt, Wisp, or Mauve.
+pub fn light_name(words: &dyn Messages, value: ReaperClass) -> &'static str {
+	match value {
+		ReaperClass::Harvester => words.light_chaff(),
+		ReaperClass::Ferryman => words.light_lantern(),
+		ReaperClass::Weigher => words.light_verdigris(),
+		ReaperClass::Chooser => words.light_cobalt(),
+		ReaperClass::Hollow => words.light_wisp(),
+		ReaperClass::Mourner => words.light_mauve(),
+	}
+}
+
 pub fn perk_name(words: &dyn Messages, value: ClassPerk) -> &'static str {
 	match value {
 		ClassPerk::Cleave => words.perk_cleave(),

@@ -1,12 +1,16 @@
 //! The simnet's explorer: the burner wallet, the program's addresses, and
-//! every transaction the wallet has signed, newest first.
+//! every transaction the wallet has signed, newest first — printed on the
+//! vigil page with deckled paper sheets for inspecting transactions and
+//! confirming resets.
 
 use std::rc::Rc;
 
 use leptoskit::prelude::*;
 use solana_kit_core::Hash;
 
+use super::back_or_home;
 use super::home;
+use super::with_player;
 use crate::l10n::use_l10n;
 use crate::lookups::simnet_instruction_name;
 use crate::lookups::simnet_role_name;
@@ -20,39 +24,60 @@ use crate::simnet::SurfpoolRpc;
 use crate::state::Game;
 use crate::state::Overlay;
 use crate::theme::ASH;
-use crate::theme::BONE;
+use crate::theme::KEY;
+use crate::theme::PAPER;
+use crate::theme::RAISED;
+use crate::theme::Step;
+use crate::theme::WOUND;
+use crate::theme::class;
+use crate::theme::seed_for;
 use crate::theme::short_address;
 use crate::theme::sol_amount;
-use crate::ui::LedgerButton;
+use crate::theme::space;
 use crate::ui::aside;
 use crate::ui::body;
-use crate::ui::dialog;
-use crate::ui::display;
 use crate::ui::figure;
-use crate::ui::gap;
+use crate::ui::fitted_display;
+use crate::ui::fitted_title;
+use crate::ui::kit::BackButton;
+use crate::ui::kit::ErrorPage;
+use crate::ui::kit::PaperSheet;
+use crate::ui::kit::Quiet;
+use crate::ui::kit::Row;
+use crate::ui::kit::Secondary;
+use crate::ui::kit::SectionHeading;
+use crate::ui::kit::Slip;
+use crate::ui::kit::StatRow;
+use crate::ui::kit::State;
+use crate::ui::kit::Surface;
+use crate::ui::kit::measure;
 use crate::ui::label;
-use crate::ui::ledger_heading;
-use crate::ui::ledger_page;
-use crate::ui::ledger_row;
 use crate::ui::light;
-use crate::ui::margin;
-use crate::ui::sheet;
+use crate::ui::section_label;
 use crate::ui::wound_words;
 
-/// An address in full, under its name, for copying.
-fn address(name: &str, value: impl Into<String>) -> Element {
-	View()
-		.class("py-[7px] gap-1")
-		.child(margin(name))
-		.child(figure(value, 12, BONE))
+/// An address in full, under its name, for copying and wrapping cleanly on
+/// narrow phones.
+fn address_row(name: &str, value: impl Into<String>, surface: Surface) -> Element {
+	StatRow::new(name, value).surface(surface).address().view()
 }
 
 /// The explorer.
 pub fn page() -> Element {
+	with_player(simnet_page)
+}
+
+fn simnet_page(player: &reapers_rules::PlayerState) -> Element {
 	let game = Game::get();
 	let words = use_l10n();
-	let (Some(chain), Some(player)) = (game.simnet(), game.player()) else {
-		return View();
+	let Some(chain) = game.simnet() else {
+		return ErrorPage::new(
+			words.simnet_unavailable_title(),
+			words.simnet_unavailable_body(),
+			words.common_back(),
+			light(),
+		)
+		.on_action(back_or_home);
 	};
 	let transactions = game.ledger.get();
 	let burned = transactions
@@ -61,59 +86,88 @@ pub fn page() -> Element {
 		.count();
 	let wallet = chain.wallet();
 
-	let mut entries = vec![aside(words.simnet_intro()), gap(12)];
+	let mut entries = vec![aside(words.simnet_intro())];
 	if let Some(rpc) = game.surfpool() {
 		entries.push(surfpool_panel(game, &rpc, &wallet));
-		entries.push(gap(18));
 	} else if let Some(problem) = game.surfpool_problem.get() {
 		entries.push(
-			wound_words(body(words.simnet_local_rpc_config(&problem), 13, BONE), 13)
-				.test_id("simnet-local-rpc-config"),
+			Slip::new(words.simnet_local_rpc_config(&problem))
+				.torn()
+				.full_width()
+				.test_id("simnet-local-rpc-config")
+				.view(),
 		);
-		entries.push(gap(18));
 	}
 	entries.extend([
-		ledger_row(words.roster_network(), words.simnet_network_name(), false),
-		ledger_row(words.simnet_burned(), burned.to_string(), true),
-		address(words.simnet_wallet(), wallet),
-		address(
+		View()
+			.class("w-full pt-3")
+			.child(SectionHeading::new(words.simnet_addresses()).view()),
+		StatRow::new(words.roster_network(), words.simnet_network_name()).view(),
+		StatRow::new(words.simnet_burned(), burned.to_string()).view(),
+		address_row(words.simnet_wallet(), wallet, Surface::Vigil),
+		address_row(
 			words.simnet_role_program(),
 			SimnetChain::program().to_string(),
+			Surface::Vigil,
 		),
-		address(
+		address_row(
 			words.simnet_role_keeper(),
 			SimnetChain::keeper().to_string(),
+			Surface::Vigil,
 		),
-		ledger_heading(
-			words.simnet_transactions(),
-			Some(transactions.len().to_string()),
+		View().class("w-full pt-4").child(
+			SectionHeading::new(words.simnet_transactions())
+				.detail(transactions.len().to_string())
+				.view(),
 		),
 	]);
 	if transactions.is_empty() {
-		entries.push(body(words.simnet_empty(), 14, ASH));
+		entries.push(aside(words.simnet_empty()));
 	}
 	for transaction in transactions.iter().rev() {
 		entries.push(transaction_row(game, transaction));
 	}
-	entries.push(gap(24));
 	entries.push(
-		LedgerButton::new(words.simnet_reset())
-			.detail(words.simnet_reset_detail())
-			.quiet()
-			.test_id("simnet-reset")
-			.on_press(move || game.overlay.set(Some(Overlay::ConfirmReset))),
+		View().class("w-full pt-6").child(
+			Secondary::new(words.simnet_reset())
+				.detail(words.simnet_reset_detail())
+				.destructive()
+				.test_id("simnet-reset")
+				.on_press(move || game.overlay.set(Some(Overlay::ConfirmReset))),
+		),
 	);
 
-	ledger_page(
-		words.simnet_overline(),
-		Some(words.simnet_title()),
-		Some(figure(
-			words.common_sol(&sol_amount(player.lamports())),
-			14,
-			BONE,
-		)),
-		entries,
-	)
+	View()
+		.class(format!("flex-1 min-h-screen w-full {}", class::VIGIL_BG))
+		.test_id("simnet")
+		.child(
+			ScrollView().class("flex-1 w-full").child(
+				View()
+					.class(format!(
+						"w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-2 pb-safe-offset-8 gap-3",
+						space::COLUMN_OUTER,
+						space::MARGIN
+					))
+					.child(
+						View()
+							.class("w-full flex-row items-center justify-between gap-3")
+							.child(BackButton::new().back_or_home())
+							.child(figure(
+								words.common_sol(&sol_amount(player.lamports())),
+								Step::S3.size(),
+								PAPER,
+							)),
+					)
+					.child(label(words.simnet_overline(), Step::S2.size(), ASH))
+					.child(fitted_title(
+						words.simnet_title(),
+						measure(),
+						Step::S6,
+						PAPER,
+					))
+					.children(entries),
+			),
+		)
 }
 
 fn transaction_row(game: Game, transaction: &SimnetTransaction) -> Element {
@@ -125,31 +179,27 @@ fn transaction_row(game: Game, transaction: &SimnetTransaction) -> Element {
 	);
 	let slot = words.simnet_slot_value(transaction.slot);
 	let signature = transaction.signature.clone();
-	Pressable(format!("{instruction}, {subject}, {slot}"))
-		.class("flex-row items-center py-[9px] gap-2")
+	Row::new(instruction)
+		.status(format!("{subject} · {slot}"))
+		.figure(short_address(&transaction.signature))
 		.test_id(format!("simnet-tx-{}", transaction.signature))
 		.on_press(move || {
 			game.overlay
 				.set(Some(Overlay::Transaction(signature.clone())));
 		})
-		.child(
-			View()
-				.class("w-[72px]")
-				.child(label(instruction, 11, light())),
-		)
-		.child(
-			View()
-				.class("flex-1 gap-[2px]")
-				.child(body(subject, 14, BONE))
-				.child(body(slot, 12, ASH)),
-		)
-		.child(figure(short_address(&transaction.signature), 12, ASH))
 }
 
-/// What happened when a transaction was sent to the local validator.
-fn sent() -> RwSignal<Option<Result<String, String>>> {
+/// What happened when a specific transaction (keyed by its signature) was
+/// sent to the local validator, so state never leaks between sheets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SendState {
+	Sending(String),
+	Done(String, Result<String, String>),
+}
+
+fn sent() -> RwSignal<Option<SendState>> {
 	thread_local! {
-		static SENT: RwSignal<Option<Result<String, String>>> = crate::ui::lasting(|| RwSignal::new(None));
+		static SENT: RwSignal<Option<SendState>> = crate::ui::lasting(|| RwSignal::new(None));
 	}
 	SENT.with(|sent| *sent)
 }
@@ -157,7 +207,8 @@ fn sent() -> RwSignal<Option<Result<String, String>>> {
 /// Signs `transaction` again over the validator's blockhash and sends it.
 fn send_local(chain: Rc<SimnetChain>, rpc: Rc<SurfpoolRpc>, transaction: SimnetTransaction) {
 	let sent = sent();
-	sent.set(None);
+	let key = transaction.signature.clone();
+	sent.set(Some(SendState::Sending(key.clone())));
 	platform::spawn(async move {
 		let words = crate::app::messages();
 		let outcome = async {
@@ -181,11 +232,11 @@ fn send_local(chain: Rc<SimnetChain>, rpc: Rc<SurfpoolRpc>, transaction: SimnetT
 			Ok(signature)
 		}
 		.await;
-		sent.set(Some(outcome));
+		sent.set(Some(SendState::Done(key, outcome)));
 	});
 }
 
-/// One transaction in full, as an explorer would show it.
+/// One transaction in full on a deckled Second Ink paper sheet.
 pub fn transaction_sheet(game: Game, signature: &str) -> Element {
 	let words = use_l10n();
 	let Some(transaction) = game
@@ -196,90 +247,131 @@ pub fn transaction_sheet(game: Game, signature: &str) -> Element {
 	else {
 		return View();
 	};
+	let instruction = simnet_instruction_name(&*words, transaction.instruction);
+	let title = transaction.nft.map_or_else(
+		|| words.common_sol(&sol_amount(transaction.lamports)),
+		|nft| nft.title(),
+	);
 	let mut entries = vec![
-		margin(simnet_instruction_name(&*words, transaction.instruction)),
-		display(
-			transaction.nft.map_or_else(
-				|| words.common_sol(&sol_amount(transaction.lamports)),
-				|nft| nft.title(),
-			),
-			28,
-			BONE,
-		),
-		gap(12),
-		ledger_row(words.simnet_status(), words.simnet_finalized(), false),
-		ledger_row(words.simnet_slot(), transaction.slot.to_string(), false),
+		label(instruction, Step::S2.size(), RAISED),
+		fitted_display(&title, measure(), Step::S6, KEY),
+		StatRow::new(words.simnet_status(), words.simnet_finalized())
+			.on_paper()
+			.view(),
+		StatRow::new(words.simnet_slot(), transaction.slot.to_string())
+			.on_paper()
+			.view(),
 	];
 	if transaction.lamports > 0 {
-		entries.push(ledger_row(
-			words.simnet_amount(),
-			words.common_sol(&sol_amount(transaction.lamports)),
-			false,
-		));
+		entries.push(
+			StatRow::new(
+				words.simnet_amount(),
+				words.common_sol(&sol_amount(transaction.lamports)),
+			)
+			.on_paper()
+			.view(),
+		);
 	}
-	entries.push(address(
+	entries.push(address_row(
 		words.simnet_signature(),
 		transaction.signature.clone(),
+		Surface::Paper,
 	));
-	entries.push(ledger_row(
-		words.simnet_wire(),
-		match &transaction.wire {
-			Some(wire) if transaction.wire_verifies() => words.simnet_wire_value(wire.len() as i64),
-			Some(_) => words.simnet_receipt_fails().to_owned(),
-			None => words.simnet_wire_none().to_owned(),
-		},
-		false,
-	));
-	entries.push(ledger_heading(words.simnet_accounts(), None));
+	entries.push(
+		StatRow::new(
+			words.simnet_wire(),
+			match &transaction.wire {
+				Some(wire) if transaction.wire_verifies() => {
+					words.simnet_wire_value(wire.len() as i64)
+				}
+				Some(_) => words.simnet_receipt_fails().to_owned(),
+				None => words.simnet_wire_none().to_owned(),
+			},
+		)
+		.on_paper()
+		.view(),
+	);
+	entries.push(
+		View().class("w-full pt-3").child(
+			SectionHeading::new(words.simnet_accounts())
+				.on_paper()
+				.view(),
+		),
+	);
 	for account in &transaction.accounts {
-		entries.push(address(
+		entries.push(address_row(
 			simnet_role_name(&*words, account.role),
 			account.address.clone(),
+			Surface::Paper,
 		));
 	}
 	if transaction.instruction == SimnetInstruction::Burn {
 		let verifies = transaction.receipt_verifies();
-		entries.push(ledger_heading(words.simnet_receipt(), None));
-		entries.push(aside(words.simnet_receipt_body()));
-		entries.push(gap(8));
-		entries.push(ledger_row(
-			words.simnet_receipt(),
-			if verifies {
-				words.simnet_receipt_passes()
-			} else {
-				words.simnet_receipt_fails()
-			},
-			verifies,
-		));
+		entries.push(
+			View().class("w-full pt-3").child(
+				SectionHeading::new(words.simnet_receipt())
+					.on_paper()
+					.view(),
+			),
+		);
+		entries.push(body(words.simnet_receipt_body(), Step::S3.size(), RAISED));
+		entries.push(
+			StatRow::new(
+				words.simnet_receipt(),
+				if verifies {
+					words.simnet_receipt_passes()
+				} else {
+					words.simnet_receipt_fails()
+				},
+			)
+			.on_paper()
+			.view(),
+		);
 	}
 	if let (Some(_), Some(_), Some(_)) = (game.simnet(), game.surfpool(), &transaction.wire) {
-		entries.push(gap(18));
+		let mut sending = false;
 		match sent().get() {
-			Some(Ok(signature)) => {
-				entries.push(ledger_row(
-					words.simnet_sent_local(),
-					short_address(&signature),
-					true,
-				));
+			Some(SendState::Sending(ref key)) if key == &transaction.signature => {
+				sending = true;
 			}
-			Some(Err(reason)) => {
+			Some(SendState::Done(ref key, Ok(ref confirmed_sig)))
+				if key == &transaction.signature =>
+			{
+				entries.push(
+					StatRow::new(words.simnet_sent_local(), short_address(confirmed_sig))
+						.on_paper()
+						.view(),
+				);
+			}
+			Some(SendState::Done(ref key, Err(ref reason))) if key == &transaction.signature => {
 				entries.push(wound_words(
-					body(words.simnet_local_rpc_failure(&reason), 13, BONE),
-					13,
+					body(
+						words.simnet_local_rpc_failure(reason),
+						Step::S3.size(),
+						WOUND,
+					),
+					Step::S3.size(),
 				));
 			}
-			None => {}
+			_ => {}
 		}
 		let transaction = transaction.clone();
-		entries.push(
-			LedgerButton::new(words.simnet_send_local())
-				.test_id("simnet-send-local")
-				.on_press(move || {
-					if let (Some(chain), Some(rpc)) = (game.simnet(), game.surfpool()) {
-						send_local(chain, rpc, transaction.clone());
-					}
-				}),
-		);
+		let btn = Secondary::new(if sending {
+			words.simnet_sending()
+		} else {
+			words.simnet_send_local()
+		})
+		.on_paper()
+		.test_id("simnet-send-local");
+		entries.push(View().class("w-full pt-2").child(if sending {
+			btn.state(State::Busy).print()
+		} else {
+			btn.on_press(move || {
+				if let (Some(chain), Some(rpc)) = (game.simnet(), game.surfpool()) {
+					send_local(chain, rpc, transaction.clone());
+				}
+			})
+		}));
 	}
 	// A transaction the wallet sent to devnet can be looked up there.
 	if game
@@ -290,46 +382,72 @@ pub fn transaction_sheet(game: Game, signature: &str) -> Element {
 			"https://explorer.solana.com/tx/{}?cluster=devnet",
 			transaction.signature
 		);
-		entries.push(gap(18));
 		entries.push(
-			LedgerButton::new(words.chain_explorer())
-				.test_id("chain-explorer")
-				.on_press(move || {
-					let url = url.clone();
-					crate::platform::spawn(async move {
-						let _ = crate::platform::open_url(&url).await;
-					});
-				}),
+			View().class("w-full pt-2").child(
+				Secondary::new(words.chain_explorer())
+					.on_paper()
+					.test_id("chain-explorer")
+					.on_press(move || {
+						let url = url.clone();
+						crate::platform::spawn(async move {
+							let _ = crate::platform::open_url(&url).await;
+						});
+					}),
+			),
 		);
 	}
-	sheet(game, entries)
+	entries.push(
+		View().class("w-full items-center pt-3").child(
+			Quiet::new(words.common_close())
+				.on_paper()
+				.centered()
+				.test_id("sheet-dismiss")
+				.on_press(move || game.overlay.set(None)),
+		),
+	);
+	PaperSheet::new(seed_for(&transaction.signature), entries)
+		.title(title)
+		.test_id("sheet")
+		.overlay(move || game.overlay.set(None))
 }
 
-/// Asks, then starts the simnet over and goes back to the threshold.
+/// Asks on a deckled paper sheet, then starts the simnet over and goes
+/// back to the threshold.
 pub fn reset_dialog(game: Game) -> Element {
 	let words = use_l10n();
-	dialog(
-		game,
-		words.simnet_reset(),
+	PaperSheet::new(
+		seed_for(words.simnet_reset()),
 		vec![
-			margin(words.simnet_reset()),
-			body(words.simnet_reset_body(), 15, BONE),
-			gap(10),
-			LedgerButton::new(words.simnet_reset())
-				.test_id("simnet-reset-confirm")
-				.on_press(move || {
-					game.overlay.set(None);
-					game.start_over(|done| {
-						if done {
-							home();
-						}
-					});
-				}),
-			LedgerButton::new(words.simnet_cancel())
-				.quiet()
-				.on_press(move || game.overlay.set(None)),
+			wound_words(
+				section_label(words.simnet_reset(), Step::S2.size(), WOUND),
+				Step::S2.size(),
+			),
+			body(words.simnet_reset_body(), Step::S4.size(), KEY),
+			View().class("w-full gap-2 pt-2").child(
+				Secondary::new(words.simnet_reset())
+					.on_paper()
+					.destructive()
+					.test_id("simnet-reset-confirm")
+					.on_press(move || {
+						game.overlay.set(None);
+						game.start_over(|done| {
+							if done {
+								home();
+							}
+						});
+					}),
+			),
+			View().class("w-full items-center pt-3").child(
+				Quiet::new(words.simnet_cancel())
+					.on_paper()
+					.centered()
+					.on_press(move || game.overlay.set(None)),
+			),
 		],
 	)
+	.title(words.simnet_reset())
+	.test_id("dialog")
+	.overlay(move || game.overlay.set(None))
 }
 
 /// The panel's own state, for the wallet it was opened for.
@@ -437,46 +555,55 @@ fn surfpool_panel(game: Game, rpc: &Rc<SurfpoolRpc>, wallet: &str) -> Element {
 	};
 
 	let mut panel = View()
+		.class("w-full gap-2 pt-2")
 		.test_id("simnet-local-rpc")
-		.child(ledger_heading(words.simnet_local_rpc(), None))
+		.child(SectionHeading::new(words.simnet_local_rpc()).view())
 		.child(aside(words.simnet_local_rpc_body()))
-		.child(gap(6))
-		.child(address(
+		.child(address_row(
 			words.simnet_local_rpc_endpoint(),
 			rpc.endpoint().to_owned(),
+			Surface::Vigil,
 		))
-		.child(ledger_row(words.simnet_local_rpc_health(), status, false));
+		.child(StatRow::new(words.simnet_local_rpc_health(), status).view());
 	if let Some(genesis) = local.genesis.get() {
-		panel = panel.child(address(words.simnet_local_rpc_genesis(), genesis));
-	}
-	if let Some(lamports) = local.balance.get() {
-		panel = panel.child(ledger_row(
-			words.simnet_local_rpc_balance(),
-			words.common_sol(&sol_amount(lamports as i64)),
-			false,
+		panel = panel.child(address_row(
+			words.simnet_local_rpc_genesis(),
+			genesis,
+			Surface::Vigil,
 		));
 	}
-	panel = panel
-		.child(gap(8))
-		.child(aside(words.simnet_local_rpc_airdrop_body()));
+	if let Some(lamports) = local.balance.get() {
+		panel = panel.child(
+			StatRow::new(
+				words.simnet_local_rpc_balance(),
+				words.common_sol(&sol_amount(lamports as i64)),
+			)
+			.view(),
+		);
+	}
+	panel = panel.child(aside(words.simnet_local_rpc_airdrop_body()));
 	let receipt = local.receipt.get();
 	if let Some(paid) = &receipt {
-		panel = panel.child(gap(4)).child(address(
+		panel = panel.child(address_row(
 			words.simnet_local_rpc_signature(),
 			paid.signature.clone(),
+			Surface::Vigil,
 		));
 	}
 	if let Some(detail) = local.failure.get() {
-		panel = panel.child(gap(6)).child(
-			wound_words(body(words.simnet_local_rpc_failure(&detail), 13, BONE), 13)
-				.test_id("simnet-local-rpc-failure"),
+		panel = panel.child(
+			Slip::new(words.simnet_local_rpc_failure(&detail))
+				.torn()
+				.full_width()
+				.test_id("simnet-local-rpc-failure")
+				.view(),
 		);
 	}
 
 	let check_button =
-		LedgerButton::new(words.simnet_local_rpc_check()).test_id("simnet-local-rpc-check");
+		Secondary::new(words.simnet_local_rpc_check()).test_id("simnet-local-rpc-check");
 	let check_button = if local.checking.get() {
-		check_button.disabled()
+		check_button.state(State::Busy).print()
 	} else {
 		let wallet = wallet.to_owned();
 		check_button.on_press(move || {
@@ -490,13 +617,14 @@ fn surfpool_panel(game: Game, rpc: &Rc<SurfpoolRpc>, wallet: &str) -> Element {
 		Some(paid) if paid.confirmed => words.simnet_local_rpc_airdropped().to_owned(),
 		Some(_) => words.simnet_local_rpc_check().to_owned(),
 	};
-	let mut airdrop = LedgerButton::new(airdrop_label).test_id("simnet-local-rpc-airdrop");
+	let mut airdrop = Secondary::new(airdrop_label).test_id("simnet-local-rpc-airdrop");
 	if let Some(paid) = &receipt {
 		airdrop = airdrop.detail(short_address(&paid.signature));
 	}
-	let airdrop = if receipt.as_ref().is_some_and(|paid| paid.confirmed) || local.airdropping.get()
-	{
-		airdrop.disabled()
+	let airdrop = if local.airdropping.get() {
+		airdrop.state(State::Busy).print()
+	} else if receipt.as_ref().is_some_and(|paid| paid.confirmed) {
+		airdrop.state(State::Disabled).print()
 	} else {
 		let wallet = wallet.to_owned();
 		airdrop.on_press(move || {
@@ -505,10 +633,10 @@ fn surfpool_panel(game: Game, rpc: &Rc<SurfpoolRpc>, wallet: &str) -> Element {
 			}
 		})
 	};
-	panel.child(gap(10)).child(
+	panel.child(
 		View()
-			.class("flex-row gap-[10px]")
-			.child(View().class("flex-1").child(check_button))
-			.child(View().class("flex-1").child(airdrop)),
+			.class("w-full gap-2 pt-2")
+			.child(check_button)
+			.child(airdrop),
 	)
 }

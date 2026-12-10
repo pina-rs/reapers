@@ -23,8 +23,7 @@ use reapers_rules::Vec3;
 use reapers_rules::WeaponKind;
 
 use super::controller::HuntController;
-use super::hud::paper_slip;
-use super::overlay::ORB_GOLD;
+use super::hud::paper_slip_sized;
 use super::overlay::Sketch;
 use super::overlay::colour;
 use super::pose::LivePose;
@@ -33,10 +32,11 @@ use crate::lookups::art_name;
 use crate::lookups::weapon_name;
 use crate::render::pointer::Gesture;
 use crate::theme::ASH;
-use crate::theme::BONE;
 use crate::theme::KEY;
 use crate::theme::PAPER;
+use crate::theme::RAISED;
 use crate::theme::Rgb;
+use crate::theme::SCRIM as SCRIM_INK;
 use crate::theme::Step;
 use crate::theme::WOUND;
 use crate::theme::seed_for;
@@ -48,6 +48,7 @@ use crate::ui::ink::Ink;
 use crate::ui::ink::Mark;
 use crate::ui::ink::Plate;
 use crate::ui::ink::Recipe;
+use crate::ui::label;
 
 /// The smallest a thumb button is drawn, across, in points.
 pub const BUTTON: f64 = 92.0;
@@ -55,18 +56,18 @@ pub const BUTTON: f64 = 92.0;
 /// The side of the square a thumb button and its dial are drawn in: wide
 /// enough for the active-reload band and orb cost notch without clipping.
 pub const DIAL: f64 = BUTTON + 28.0;
-/// The radius of the dial's ring, just outside the button.
-const DIAL_RADIUS: f64 = BUTTON / 2.0 + 7.0;
 /// How thick the dial's ring is.
 const DIAL_WIDTH: f64 = 5.0;
-/// How opaque the ground under every word over the room is: enough that
-/// the words hold over the brightest room, or the reaper's bone-white arms.
-const GROUND_ALPHA: f64 = 0.9;
-/// The ink every word over the room sits on, at `GROUND_ALPHA`.
-pub const SCRIM: &str = "bg-[#16121ae6]";
-/// The contrast every word over the room holds at the worst, with white
-/// behind its ground: WCAG's for body text.
-const LEGIBLE: f64 = 4.5;
+
+/// Scales the thumb button and dial down slightly on narrow (`< 380 pt`) phones
+/// so the 2×2 weapon rail keeps clean breathing room between the dials.
+fn dial_metrics() -> (f64, f64, f64) {
+	let (vw, _) = crate::platform::viewport();
+	let button = if vw > 0.0 && vw < 380.0 { 82.0 } else { BUTTON };
+	let dial = button + 28.0;
+	let radius = button / 2.0 + 7.0;
+	(button, dial, radius)
+}
 /// Whether a point, from 0 to 1 across and down the view, falls on ORB.
 pub fn orb_area(x: f64, y: f64) -> bool {
 	x <= 0.36 && y >= 0.5
@@ -93,11 +94,15 @@ pub fn steer(
 			if let Some(controller) = controller
 				&& orb_area(f64::from(x), f64::from(y))
 			{
+				crate::render::pointer::clear_orb_pointer_release();
 				controller.hold_orb(true);
 			}
 		}
 		Gesture::Up => {
 			if let Some(controller) = controller {
+				if controller.orb_held() {
+					crate::render::pointer::mark_orb_pointer_release();
+				}
 				controller.hold_orb(false);
 			}
 		}
@@ -158,60 +163,19 @@ fn readout(words: &dyn Messages, sim: &HuntSim, aim: Vec3) -> String {
 	}
 }
 
-/// Precomputed sRGB-to-linear luminance lookup table for 8-bit colour channels,
-/// eliminating `powf(2.4)` from every HUD frame.
-static SRGB_LINEAR: std::sync::LazyLock<[f64; 256]> = std::sync::LazyLock::new(|| {
-	std::array::from_fn(|byte| {
-		let value = byte as f64 / 255.0;
-		if value <= 0.040_45 {
-			value / 12.92
-		} else {
-			((value + 0.055) / 1.055).powf(2.4)
-		}
-	})
-});
-
-/// `colour`, lifted toward bone just far enough that words in it hold
-/// `LEGIBLE` on a ground of `under` with white behind: a state keeps its
-/// hue and is still read in a bright room.
-pub fn legible(colour: Rgb, under: Rgb) -> Rgb {
-	thread_local! {
-		static CACHE: std::cell::RefCell<std::collections::HashMap<(Rgb, Rgb), Rgb>> =
-			std::cell::RefCell::new(std::collections::HashMap::with_capacity(32));
-	}
-	CACHE.with_borrow_mut(|cache| {
-		if let Some(&hit) = cache.get(&(colour, under)) {
-			return hit;
-		}
-		let worst = under.lerp(Rgb(255, 255, 255), 1.0 - GROUND_ALPHA);
-		let lifted = (0..=20)
-			.map(|step| colour.lerp(BONE, f64::from(step) / 20.0))
-			.find(|candidate| contrast(*candidate, worst) >= LEGIBLE)
-			.unwrap_or(BONE);
-		if cache.len() < 128 {
-			cache.insert((colour, under), lifted);
-		}
-		lifted
-	})
-}
-
-/// WCAG's contrast ratio between two colours.
-fn contrast(a: Rgb, b: Rgb) -> f64 {
-	let lut = &*SRGB_LINEAR;
-	let luminance = |colour: Rgb| {
-		0.2126 * lut[usize::from(colour.0)]
-			+ 0.7152 * lut[usize::from(colour.1)]
-			+ 0.0722 * lut[usize::from(colour.2)]
-	};
-	let (a, b) = (luminance(a) + 0.05, luminance(b) + 0.05);
-	a.max(b) / a.min(b)
-}
-
 /// `count` arcs round a dial with a little air between them, the first
 /// `lit` of them in `paint`, and a share of the next one when `part` is
 /// more than nothing.
-fn segments(sketch: &mut Sketch, count: i64, lit: i64, part: f64, paint: Rgb) {
-	let centre = (DIAL / 2.0, DIAL / 2.0);
+fn segments(
+	sketch: &mut Sketch,
+	dial: f64,
+	radius: f64,
+	count: i64,
+	lit: i64,
+	part: f64,
+	paint: Rgb,
+) {
+	let centre = (dial / 2.0, dial / 2.0);
 	let span = TAU / count as f64;
 	let air = 0.12;
 	for index in 0..count {
@@ -219,10 +183,10 @@ fn segments(sketch: &mut Sketch, count: i64, lit: i64, part: f64, paint: Rgb) {
 		let sweep = span - air;
 		sketch.arc(
 			centre,
-			DIAL_RADIUS,
+			radius,
 			start,
 			sweep,
-			colour(PAPER, 0.3),
+			colour(RAISED, 1.0),
 			DIAL_WIDTH,
 		);
 		let fill = match index.cmp(&lit) {
@@ -233,10 +197,10 @@ fn segments(sketch: &mut Sketch, count: i64, lit: i64, part: f64, paint: Rgb) {
 		if fill > 0.0 {
 			sketch.arc(
 				centre,
-				DIAL_RADIUS,
+				radius,
 				start,
 				sweep * fill,
-				colour(paint, if index < lit { 1.0 } else { 0.5 }),
+				colour(if index < lit { paint } else { ASH }, 1.0),
 				DIAL_WIDTH,
 			);
 		}
@@ -244,12 +208,12 @@ fn segments(sketch: &mut Sketch, count: i64, lit: i64, part: f64, paint: Rgb) {
 }
 
 /// A dial that fills clockwise from twelve o'clock.
-fn sweep(sketch: &mut Sketch, fraction: f64, paint: Rgb) {
-	let centre = (DIAL / 2.0, DIAL / 2.0);
-	sketch.ring(centre, DIAL_RADIUS, colour(PAPER, 0.3), DIAL_WIDTH);
+fn sweep(sketch: &mut Sketch, dial: f64, radius: f64, fraction: f64, paint: Rgb) {
+	let centre = (dial / 2.0, dial / 2.0);
+	sketch.ring(centre, radius, colour(RAISED, 1.0), DIAL_WIDTH);
 	sketch.arc(
 		centre,
-		DIAL_RADIUS,
+		radius,
 		-FRAC_PI_2,
 		TAU * fraction.clamp(0.0, 1.0),
 		colour(paint, 1.0),
@@ -259,12 +223,12 @@ fn sweep(sketch: &mut Sketch, fraction: f64, paint: Rgb) {
 
 /// The ring round FIRE: the rounds left, a reload and its bright band, the
 /// knife's dives, the class weapon's reach, or the art's next throw.
-fn fire_dial(sim: &HuntSim, spot: Rgb, aim: Vec3) -> Sketch {
+fn fire_dial(sim: &HuntSim, spot: Rgb, aim: Vec3, dial: f64, radius: f64) -> Sketch {
 	let mut sketch = Sketch::default();
-	let centre = (DIAL / 2.0, DIAL / 2.0);
+	let centre = (dial / 2.0, dial / 2.0);
 	if sim.draw_ticks_left() > 0 {
 		let drawn = 1.0 - sim.draw_ticks_left() as f64 / Arsenal::SWITCH_TICKS as f64;
-		sweep(&mut sketch, drawn, ASH);
+		sweep(&mut sketch, dial, radius, drawn, ASH);
 		return sketch;
 	}
 	match Arsenal::archetype_of(sim.selected_slot()) {
@@ -274,44 +238,50 @@ fn fire_dial(sim: &HuntSim, spot: Rgb, aim: Vec3) -> Sketch {
 			let band_from = share(GunRules::ACTIVE_FROM_TICK);
 			let band_to = share(GunRules::ACTIVE_UNTIL_TICK + 1);
 			let jammed = sim.reload_jammed();
-			sketch.ring(centre, DIAL_RADIUS, colour(PAPER, 0.3), DIAL_WIDTH);
+			sketch.ring(centre, radius, colour(RAISED, 1.0), DIAL_WIDTH);
 			sketch.arc(
 				centre,
-				DIAL_RADIUS,
+				radius,
 				-FRAC_PI_2 + TAU * band_from,
 				TAU * (band_to - band_from),
-				colour(ORB_GOLD, if jammed { 0.3 } else { 1.0 }),
+				colour(if jammed { RAISED } else { spot }, 1.0),
 				DIAL_WIDTH + 6.0,
 			);
 			let progress = sim.reload_progress().clamp(0.0, 1.0);
 			let paint = if jammed { WOUND } else { PAPER };
 			sketch.arc(
 				centre,
-				DIAL_RADIUS,
+				radius,
 				-FRAC_PI_2,
 				TAU * progress,
-				colour(paint, 0.9),
+				colour(paint, 1.0),
 				DIAL_WIDTH - 2.0,
 			);
 			let angle = -FRAC_PI_2 + TAU * progress;
 			let head = (
-				centre.0 + DIAL_RADIUS * angle.cos(),
-				centre.1 + DIAL_RADIUS * angle.sin(),
+				centre.0 + radius * angle.cos(),
+				centre.1 + radius * angle.sin(),
 			);
 			sketch.dot(head, 6.0, colour(KEY, 1.0));
 			sketch.dot(head, 4.5, colour(paint, 1.0));
 		}
 		Some(Archetype::Gun) => {
-			let paint = if sim.magazine_boosted() {
-				ORB_GOLD
-			} else {
-				PAPER
-			};
-			segments(&mut sketch, GunRules::ROUNDS, sim.rounds(), 0.0, paint);
+			let paint = if sim.magazine_boosted() { spot } else { PAPER };
+			segments(
+				&mut sketch,
+				dial,
+				radius,
+				GunRules::ROUNDS,
+				sim.rounds(),
+				0.0,
+				paint,
+			);
 		}
 		Some(Archetype::Blade) => {
 			segments(
 				&mut sketch,
+				dial,
+				radius,
 				BladeRules::DIVE_CHARGES,
 				sim.dive_charges(),
 				sim.dive_recharge(),
@@ -322,6 +292,8 @@ fn fire_dial(sim: &HuntSim, spot: Rgb, aim: Vec3) -> Sketch {
 			let reach = sim.in_reach(aim);
 			sweep(
 				&mut sketch,
+				dial,
+				radius,
 				if sim.diving() {
 					1.0 - sim.dive_progress()
 				} else {
@@ -335,6 +307,8 @@ fn fire_dial(sim: &HuntSim, spot: Rgb, aim: Vec3) -> Sketch {
 			if charges > 0 {
 				segments(
 					&mut sketch,
+					dial,
+					radius,
 					charges,
 					sim.art_charges(),
 					1.0 - sim.art_recharge(),
@@ -348,37 +322,43 @@ fn fire_dial(sim: &HuntSim, spot: Rgb, aim: Vec3) -> Sketch {
 }
 
 /// The ring round ORB: the soul gathered, with a notch at what an orb
-/// costs, all gold once one can be thrown.
-fn orb_dial(sim: &HuntSim, ready: bool) -> Sketch {
+/// costs, printed in the reaper's spot once one can be thrown.
+fn orb_dial(sim: &HuntSim, spot: Rgb, ready: bool, dial: f64, radius: f64) -> Sketch {
 	let mut sketch = Sketch::default();
-	let centre = (DIAL / 2.0, DIAL / 2.0);
+	let centre = (dial / 2.0, dial / 2.0);
 	let soul = sim.soul() / CaptureRules::SOUL_MAX;
-	sweep(&mut sketch, soul, if ready { ORB_GOLD } else { ASH });
+	sweep(
+		&mut sketch,
+		dial,
+		radius,
+		soul,
+		if ready { spot } else { ASH },
+	);
 	let cost = -FRAC_PI_2 + TAU * CaptureRules::COST / CaptureRules::SOUL_MAX;
 	let (dx, dy) = (cost.cos(), cost.sin());
 	sketch.line(
 		(
-			centre.0 + dx * (DIAL_RADIUS - 6.0),
-			centre.1 + dy * (DIAL_RADIUS - 6.0),
+			centre.0 + dx * (radius - 6.0),
+			centre.1 + dy * (radius - 6.0),
 		),
 		(
-			centre.0 + dx * (DIAL_RADIUS + 6.0),
-			centre.1 + dy * (DIAL_RADIUS + 6.0),
+			centre.0 + dx * (radius + 6.0),
+			centre.1 + dy * (radius + 6.0),
 		),
-		colour(PAPER, 0.9),
+		colour(PAPER, 1.0),
 		2.0,
 	);
 	sketch
 }
 
-/// A thumb button inside its dial, the dial over a key ground of its own so
-/// its arcs hold over any room.
-fn dialled(dial: Sketch, button: Element) -> Element {
+/// A thumb button inside its dial, the dial over an opaque key ground so its
+/// arcs hold cleanly over any room.
+fn dialled(dial: Sketch, dial_size: f64, radius: f64, button: Element) -> Element {
 	let mut ground = Sketch::default();
 	ground.ring(
-		(DIAL / 2.0, DIAL / 2.0),
-		DIAL_RADIUS,
-		colour(KEY, 0.9),
+		(dial_size / 2.0, dial_size / 2.0),
+		radius,
+		colour(KEY, 1.0),
 		DIAL_WIDTH + 5.0,
 	);
 	let paths = ground.into_paths().into_iter().chain(dial.into_paths());
@@ -386,16 +366,24 @@ fn dialled(dial: Sketch, button: Element) -> Element {
 	drawn.extend(paths);
 	View()
 		.class(format!(
-			"relative w-[{DIAL}px] h-[{DIAL}px] items-center justify-center"
+			"relative w-[{dial_size}px] h-[{dial_size}px] items-center justify-center"
 		))
-		.child(drawn.into_view(DIAL, DIAL))
+		.child(drawn.into_view(dial_size, dial_size))
 		.child(button)
 }
 
-/// A thumb button's disc in `ground`, with a rough ring in `ink`, and, where
-/// the button takes `presses` of its own, a hatch in `ink` while it is held.
-fn disc(ground: Rgb, ink: Rgb, presses: bool, seed: &str) -> (String, Element) {
-	let (side, middle) = (BUTTON as f32, BUTTON as f32 / 2.0);
+/// A thumb button's disc drawn directly as a filled Second Ink vector disc
+/// (`Mark::waxing`) in `ground`, with a rough ring in `ink` and a 22% press
+/// hatch so button labels keep full contrast while held (zero CSS border-radius).
+fn disc(
+	button_size: f64,
+	ground: Rgb,
+	ink: Rgb,
+	presses: bool,
+	held: bool,
+	seed: &str,
+) -> (String, Element) {
+	let (side, middle) = (button_size as f32, button_size as f32 / 2.0);
 	let seed = seed_for(seed);
 	let radius = middle - 2.0;
 	let inside: Vec<(f32, f32)> = (0..12)
@@ -408,6 +396,10 @@ fn disc(ground: Rgb, ink: Rgb, presses: bool, seed: &str) -> (String, Element) {
 		})
 		.collect();
 	let plate = Plate::new(side, side)
+		.fill(
+			&Recipe::once(Mark::waxing(middle, middle, radius, 1.0), 0),
+			ground,
+		)
 		.stroke(
 			&Recipe::once(Mark::hatch(&inside, 7.0, 60), seed.wrapping_add(1)),
 			Ink::Current,
@@ -419,14 +411,15 @@ fn disc(ground: Rgb, ink: Rgb, presses: bool, seed: &str) -> (String, Element) {
 			stroke::PRIMARY,
 		)
 		.over();
+	let hatch = if held {
+		format!("text-[{}]", ink.hex_alpha(0.22))
+	} else if presses {
+		format!("text-[#00000000] active:text-[{}]", ink.hex_alpha(0.22))
+	} else {
+		"text-[#00000000]".to_owned()
+	};
 	let class = format!(
-		"relative w-[{BUTTON}px] h-[{BUTTON}px] rounded-full items-center justify-center bg-[{}] text-[#00000000] {}",
-		ground.hex(),
-		if presses {
-			format!("active:text-[{}]", ink.hex())
-		} else {
-			String::new()
-		}
+		"relative w-[{button_size}px] h-[{button_size}px] items-center justify-center {hatch}"
 	);
 	(class, plate)
 }
@@ -444,10 +437,13 @@ pub struct Thumbs<'a> {
 	pub spot: Rgb,
 	/// Where the crosshair points.
 	pub aim: Vec3,
+	/// Whether ORB is currently held down/toggled.
+	pub orb_held: bool,
 	/// False for a hunt that plays itself: the controls show and cannot be
 	/// pressed.
 	pub touchable: bool,
 	pub on_fire: fn(),
+	pub on_orb: fn(),
 	pub on_slot: fn(usize),
 }
 
@@ -456,41 +452,91 @@ pub struct Thumbs<'a> {
 /// and nothing above it. The weapon in the reaper's hand rests over the band
 /// (see [`super::layout`]).
 pub fn controls(words: &dyn Messages, thumbs: &Thumbs) -> Element {
+	let (button, dial, radius) = dial_metrics();
 	View()
-		.class("absolute inset-0")
-		.child(orb(words, thumbs.sim))
-		.child(rail(words, thumbs))
-		.child(fire(words, thumbs))
+		.class("absolute left-0 right-0 bottom-0 h-[196px]")
+		.child(orb(words, thumbs, button, dial, radius))
+		.child(rail(words, thumbs, dial))
+		.child(fire(words, thumbs, button, dial, radius))
 }
 
-fn orb(words: &dyn Messages, sim: &HuntSim) -> Element {
+fn orb(
+	words: &dyn Messages,
+	thumbs: &Thumbs,
+	button_size: f64,
+	dial_size: f64,
+	radius: f64,
+) -> Element {
+	let sim = thumbs.sim;
 	let block = sim.orb_block();
+	let ready = block.is_none();
 	let soul = sim.soul().floor() as i64;
-	let (class, plate) = disc(PAPER, KEY, false, "hunt-orb");
-	let button = View()
+	let cost = CaptureRules::COST.round() as i64;
+	let (ground, ink) = if ready {
+		(PAPER, KEY)
+	} else {
+		(SCRIM_INK, ASH)
+	};
+	let sub = if soul < cost {
+		words.hunt_orb_progress(soul, cost)
+	} else {
+		soul.to_string()
+	};
+	let (class, plate) = disc(
+		button_size,
+		ground,
+		ink,
+		thumbs.touchable && ready,
+		thumbs.orb_held,
+		"hunt-orb",
+	);
+	let mut button = Pressable(words.hunt_orb_semantics(soul))
 		.class(class)
-		.role(leptoskit::native::Role::Button)
 		.test_id("hunt-orb")
 		.accessibility_label(words.hunt_orb_semantics(soul))
 		.aria_description(block.map_or_else(
 			|| words.hunt_orb_ready().to_owned(),
 			|block| orb_reason(words, block),
 		))
+		.aria_pressed(thumbs.orb_held)
 		.child(plate)
-		.child(display_words(words.hunt_orb(), Step::S5.size(), KEY))
-		.child(figure(soul.to_string(), Step::S2.size(), KEY));
-	// ORB is heard by the view's gestures: the whole lower left is its hold.
+		.child(display_words(words.hunt_orb(), Step::S5.size(), ink))
+		.child(figure(sub, Step::S2.size(), ink));
+	if thumbs.touchable {
+		button = button.on_press(thumbs.on_orb);
+	}
+	// Touch holds across the lower-left quadrant (including directly on this
+	// button) are heard by the scene's pointer gestures; keyboard and
+	// screen-reader users activate ORB via `on_press`.
 	View()
 		.class("absolute left-3 bottom-4 pb-safe")
-		.child(dialled(orb_dial(sim, block.is_none()), button))
+		.child(dialled(
+			orb_dial(sim, thumbs.spot, ready, dial_size, radius),
+			dial_size,
+			radius,
+			button.into_view(),
+		))
 }
 
-fn fire(words: &dyn Messages, thumbs: &Thumbs) -> Element {
+fn fire(
+	words: &dyn Messages,
+	thumbs: &Thumbs,
+	button_size: f64,
+	dial_size: f64,
+	radius: f64,
+) -> Element {
 	let sim = thumbs.sim;
 	let text = readout(words, sim, thumbs.aim);
 	let ready = sim.cooldown_ticks() == 0 && !sim.reloading() && sim.draw_ticks_left() == 0;
 	let held = ready || sim.in_active_reload();
-	let (class, plate) = disc(KEY, if held { PAPER } else { ASH }, true, "hunt-fire");
+	let (class, plate) = disc(
+		button_size,
+		KEY,
+		if held { PAPER } else { ASH },
+		thumbs.touchable,
+		false,
+		"hunt-fire",
+	);
 	let mut button = Pressable(words.hunt_fire())
 		.class(class)
 		.test_id("hunt-fire")
@@ -515,7 +561,9 @@ fn fire(words: &dyn Messages, thumbs: &Thumbs) -> Element {
 	View()
 		.class("absolute right-3 bottom-4 pb-safe")
 		.child(dialled(
-			fire_dial(sim, thumbs.spot, thumbs.aim),
+			fire_dial(sim, thumbs.spot, thumbs.aim, dial_size, radius),
+			dial_size,
+			radius,
 			button.into_view(),
 		))
 }
@@ -523,28 +571,28 @@ fn fire(words: &dyn Messages, thumbs: &Thumbs) -> Element {
 /// The weapons, two to a row between the dials, under the name of the one in
 /// hand. Where the dials leave too little room for two they stand in one
 /// column.
-fn rail(words: &dyn Messages, thumbs: &Thumbs) -> Element {
+fn rail(words: &dyn Messages, thumbs: &Thumbs, dial_size: f64) -> Element {
 	let art = thumbs.sim.stats().art;
 	let mut slots = View().class(format!(
-		"flex-row flex-wrap justify-center gap-[6px] max-w-[{}px]",
-		2 * space::TARGET + 6
+		"flex-row flex-wrap justify-center gap-1 max-w-[{}px]",
+		2 * space::TARGET + 4
 	));
 	for index in (0..Arsenal::SLOTS).filter(|&index| thumbs.carried[index]) {
 		slots = slots.child(chip(words, thumbs, index, art));
 	}
 	let name = slot_name(words, thumbs.slot, thumbs.weapon, art);
-	let side = DIAL as u32 + space::S3;
+	let side = dial_size as u32 + space::S3;
 	View()
 		.class(format!(
 			"absolute left-[{side}px] right-[{side}px] bottom-4 pb-safe items-center gap-1"
 		))
 		.test_id("hunt-rail")
 		.child(
-			paper_slip("hunt-weapon")
-				.class("px-[6px] py-[1px] max-w-full")
+			paper_slip_sized("hunt-weapon", 96.0, 20.0)
+				.class("h-[20px] px-2 items-center justify-center max-w-full")
 				.test_id("hunt-weapon")
 				.aria_hidden(true)
-				.child(figure(name, Step::S2.size(), KEY).class("text-center")),
+				.child(label(&name, Step::S2.size(), KEY).class("text-center truncate")),
 		)
 		.child(slots)
 }
@@ -582,11 +630,11 @@ fn chip(words: &dyn Messages, thumbs: &Thumbs, index: usize, art: Option<ArtSkil
 		.class(format!(
 			"relative w-[{SIDE}px] h-[{SIDE}px] items-center justify-center bg-[{}] text-[#00000000] active:text-[{}]",
 			ground.hex(),
-			ink.hex()
+			ink.hex_alpha(0.22)
 		))
 		.test_id(format!("hunt-slot-{index}"))
 		.accessibility_label(semantics)
-		.aria_selected(selected)
+		.aria_pressed(selected)
 		.enabled(enabled && thumbs.touchable)
 		.child(plate.over())
 		.child(super::slots::mark(index, thumbs.weapon, art, ink));
@@ -636,10 +684,12 @@ mod tests {
 						slot: 0,
 						carried: [true; 4],
 						weapon: WeaponKind::Scythe,
-						spot: BONE,
+						spot: PAPER,
 						aim: -sim.pose().direction(),
+						orb_held: false,
 						touchable: true,
 						on_fire: || {},
+						on_orb: || {},
 						on_slot: |_| {},
 					},
 				))
@@ -655,37 +705,6 @@ mod tests {
 				"{id} must generate a native press even when the crosshair misses"
 			);
 		}
-	}
-
-	#[test]
-	fn every_word_over_the_room_holds_over_the_brightest_room() {
-		let white = Rgb(255, 255, 255);
-		// Every colour the HUD paints words in, and the extremes a reaper's
-		// light could reach.
-		let colours = [
-			BONE,
-			ASH,
-			WOUND,
-			ORB_GOLD,
-			white,
-			Rgb(0, 0, 0),
-			Rgb(0, 0, 255),
-			Rgb(255, 0, 0),
-			Rgb(0x7A, 0x3C, 0xFF),
-			Rgb(0xC8, 0xFF, 0x6A),
-		];
-		for under in [KEY] {
-			let worst = under.lerp(white, 1.0 - GROUND_ALPHA);
-			for colour in colours {
-				let words = legible(colour, under);
-				let ratio = contrast(words, worst);
-				assert!(ratio >= LEGIBLE, "{colour:?} on {under:?}: {ratio:.2}");
-			}
-		}
-		assert_eq!(SCRIM, format!("bg-[{}]", KEY.hex_alpha(GROUND_ALPHA)));
-		assert_eq!(legible(BONE, KEY), BONE, "bone needs no lifting");
-		assert_eq!(legible(ORB_GOLD, KEY), ORB_GOLD, "nor does gold on ink");
-		assert!((contrast(BONE, KEY) - contrast(KEY, BONE)).abs() < 1e-12);
 	}
 
 	#[test]
@@ -734,5 +753,28 @@ mod tests {
 		assert_eq!(names[3], words.hunt_slot_no_art());
 		assert!(orb_area(0.1, 0.9));
 		assert!(!orb_area(0.9, 0.9));
+	}
+
+	#[test]
+	fn orb_pointer_release_suppresses_only_its_own_trailing_click() {
+		let mut controller = HuntController::new(super::super::controller::Fight::Hunt(sim()));
+		let mut look = LivePose::default();
+		crate::render::pointer::clear_orb_pointer_release();
+		// A fresh pointer press on ORB clears any stale guard and holds the orb.
+		steer(
+			Gesture::Down { x: 0.1, y: 0.9 },
+			&mut look,
+			0.01,
+			Some(&mut controller),
+		);
+		assert!(controller.orb_held());
+		assert!(!crate::render::pointer::consume_orb_pointer_click());
+		// Releasing the pointer releases the orb and arms the one-shot click guard
+		// so the trailing browser click does not toggle ORB back on.
+		steer(Gesture::Up, &mut look, 0.01, Some(&mut controller));
+		assert!(!controller.orb_held());
+		assert!(crate::render::pointer::consume_orb_pointer_click());
+		// A subsequent keyboard activation is never suppressed.
+		assert!(!crate::render::pointer::consume_orb_pointer_click());
 	}
 }
