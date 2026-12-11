@@ -32,16 +32,16 @@ sha2 = "0.10.9"
 pina = { version = "0.26.0", default-features = false }
 reapers_program_client = { path = "crates/reapers_program_client" }
 
-# The deploy and rehearsal tool. Solana Kit's crates on crates.io are name
-# reservations, so they come from git, pinned to one revision.
+# The deploy and rehearsal tool. Solana Kit is published from 0.2.3;
+# `solana_kit_mpl_core` is not published, so it comes from that release's commit.
 clap = { version = "4.5", features = ["derive"] }
 getrandom = "0.3"
 serde_json = "1"
-solana_kit_client = { git = "https://github.com/pina-rs/solana_kit", rev = "b07cdc0a9f7c58be29bb3607ff1c460fcfa72784" }
-solana_kit_core = { git = "https://github.com/pina-rs/solana_kit", rev = "b07cdc0a9f7c58be29bb3607ff1c460fcfa72784", features = ["crypto"] }
-solana_kit_mpl_core = { git = "https://github.com/pina-rs/solana_kit", rev = "b07cdc0a9f7c58be29bb3607ff1c460fcfa72784" }
-solana_kit_native = { git = "https://github.com/pina-rs/solana_kit", rev = "b07cdc0a9f7c58be29bb3607ff1c460fcfa72784" }
-solana_kit_surfpool = { git = "https://github.com/pina-rs/solana_kit", rev = "b07cdc0a9f7c58be29bb3607ff1c460fcfa72784" }
+solana_kit_client = { version = "0.2.3" }
+solana_kit_core = { version = "0.2.3", features = ["crypto"] }
+solana_kit_mpl_core = { git = "https://github.com/pina-rs/solana_kit", rev = "61a67a0066c8f46afc5b6fc27e09f4f2321ffeac" }
+solana_kit_native = { version = "0.2.3" }
+solana_kit_surfpool = { version = "0.2.3" }
 tokio = { version = "1", features = ["macros", "process", "rt-multi-thread", "time"] }
 
 # The program's generated Rust client.
@@ -116,11 +116,11 @@ leptoskit_xr = { version = "=0.4.0" }
 # dependency together with the crates in the patch table below.
 leptoskit_skribble = { git = "https://github.com/leptoskit/leptoskit", rev = "53bc831f18612affb2723f5b810f136eda4e94e8" }
 
-# Solana Kit, at the revision that depends on leptoskit 0.4.0.
-solana_kit_leptoskit = { git = "https://github.com/leptoskit/leptoskit", rev = "53bc831f18612affb2723f5b810f136eda4e94e8" }
-solana_kit_memo = { git = "https://github.com/pina-rs/solana_kit", rev = "b07cdc0a9f7c58be29bb3607ff1c460fcfa72784" }
-solana_kit_system = { git = "https://github.com/pina-rs/solana_kit", rev = "b07cdc0a9f7c58be29bb3607ff1c460fcfa72784" }
-solana_kit_wallet = { git = "https://github.com/pina-rs/solana_kit", rev = "b07cdc0a9f7c58be29bb3607ff1c460fcfa72784" }
+# Solana Kit's wallet adapter, published against leptoskit 0.4.0.
+solana_kit_leptoskit = { version = "0.4.0" }
+solana_kit_memo = { version = "0.2.3" }
+solana_kit_system = { version = "0.2.3" }
+solana_kit_wallet = { version = "0.3.3" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -189,6 +189,11 @@ opt-level = 3
 
 [profile.dev.package.tract-linalg]
 opt-level = 3
+
+# `solana_kit_mpl_core` is `publish = false`, so it comes from the release
+# commit; its `solana_kit_core` is the published crate, so the graph holds one.
+[patch."https://github.com/pina-rs/solana_kit"]
+solana_kit_core = { version = "0.2.3" }
 
 # Every leptoskit crate in the graph, from the one revision.
 [patch.crates-io]

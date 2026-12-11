@@ -47,7 +47,7 @@ Everything is Rust: the rules, the server, the program, the tools and every scre
 | [`reapers_ops`](crates/reapers_ops) | Deploys, configures and rehearses the program; brings up a localnet. |
 | [`xtask`](crates/xtask) | The repository's own tools: the checks, the guard on `main`, the merge, the art and music builds, and the depth model's fetch. |
 
-Rust is pinned by `rust-toolchain.toml` (a nightly, the one leptoskit pins); rustup installs it, with its Wasm and mobile targets, the first time `cargo` runs here. leptoskit and Solana Kit come from git, each at one revision, pinned in the root `Cargo.toml`. The models, music, portraits, typefaces and mark the game ships are in [`assets/`](assets).
+Rust is pinned by `rust-toolchain.toml` (a nightly, the one leptoskit pins); rustup installs it, with its Wasm and mobile targets, the first time `cargo` runs here. leptoskit comes from git at one revision, and Solana Kit from its published 0.2.3 crates (except the unpublished `solana_kit_mpl_core`, which comes from the commit that release was cut from), all pinned in the root `Cargo.toml`. The models, music, portraits, typefaces and mark the game ships are in [`assets/`](assets).
 
 ## Run it
 
