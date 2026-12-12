@@ -677,7 +677,7 @@ pub trait Messages: Send + Sync {
 	fn hunt_how_capture(&self) -> &'static str;
 	/// `When its ring turns red and it runs at you, swing the phone hard across it.`
 	fn hunt_how_charge(&self) -> &'static str;
-	/// `Keep it in the crosshair and press FIRE. A lit seal takes twice the harm.`
+	/// `Keep it in the crosshair and press FIRE. A lit seal takes twice the harm. Keep the crosshair on a jumping husk so its seals open as it lands.`
 	fn hunt_how_fire(&self) -> &'static str;
 	/// `When its ring turns amber, freeze. Do not move and do not fire.`
 	fn hunt_how_hold(&self) -> &'static str;
@@ -787,6 +787,8 @@ pub trait Messages: Send + Sync {
 	fn hunt_prompt_throw(&self) -> &'static str;
 	/// `Slow down. It can feel you moving.`
 	fn hunt_prompt_too_fast(&self) -> &'static str;
+	/// `Track the jump to open seals.`
+	fn hunt_prompt_track_leap(&self) -> &'static str;
 	/// `It is drawing breath.`
 	fn hunt_prompt_windup(&self) -> &'static str;
 	/// `Receipt`
@@ -3447,7 +3449,7 @@ impl Messages for En {
 	}
 
 	fn hunt_how_fire(&self) -> &'static str {
-		"Keep it in the crosshair and press FIRE. A lit seal takes twice the harm."
+		"Keep it in the crosshair and press FIRE. A lit seal takes twice the harm. Keep the crosshair on a jumping husk so its seals open as it lands."
 	}
 
 	fn hunt_how_hold(&self) -> &'static str {
@@ -3660,6 +3662,10 @@ impl Messages for En {
 
 	fn hunt_prompt_too_fast(&self) -> &'static str {
 		"Slow down. It can feel you moving."
+	}
+
+	fn hunt_prompt_track_leap(&self) -> &'static str {
+		"Track the jump to open seals."
 	}
 
 	fn hunt_prompt_windup(&self) -> &'static str {

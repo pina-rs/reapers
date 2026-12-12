@@ -29,10 +29,16 @@ use std::rc::Rc;
 use reapers_world::RoomGridBuilder;
 use reapers_world::RoomSurvey;
 
+use super::headset;
 use super::pose::LivePose;
 
 /// The supported XR sessions to try, in order, before falling back to drag.
-/// Native headsets have priority over phone AR. The web only uses rotation.
+///
+/// A solo hunt on a native headset prefers passthrough AR, which reads the
+/// real room with planes, depth and hit tests where the headset offers them,
+/// and falls back to virtual reality, which runs without a camera or
+/// passthrough at all. A rift keeps the order it has always used. The web
+/// only uses rotation.
 #[cfg(any(
 	test,
 	all(target_arch = "wasm32", any(feature = "web", feature = "native"))
@@ -41,6 +47,7 @@ fn session_configs(
 	native: bool,
 	camera_declined: bool,
 	capabilities: leptoskit_xr::Capabilities,
+	solo: bool,
 ) -> impl Iterator<Item = leptoskit_xr::SessionConfig> {
 	use leptoskit_xr::Features;
 	use leptoskit_xr::Mode;
@@ -48,22 +55,84 @@ fn session_configs(
 
 	// ARKit and ARCore use the camera for PhoneAr itself. Even Orientation
 	// can open Camera2 when the host turns on the camera to estimate DEPTH.
-	let modes: &[Mode] = if native && !camera_declined {
-		&[Mode::ImmersiveAr, Mode::PhoneAr, Mode::Orientation]
-	} else {
-		&[Mode::Orientation]
-	};
-	let features = if camera_declined {
-		Features::NONE
-	} else {
-		Features::PLANES | Features::DEPTH | Features::HIT_TEST | Features::CAMERA_IMAGE
-	};
+	let phone = Features::PLANES | Features::DEPTH | Features::HIT_TEST | Features::CAMERA_IMAGE;
+	// A headset's passthrough is the mode, not a camera picture. Planes,
+	// depth and hit tests let a capable headset read the real room through
+	// the same look a phone uses; CAMERA_IMAGE stays off, so passthrough
+	// never becomes a camera picture. Its controllers are the only input the
+	// hunt reads.
+	let passthrough = Features::CONTROLLERS
+		| Features::PASSTHROUGH
+		| Features::PLANES
+		| Features::DEPTH
+		| Features::HIT_TEST;
+	// A virtual room is drawn by the game, so it asks for no real room at
+	// all, only its controllers.
+	let virtual_room = Features::CONTROLLERS;
+	let mut plans: Vec<(Mode, Features)> = Vec::new();
 
-	modes
+	if native {
+		if camera_declined {
+			if solo && capabilities.supports(Mode::ImmersiveVr) {
+				plans.push((Mode::ImmersiveVr, virtual_room));
+			}
+			if capabilities.supports(Mode::Orientation) {
+				plans.push((Mode::Orientation, Features::NONE));
+			}
+		} else {
+			if capabilities.supports(Mode::ImmersiveAr) {
+				plans.push((Mode::ImmersiveAr, if solo { passthrough } else { phone }));
+			}
+			if solo && capabilities.supports(Mode::ImmersiveVr) {
+				plans.push((Mode::ImmersiveVr, virtual_room));
+			}
+			if capabilities.supports(Mode::PhoneAr) {
+				plans.push((Mode::PhoneAr, phone));
+			}
+			if capabilities.supports(Mode::Orientation) {
+				plans.push((Mode::Orientation, phone));
+			}
+		}
+	} else if capabilities.supports(Mode::Orientation) {
+		// The browser's immersive-AR would take the page away from the
+		// game's own canvas, so it only ever takes the rotation sensor.
+		plans.push((
+			Mode::Orientation,
+			if camera_declined {
+				Features::NONE
+			} else {
+				phone
+			},
+		));
+	}
+
+	plans
+		.into_iter()
+		.map(|(mode, features)| SessionConfig::new(mode).prefer(features).frame_rate(30))
+}
+
+/// The trigger and squeeze levels across every tracked controller, and
+/// whether one is present. The trigger is the first button and the squeeze
+/// the second, as `leptoskit_xr` orders them.
+#[cfg(any(
+	test,
+	all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+))]
+fn controller_buttons(inputs: &[leptoskit_xr::InputSource]) -> (bool, bool, bool) {
+	let mut present = false;
+	let mut trigger = false;
+	let mut squeeze = false;
+
+	for input in inputs
 		.iter()
-		.copied()
-		.filter(move |mode| capabilities.supports(*mode))
-		.map(move |mode| SessionConfig::new(mode).prefer(features).frame_rate(30))
+		.filter(|input| input.kind == leptoskit_xr::InputKind::Controller)
+	{
+		present = true;
+		trigger |= input.buttons.first().is_some_and(|button| button.pressed);
+		squeeze |= input.buttons.get(1).is_some_and(|button| button.pressed);
+	}
+
+	(trigger, squeeze, present)
 }
 
 /// Whether a platform frame can safely supply a camera and room picture.
@@ -118,6 +187,13 @@ pub struct Shared {
 	/// Whether a session is running: the view watches one that opened
 	/// without the picture.
 	pub active: Rc<Cell<bool>>,
+	/// Whether this is a solo hunt. Only a solo hunt asks a headset for an
+	/// immersive session of its own and forwards its controllers; a rift
+	/// keeps the session it has always used.
+	pub solo: bool,
+	/// A headset controller's trigger edges and squeeze hold, released on a
+	/// lost track, a disconnect and a hidden app.
+	pub controls: Rc<RefCell<headset::Controls>>,
 	/// The scene a headset draws into its own frames: the hunt's `Scene3d`.
 	pub scene: Option<u32>,
 }
@@ -160,6 +236,11 @@ async fn frame_or_wait<T: Future<Output = bool>>(
 		match select(next.as_mut(), wait).await {
 			Either::Left((frame, _)) => return frame.map_err(|_| FrameWait::Ended),
 			Either::Right((true, _)) if !shared.done.get() => {
+				// Frames can stop coming while the app is in the background
+				// or a controller is asleep: nothing pressed may stay held.
+				if !crate::platform::visible() {
+					shared.controls.borrow_mut().release();
+				}
 				if can_reopen_camera
 					&& shared.reopen_camera.get()
 					&& !shared.camera_declined.get()
@@ -168,7 +249,10 @@ async fn frame_or_wait<T: Future<Output = bool>>(
 					return Err(FrameWait::ReopenCamera);
 				}
 			}
-			Either::Right(_) => return Err(FrameWait::Ended),
+			Either::Right(_) => {
+				shared.controls.borrow_mut().release();
+				return Err(FrameWait::Ended);
+			}
 		}
 	}
 }
@@ -236,6 +320,7 @@ mod platform {
 	use reapers_world::to_platform;
 
 	use super::Shared;
+	use crate::hunt::headset::Presentation;
 	use crate::hunt::pose::Tracking;
 
 	thread_local! {
@@ -257,13 +342,10 @@ mod platform {
 	/// How far apart, in seconds, the room is looked at while it is read.
 	const LOOK_EVERY: f64 = 0.8;
 
-	/// The rays a look at the room casts: fewer than a picture's pixels,
-	/// because each is a question the host answers. See
-	/// [`RayGrid::COLUMNS`] for what this many can and cannot see.
-	const LOOK_COLUMNS: usize = 12;
-	const LOOK_ROWS: usize = 16;
 	/// Yield to the event loop every this many rays so frame tracking and
-	/// input stay responsive while scanning depth.
+	/// input stay responsive while scanning depth. The look itself is
+	/// [`RayGrid::sparse`]: fewer rays than a picture's pixels, because
+	/// each is a question the host answers.
 	const LOOK_YIELD_EVERY: usize = 24;
 
 	fn quaternion(frame: &Frame) -> [f64; 4] {
@@ -317,6 +399,7 @@ mod platform {
 			cfg!(feature = "native"),
 			shared.camera_declined.get(),
 			capabilities,
+			shared.solo,
 		);
 		for config in configs {
 			if shared.done.get() {
@@ -394,9 +477,16 @@ mod platform {
 			shared.live.borrow_mut().no_sensor();
 			return;
 		};
+		let presentation = match config.mode {
+			Mode::ImmersiveAr => Presentation::Passthrough,
+			Mode::ImmersiveVr => Presentation::Vr,
+			Mode::PhoneAr => Presentation::Camera,
+			Mode::Orientation => Presentation::Flat,
+		};
 		if tracking == Tracking::World {
 			shared.live.borrow_mut().world_source();
 		}
+		shared.live.borrow_mut().set_presentation(presentation);
 		// A headset draws the hunt's scene itself; a phone's session shows
 		// it in the hunt's own view and ignores this.
 		let _ = session.present(shared.scene).await;
@@ -418,6 +508,7 @@ mod platform {
 			}
 
 			let can_reopen_camera = cfg!(feature = "native")
+				&& !presentation.is_headset()
 				&& !session.info().features.contains(Features::CAMERA_IMAGE);
 			let frame =
 				match super::frame_or_wait(session.next_frame(), timer, &shared, can_reopen_camera)
@@ -438,6 +529,16 @@ mod platform {
 				position,
 				frame.time,
 			);
+			// A headset's controller drives the same fight through the head
+			// aim. It is fed before the frame is trusted, so a lost track, a
+			// hidden app or a disconnected controller releases both actions
+			// before a tick can read them.
+			let (trigger, squeeze, present) = super::controller_buttons(&frame.inputs);
+			let buttons = present.then_some(crate::hunt::headset::Buttons { trigger, squeeze });
+			shared
+				.controls
+				.borrow_mut()
+				.observe(buttons, shared.solo && normal && crate::platform::visible());
 			let reliable = {
 				let mut live = shared.live.borrow_mut();
 				let reliable = if tracking == Tracking::World {
@@ -494,6 +595,7 @@ mod platform {
 			}
 		}
 		shared.active.set(false);
+		shared.controls.borrow_mut().release();
 		shared.live.borrow_mut().lose_device();
 		let _ = session.stop().await;
 	}
@@ -553,13 +655,7 @@ mod platform {
 		};
 		let (width, height) = crate::platform::viewport();
 		let tan_half_height = (fov / 2.0).tan();
-		let grid = RayGrid {
-			pose,
-			tan_half_width: tan_half_height * width / height,
-			tan_half_height,
-			columns: LOOK_COLUMNS,
-			rows: LOOK_ROWS,
-		};
+		let grid = RayGrid::sparse(pose, tan_half_height * width / height, tan_half_height);
 		let eye = frame.viewer.position;
 		let anchor = shared.room_frame.get();
 		// Where this picture's eye is in the frame the hunt is charted and
@@ -572,7 +668,7 @@ mod platform {
 			])
 		});
 		let started = crate::platform::now();
-		let total = LOOK_COLUMNS * LOOK_ROWS;
+		let total = grid.columns * grid.rows;
 		let mut distances = Vec::with_capacity(total);
 		let mut ray_hits = Vec::with_capacity(total);
 		for (index, direction) in grid.rays().enumerate() {
@@ -630,8 +726,8 @@ mod platform {
 			return;
 		}
 		*shared.last_look.borrow_mut() = Some(super::Look {
-			columns: LOOK_COLUMNS,
-			rows: LOOK_ROWS,
+			columns: grid.columns,
+			rows: grid.rows,
 			distances,
 			millis: crate::platform::now().millis() - started.millis(),
 		});
@@ -857,7 +953,7 @@ mod tests {
 	}
 
 	#[test]
-	fn camera_enabled_tries_headset_then_phone_then_rotation_with_room_features() {
+	fn rifts_keep_their_headset_then_phone_then_rotation_order() {
 		let modes = [Mode::ImmersiveAr, Mode::PhoneAr, Mode::Orientation];
 		let offered = modes.iter().fold(Capabilities::NONE, |offered, &mode| {
 			offered.with(mode, Features::ALL)
@@ -866,22 +962,113 @@ mod tests {
 			Features::PLANES | Features::DEPTH | Features::HIT_TEST | Features::CAMERA_IMAGE;
 
 		assert_eq!(
-			session_configs(true, false, offered).collect::<Vec<_>>(),
+			session_configs(true, false, offered, false).collect::<Vec<_>>(),
 			modes.map(|mode| SessionConfig::new(mode).prefer(features))
 		);
 		assert_eq!(
-			session_configs(false, false, offered).collect::<Vec<_>>(),
+			session_configs(false, false, offered, false).collect::<Vec<_>>(),
 			[SessionConfig::new(Mode::Orientation).prefer(features)]
 		);
 	}
 
 	#[test]
-	fn camera_opt_out_skips_native_ar_even_if_it_is_available() {
+	fn a_solo_headset_prefers_passthrough_then_virtual_room() {
 		let offered = Capabilities::NONE
 			.with(Mode::ImmersiveAr, Features::ALL)
+			.with(Mode::ImmersiveVr, Features::ALL);
+
+		assert_eq!(
+			session_configs(true, false, offered, true).collect::<Vec<_>>(),
+			[
+				SessionConfig::new(Mode::ImmersiveAr)
+					.prefer(
+						Features::CONTROLLERS
+							| Features::PASSTHROUGH
+							| Features::PLANES
+							| Features::DEPTH
+							| Features::HIT_TEST
+					)
+					.frame_rate(30),
+				SessionConfig::new(Mode::ImmersiveVr)
+					.prefer(Features::CONTROLLERS)
+					.frame_rate(30),
+			]
+		);
+	}
+
+	#[test]
+	fn a_solo_passthrough_reads_the_real_room_without_a_camera_picture() {
+		let offered = Capabilities::NONE.with(Mode::ImmersiveAr, Features::ALL);
+		let config = session_configs(true, false, offered, true)
+			.next()
+			.expect("passthrough is supported");
+
+		assert!(
+			config
+				.optional
+				.contains(Features::PLANES | Features::DEPTH | Features::HIT_TEST),
+			"a capable headset scans its real furniture"
+		);
+		assert!(!config.optional.contains(Features::CAMERA_IMAGE));
+	}
+
+	#[test]
+	fn a_solo_headset_without_passthrough_still_runs_virtual_room() {
+		let offered = Capabilities::NONE.with(Mode::ImmersiveVr, Features::ALL);
+		let configs = session_configs(true, false, offered, true).collect::<Vec<_>>();
+
+		assert_eq!(configs.len(), 1);
+		assert_eq!(configs[0].mode, Mode::ImmersiveVr);
+		assert_eq!(configs[0].optional, Features::CONTROLLERS);
+		assert!(
+			!configs[0].optional.intersects(
+				Features::PASSTHROUGH
+					| Features::CAMERA_IMAGE
+					| Features::PLANES
+					| Features::DEPTH
+					| Features::HIT_TEST
+			),
+			"a virtual room is drawn, never read"
+		);
+	}
+
+	#[test]
+	fn camera_opt_out_skips_ar_and_passthrough_but_keeps_a_virtual_headset() {
+		let offered = Capabilities::NONE
+			.with(Mode::ImmersiveAr, Features::ALL)
+			.with(Mode::ImmersiveVr, Features::ALL)
 			.with(Mode::PhoneAr, Features::ALL)
 			.with(Mode::Orientation, Features::ALL);
-		let modes = session_configs(true, true, offered)
+		let configs = session_configs(true, true, offered, true).collect::<Vec<_>>();
+
+		assert_eq!(
+			configs.iter().map(|config| config.mode).collect::<Vec<_>>(),
+			[Mode::ImmersiveVr, Mode::Orientation]
+		);
+		for config in configs {
+			assert_eq!(config.required, Features::NONE);
+			assert!(
+				!config.optional.intersects(
+					Features::PASSTHROUGH
+						| Features::CAMERA_IMAGE
+						| Features::DEPTH
+						| Features::PLANES
+						| Features::HIT_TEST
+				),
+				"{:?} asks for the camera or passthrough after the opt-out",
+				config.mode
+			);
+		}
+	}
+
+	#[test]
+	fn a_rift_camera_opt_out_still_skips_native_ar() {
+		let offered = Capabilities::NONE
+			.with(Mode::ImmersiveAr, Features::ALL)
+			.with(Mode::ImmersiveVr, Features::ALL)
+			.with(Mode::PhoneAr, Features::ALL)
+			.with(Mode::Orientation, Features::ALL);
+		let modes = session_configs(true, true, offered, false)
 			.map(|config| config.mode)
 			.collect::<Vec<_>>();
 
@@ -895,7 +1082,7 @@ mod tests {
 			Mode::Orientation,
 			Features::CAMERA_IMAGE | Features::DEPTH | Features::HIT_TEST,
 		);
-		let mut configs = session_configs(true, true, offered);
+		let mut configs = session_configs(true, true, offered, true);
 		let config = configs.next().expect("rotation is supported");
 
 		assert_eq!(config.required, Features::NONE);
@@ -909,7 +1096,68 @@ mod tests {
 			.with(Mode::ImmersiveAr, Features::ALL)
 			.with(Mode::PhoneAr, Features::ALL);
 
-		assert_eq!(session_configs(true, true, offered).next(), None);
+		assert_eq!(session_configs(true, true, offered, true).next(), None);
+	}
+
+	#[test]
+	fn controller_buttons_take_the_first_two_and_the_trigger_from_either_hand() {
+		use leptoskit_xr::Button;
+		use leptoskit_xr::Handedness;
+		use leptoskit_xr::InputKind;
+		use leptoskit_xr::InputSource;
+		use leptoskit_xr::Pose;
+
+		let controller = |handedness, trigger, squeeze| {
+			InputSource {
+				id: handedness as u32,
+				handedness,
+				kind: InputKind::Controller,
+				target_ray: Pose::IDENTITY,
+				grip: None,
+				buttons: vec![
+					Button {
+						pressed: trigger,
+						touched: trigger,
+						value: if trigger { 1.0 } else { 0.0 },
+					},
+					Button {
+						pressed: squeeze,
+						touched: squeeze,
+						value: if squeeze { 1.0 } else { 0.0 },
+					},
+				],
+				axes: Vec::new(),
+				hand: None,
+			}
+		};
+		let screen = InputSource {
+			id: 90,
+			handedness: Handedness::None,
+			kind: InputKind::Screen,
+			target_ray: Pose::IDENTITY,
+			grip: None,
+			buttons: vec![Button {
+				pressed: true,
+				touched: true,
+				value: 1.0,
+			}],
+			axes: Vec::new(),
+			hand: None,
+		};
+
+		assert_eq!(super::controller_buttons(&[]), (false, false, false));
+		assert_eq!(
+			super::controller_buttons(std::slice::from_ref(&screen)),
+			(false, false, false)
+		);
+		assert_eq!(
+			super::controller_buttons(&[
+				controller(Handedness::Left, false, true),
+				controller(Handedness::Right, true, false),
+				screen,
+			]),
+			(true, true, true)
+		);
 	}
 
 	#[test]

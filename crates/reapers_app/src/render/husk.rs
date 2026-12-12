@@ -99,6 +99,11 @@ const HIDDEN_OPACITY: f32 = 0.08;
 
 /// How dark a shadow is at its darkest, under a body standing on it.
 const SHADOW_OPACITY: f64 = 0.55;
+/// The most a gathering or landing body is compressed to meet the surface it
+/// stands on, as a share of its height: the rules may lower its middle by
+/// most of a half height in a hard landing, and the sole must not pass
+/// through the floor to draw that.
+const CONTACT_LEAST: f64 = 0.4;
 /// The shadow's strength and width under feet that touch the ground,
 /// and under a body [`SHADOW_FADE_HEIGHT`] or more above it: tight and dark
 /// at contact, broad and faint in the air.
@@ -676,7 +681,11 @@ impl HuskRig {
 		} else {
 			0.03 * self.effort * (self.stride * 2.0).sin().abs()
 		};
-		let lift = step + reaction.rise() * 2.0 * half_height * still;
+		// A gathering or landing body is compressed onto the surface it
+		// stands on rather than sunk through it: the rules lower its middle,
+		// and the rig keeps the sole on the real support.
+		let (contact, grounded) = self.contact();
+		let lift = step + grounded + reaction.rise() * 2.0 * half_height * still;
 		// Tipped by blows and staggering, and pulled over towards the
 		// reaper as the reap drags it up the arc; turned about its feet so
 		// that it rocks rather than spins about its middle. Its own gait
@@ -691,7 +700,7 @@ impl HuskRig {
 		let lean_z =
 			(reaction.lean_z() - self.away.1 * reaction.drag() + carriage.pitch + wing_pitch)
 				* still;
-		let squash = (1.0 + reaction.squash() * still) * carriage.squash;
+		let squash = (1.0 + reaction.squash() * still) * carriage.squash * contact;
 		let feet = if self.vessel.gait() == Gait::Air {
 			0.0
 		} else {
@@ -701,6 +710,46 @@ impl HuskRig {
 			+ 0.08 * self.effort * (self.stride).sin() * still
 			+ 0.4 * reaction.flail() * still;
 		sway(lift, feet, lean_x, lean_z, twist, squash, self.blot())
+	}
+
+	/// A gathering or landing body on the room's grid, turned from the rules'
+	/// lowered middle into contact compression: the centre stays where the
+	/// rules put it, the sole stays on the support beneath it, and the
+	/// difference is drawn as squash. Answers that squash and the lift that
+	/// keeps the sole on the surface, in the model's own units.
+	///
+	/// It is left alone in the air, where the rules' arc is the pose, and on
+	/// a measured wall, where the planted foot is the one contact that
+	/// matters.
+	fn contact(&self) -> (f64, f64) {
+		let Some(pose) = self.pose else {
+			return (1.0, 0.0);
+		};
+		let Some(ground) = pose.ground else {
+			return (1.0, 0.0);
+		};
+		let Some(locomotion) = pose.locomotion else {
+			return (1.0, 0.0);
+		};
+		let lowering = matches!(
+			locomotion.state,
+			HuskMotionState::Crouch | HuskMotionState::Land
+		);
+		if !lowering || pose.wall.is_some() {
+			return (1.0, 0.0);
+		}
+		let half = pose.half_height();
+		let dip = ground + half - pose.position.y;
+		if dip <= 1e-9 || half <= 1e-6 {
+			return (1.0, 0.0);
+		}
+		// The body swells a little on a blow; the sole is kept on the ground
+		// at whatever size it is drawn.
+		let size = pose.scale * (1.0 + self.punch * 0.06);
+		let feet = self.vessel.half_height();
+		let squash = (1.0 - dip / half).clamp(CONTACT_LEAST, 1.0);
+		let lift = (dip + (size - pose.scale) * feet) / size.max(1e-6);
+		(squash, lift)
 	}
 
 	/// Advances everything about the husk that is only for show, and queues
@@ -1745,6 +1794,177 @@ mod tests {
 		let middle = mapped(&root, mapped(&rig.shadow_placed, [0.0, -0.446, 0.0]));
 		assert!((middle[0] - root.translation[0]).abs() < 1e-4);
 		assert!((middle[2] - root.translation[2]).abs() < 1e-4);
+	}
+
+	/// A grid walker of `vessel` at the bottom of the hunt's floor, its
+	/// middle `dip` metres under the neutral half height, held `fraction`
+	/// through `state`.
+	fn grid_pose(vessel: Vessel, state: HuskMotionState, fraction: f64, dip: f64) -> HuskPose {
+		let support = -1.45;
+		let profile = vessel.locomotion();
+		let scale = profile.body_height / (2.0 * vessel.half_height());
+		HuskPose {
+			scale,
+			ground: Some(support),
+			leaping: matches!(
+				state,
+				HuskMotionState::Crouch
+					| HuskMotionState::Air
+					| HuskMotionState::Land
+					| HuskMotionState::Recover
+			),
+			locomotion: Some(reapers_rules::HuskLocomotion {
+				state,
+				state_fraction: fraction,
+				support_height: support,
+				next_foothold: None,
+			}),
+			..HuskPose::new(
+				vessel,
+				Vec3::new(0.3, support + profile.half_height() - dip, 2.4),
+				std::f64::consts::PI,
+			)
+		}
+	}
+
+	/// Where the model's own sole point is drawn, in the hunt's frame.
+	fn sole_height(rig: &HuskRig) -> f64 {
+		let (root, lift, _) = rig.sent.expect("the husk was placed");
+		let sole = mapped(
+			&root,
+			mapped(&lift, [0.0, -(rig.vessel.half_height() as f32), 0.0]),
+		);
+		f64::from(sole[1] - rig.origin()[1])
+	}
+
+	#[test]
+	fn a_gathering_or_landing_body_keeps_its_sole_on_the_real_support() {
+		let scene = Scene::new(leptoskit::scene3d::SceneId(63));
+		for vessel in [Vessel::Ape, Vessel::Llama, Vessel::Penguin, Vessel::Robot] {
+			let mut rig = rig_of(&scene, vessel);
+			scene.take_ops();
+			let half = vessel.locomotion().half_height();
+			for (state, fraction, dip) in [
+				(HuskMotionState::Crouch, 0.5, 0.15 * half),
+				(HuskMotionState::Crouch, 0.9, 0.04 * half),
+				(HuskMotionState::Land, 0.05, 0.11),
+				(HuskMotionState::Land, 0.6, 0.04),
+			] {
+				let pose = grid_pose(vessel, state, fraction, dip);
+				rig.place(&pose);
+				rig.animate(
+					&scene,
+					1.0 / 60.0,
+					HuskMood::default(),
+					HuskPlight::default(),
+				);
+				let (root, ..) = rig.sent.expect("the husk was placed");
+				assert!(
+					(f64::from(root.translation[1]) - pose.position.y).abs() < 1e-5,
+					"{vessel:?} {state:?}: the rules' place moved"
+				);
+				let sole = sole_height(&rig);
+				assert!(
+					(sole + 1.45).abs() < 2e-3,
+					"{vessel:?} {state:?}: the sole is {sole} m from the support"
+				);
+				// The shadow stays on the surface under the rules' place,
+				// whatever contact compression does above it.
+				let shadow =
+					(-1.45 - f64::from(root.translation[1])) / pose.scale + vessel.half_height();
+				assert!(
+					(f64::from(rig.shadow_placed.translation[1]) - shadow).abs() < 1e-4,
+					"{vessel:?} {state:?}: the shadow moved off the support"
+				);
+			}
+			scene.take_ops();
+		}
+	}
+
+	#[test]
+	fn a_higher_landing_compresses_more_and_still_stands_on_the_floor() {
+		let scene = Scene::new(leptoskit::scene3d::SceneId(64));
+		let vessel = Vessel::Penguin;
+		let land = |dip: f64| {
+			let mut rig = rig_of(&scene, vessel);
+			let pose = grid_pose(vessel, HuskMotionState::Land, 0.05, dip);
+			rig.place(&pose);
+			rig.animate(
+				&scene,
+				1.0 / 60.0,
+				HuskMood::default(),
+				HuskPlight::default(),
+			);
+			let (root, lift, _) = rig.sent.expect("the husk was placed");
+			(
+				sole_height(&rig),
+				f64::from(lift.scale[1]),
+				f64::from(root.translation[1]),
+				dip,
+			)
+		};
+		let low = land(0.03);
+		let high = land(0.11);
+		assert!(
+			high.1 < low.1,
+			"a high landing does not compress more: {} against {}",
+			high.1,
+			low.1
+		);
+		for (sole, ..) in [low, high] {
+			assert!(
+				(sole + 1.45).abs() < 2e-3,
+				"the sole leaves the floor: {sole}"
+			);
+		}
+		assert!(
+			(low.2 - high.2 - (high.3 - low.3)).abs() < 1e-5,
+			"the rules' centre was moved"
+		);
+	}
+
+	#[test]
+	fn contact_compression_holds_still_for_less_motion_and_leaves_air_and_wall_alone() {
+		let scene = Scene::new(leptoskit::scene3d::SceneId(65));
+		let vessel = Vessel::Llama;
+		let mut rig = rig_of(&scene, vessel);
+		// In the air the rules' arc is the pose, and on a wall the planted
+		// sole is the contact: neither is grounded.
+		let air = grid_pose(vessel, HuskMotionState::Air, 0.5, 0.5);
+		rig.place(&air);
+		assert_eq!(rig.contact(), (1.0, 0.0));
+		let mut walled = grid_pose(vessel, HuskMotionState::Crouch, 0.9, 0.1);
+		walled.wall = Some(reapers_rules::WallContact {
+			point: Vec3::new(0.3, -1.0, 2.6),
+			normal: Vec3::new(0.0, 0.0, -1.0),
+			height: 0.2,
+		});
+		rig.place(&walled);
+		assert_eq!(rig.contact(), (1.0, 0.0));
+
+		// A player who asked for less motion still gets the compression the
+		// rules asked for, and its sole stays on the floor, but no head or
+		// ear follow-through is added.
+		crate::platform::set_reduced_motion(true);
+		let land = grid_pose(vessel, HuskMotionState::Land, 0.2, 0.12);
+		for _ in 0..8 {
+			rig.place(&land);
+			rig.animate(
+				&scene,
+				1.0 / 60.0,
+				HuskMood::default(),
+				HuskPlight::default(),
+			);
+		}
+		crate::platform::set_reduced_motion(false);
+		let sole = sole_height(&rig);
+		assert!(
+			(sole + 1.45).abs() < 2e-3,
+			"the sole leaves the floor: {sole}"
+		);
+		assert_eq!(rig.carriage.head_nod, 0.0);
+		assert_eq!(rig.carriage.neck_lag, 0.0);
+		assert_eq!(rig.carriage.ears, 0.0);
 	}
 
 	#[test]

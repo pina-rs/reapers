@@ -1,6 +1,6 @@
 //! How a husk carries itself over the ground: legs that keep step with the
-//! ground it covers, the squash of a crouch and a landing, the stretch of a
-//! take-off, the tuck and reach of a leap, and where it looks.
+//! ground it covers, the brace of a landing, the stretch of a take-off, the
+//! tuck and reach of a leap, and where it looks.
 //!
 //! It reads the rules' [`HuskPose`] and nothing else, and decides nothing
 //! about the hunt. [`super::husk::HuskRig`] puts what it works out on the
@@ -455,13 +455,25 @@ const GAZE_UP: f64 = 0.45;
 const GAZE_DOWN: f64 = 0.85;
 /// How far a perched husk looks down past the edge, in radians.
 const PERCH_LOOK: f64 = 0.55;
-/// A crouch squashes the body this far, and a landing between these two,
-/// by how far it fell.
-const CROUCH_SQUASH: f64 = 0.12;
+/// How far a landed body eases its settle into the recovery, and how hard
+/// the spring of an off-grid landing kicks, between these two by how far it
+/// fell.
 const LAND_SQUASH_LEAST: f64 = 0.10;
 const LAND_SQUASH_MOST: f64 = 0.15;
 /// A fall this long, in metres, lands with the deepest squash.
 const DEEP_FALL: f64 = 0.9;
+/// How hard a landing braces its limbs, in radians, and how much of that a
+/// step down keeps against the deepest fall.
+const LAND_BRACE: f64 = 0.34;
+const LAND_LIMPEST: f64 = 0.6;
+/// How far into the landing the hind limbs follow the fore limbs: a beat at
+/// a step down, longer as the fall gets heavier.
+const LAND_HIND_DELAY: f64 = 0.08;
+const LAND_HIND_MOST: f64 = 0.18;
+/// How quickly a landing limb takes its weight, and how long a jointed body
+/// holds its brace before it eases.
+const LAND_PRESS: f64 = 0.12;
+const LAND_HOLD: f64 = 0.32;
 /// A take-off stretches the body this far, easing back over the first
 /// share of the flight.
 const TAKE_OFF_STRETCH: f64 = 0.08;
@@ -1100,9 +1112,10 @@ impl Footwork {
 			}
 			HuskMotionState::Crouch => {
 				// It gathers, and holds the gather for the last of the state:
-				// the extreme the print reads before the push.
+				// the extreme the print reads before the push. The rules
+				// lower its middle over its feet; the rig turns that into
+				// contact compression, so nothing is squashed here twice.
 				let gather = smooth((fraction / 0.7).min(1.0));
-				carriage.squash *= 1.0 - CROUCH_SQUASH * gather;
 				carriage.pitch += 0.12 * gather;
 				brace(build, 0.25 * gather, carriage);
 			}
@@ -1125,24 +1138,12 @@ impl Footwork {
 				tuck(build, folded, reaching, carriage);
 			}
 			HuskMotionState::Land => {
-				let depth = landing_squash(self.fall);
-				let impact = if build.motion.jointed > 0.5 {
-					// A jointed body takes the landing in one hard step and
-					// holds it before it eases.
-					if fraction < 0.1 {
-						smooth(fraction / 0.1)
-					} else if fraction < 0.32 {
-						1.0
-					} else {
-						1.0 - smooth((fraction - 0.32) / 0.68)
-					}
-				} else if fraction < 0.16 {
-					smooth(fraction / 0.16)
-				} else {
-					1.0 - smooth((fraction - 0.16) / 0.84)
-				};
-				carriage.squash *= 1.0 - depth * impact;
-				brace(build, 0.3 * impact, carriage);
+				// The forefeet take the weight first and the hind feet
+				// follow, the delay and depth growing with the fall the
+				// rules measured; a jointed body comes down square and
+				// holds. The rules' own dip at touchdown is the compression
+				// the rig draws on the contact, so no squash is added here.
+				landing(build, fraction, self.fall, self.lively, carriage);
 			}
 			HuskMotionState::Recover => {
 				let depth = landing_squash(self.fall);
@@ -1216,6 +1217,70 @@ fn set_channels(carriage: &mut Carriage, all: [f64; CHANNELS]) {
 /// How deep a landing from `fall` metres squashes the body.
 fn landing_squash(fall: f64) -> f64 {
 	LAND_SQUASH_LEAST + (LAND_SQUASH_MOST - LAND_SQUASH_LEAST) * (fall / DEEP_FALL).clamp(0.0, 1.0)
+}
+
+/// How much of a landing has reached a limb `delay` into the state: down
+/// quickly, then eased as the body rises. A jointed body takes it in one
+/// hard step and holds it before it lets go.
+fn landing_press(fraction: f64, delay: f64, jointed: f64) -> f64 {
+	let since = (fraction - delay).max(0.0);
+	if since < LAND_PRESS {
+		return smooth(since / LAND_PRESS);
+	}
+	if jointed > 0.5 {
+		if since < LAND_HOLD {
+			return 1.0;
+		}
+		return 1.0 - smooth((since - LAND_HOLD) / (1.0 - LAND_HOLD));
+	}
+	1.0 - smooth((since - LAND_PRESS) / (1.0 - delay - LAND_PRESS).max(1e-6))
+}
+
+/// The legs take a landing, and the body follows through: an organic body
+/// puts its forefeet down first, its hind feet a beat later and its arms
+/// out, while a jointed one braces square in one hard step and holds. The
+/// depth of the brace grows with the fall the rules measured, and a player
+/// who asked for less motion sees the brace without the delay.
+fn landing(build: &Build, fraction: f64, fall: f64, lively: bool, carriage: &mut Carriage) {
+	let motion = build.motion;
+	let weight = (fall / DEEP_FALL).clamp(0.0, 1.0);
+	let depth = LAND_BRACE * (LAND_LIMPEST + (1.0 - LAND_LIMPEST) * weight);
+	if motion.jointed > 0.5 {
+		brace(
+			build,
+			depth * landing_press(fraction, 0.0, motion.jointed),
+			carriage,
+		);
+		return;
+	}
+	let delay = if lively {
+		LAND_HIND_DELAY + (LAND_HIND_MOST - LAND_HIND_DELAY) * weight
+	} else {
+		0.0
+	};
+	let fore = landing_press(fraction, 0.0, 0.0);
+	let hind = landing_press(fraction, delay, 0.0);
+	for (slot, limb) in build.limbs.iter().take(MAX_LIMBS).enumerate() {
+		match limb.kind {
+			LimbKind::Fore => carriage.limbs[slot].0 -= depth * fore,
+			LimbKind::Hind => carriage.limbs[slot].0 += depth * hind,
+			LimbKind::Arm => {
+				carriage.limbs[slot].1 += limb.side * depth * 1.5 * fore;
+			}
+		}
+	}
+	if !lively {
+		return;
+	}
+	// The weight runs on up the body a beat after the forefeet take it: the
+	// chest tips, the head nods, and a long neck and the ears trail it.
+	let nod = 0.22 * (LAND_LIMPEST + (1.0 - LAND_LIMPEST) * weight);
+	carriage.pitch += 0.08 * weight * fore;
+	carriage.head_nod += nod * landing_press(fraction, LAND_PRESS, 0.0);
+	if build.neck.is_some() {
+		carriage.neck_lag += nod * landing_press(fraction, LAND_PRESS + 0.05, 0.0);
+		carriage.ears += nod * landing_press(fraction, LAND_PRESS + 0.1, 0.0);
+	}
 }
 
 /// Legs set wide to push off or take a landing: fore legs forward, hind
@@ -1600,19 +1665,190 @@ mod tests {
 	}
 
 	#[test]
-	fn a_crouch_and_a_landing_squash_and_a_take_off_stretches() {
-		let crouched = holding(HuskMotionState::Crouch, 1.0, 0.0).squash;
-		assert!((0.85..=0.9).contains(&crouched), "{crouched}");
+	fn a_crouch_and_a_landing_leave_their_compression_to_the_pose_and_a_take_off_stretches() {
+		// The rules lower the middle of a gathering or landing body below its
+		// neutral half height. That lowering is the compression: the gait
+		// adds none of its own, or the rig would draw it twice and sink the
+		// feet.
+		let crouched = holding(HuskMotionState::Crouch, 1.0, 0.0);
+		assert!((crouched.squash - 1.0).abs() < 1e-9, "{}", crouched.squash);
+		assert!(crouched.pitch > 0.1, "the gather still leans: {crouched:?}");
 		let soft = holding(HuskMotionState::Land, 0.25, 0.1).squash;
 		let hard = holding(HuskMotionState::Land, 0.25, 1.2).squash;
-		assert!((0.85..=0.9).contains(&soft) && (0.85..=0.9).contains(&hard));
-		assert!(hard < soft, "a longer fall lands harder");
+		assert!((soft - 1.0).abs() < 1e-9 && (hard - 1.0).abs() < 1e-9);
 		let off = holding(HuskMotionState::Air, 0.0, 0.0).squash;
 		assert!((1.05..=1.1).contains(&off), "{off}");
 		let apex = holding(HuskMotionState::Air, 0.5, 0.0).squash;
 		assert!((apex - 1.0).abs() < 1e-9);
 		let stood = holding(HuskMotionState::Recover, 1.0, 1.2).squash;
 		assert!((stood - 1.0).abs() < 1e-9);
+	}
+
+	/// A landing of `vessel` from `fall` metres up, at thirty frames a
+	/// second: every carriage through the land state, once its blend is
+	/// over. The middle dips with the impact, as the rules lower it.
+	fn landing_frames(vessel: Vessel, fall: f64, lively: bool) -> Vec<Carriage> {
+		let floor = -1.45;
+		let profile = vessel.locomotion();
+		let scale = profile.body_height / (2.0 * vessel.half_height());
+		let centre = floor + profile.half_height();
+		let mut footwork = Footwork::new(vessel);
+		footwork.set_lively(lively);
+		let at = |state, fraction, height| {
+			HuskPose {
+				leaping: matches!(state, HuskMotionState::Air | HuskMotionState::Land),
+				scale,
+				ground: Some(floor),
+				locomotion: Some(HuskLocomotion {
+					state,
+					state_fraction: fraction,
+					support_height: floor,
+					next_foothold: None,
+				}),
+				..HuskPose::new(vessel, Vec3::new(0.0, height, 2.4), 0.0)
+			}
+		};
+		footwork.step(&at(HuskMotionState::Air, 0.5, centre + fall), FRAME);
+		footwork.step(&at(HuskMotionState::Land, 0.0, centre - 0.03), FRAME);
+		(0..=40)
+			.map(|step| {
+				let fraction = f64::from(step) / 40.0;
+				footwork.step(&at(HuskMotionState::Land, fraction, centre - 0.03), FRAME)
+			})
+			.collect()
+	}
+
+	/// Where in a landing a limb's press reaches its deepest: the first
+	/// frames are still blending out of the flight.
+	fn press_peak(press: &[f64]) -> usize {
+		press
+			.iter()
+			.enumerate()
+			.skip(6)
+			.fold((6, f64::NEG_INFINITY), |best, (at, press)| {
+				if *press > best.1 { (at, *press) } else { best }
+			})
+			.0
+	}
+
+	/// The fore limb's press through `carriages`, or nothing for a body with
+	/// no fore limb.
+	fn fore_press(vessel: Vessel, carriages: &[Carriage]) -> Option<Vec<f64>> {
+		let build = build(vessel)?;
+		let fore = build
+			.limbs
+			.iter()
+			.position(|limb| limb.kind == LimbKind::Fore)?;
+		Some(
+			carriages
+				.iter()
+				.map(|carriage| -carriage.limbs[fore].0)
+				.collect(),
+		)
+	}
+
+	/// The fore and hind presses of `carriages`, or nothing for a body
+	/// without a hind leg.
+	fn presses(vessel: Vessel, carriages: &[Carriage]) -> Option<(Vec<f64>, Vec<f64>)> {
+		let build = build(vessel)?;
+		let hind = build
+			.limbs
+			.iter()
+			.position(|limb| limb.kind == LimbKind::Hind)?;
+		let fore = fore_press(vessel, carriages)?;
+		let hind = carriages
+			.iter()
+			.map(|carriage| carriage.limbs[hind].0)
+			.collect();
+		Some((fore, hind))
+	}
+
+	#[test]
+	fn a_landing_puts_the_forefeet_down_first_and_the_hind_feet_follow() {
+		for vessel in [Vessel::Ape, Vessel::Llama] {
+			let carriages = landing_frames(vessel, 0.7, true);
+			let (fore, hind) = presses(vessel, &carriages).expect("a four-legged body");
+			let deepest = fore.iter().copied().fold(0.0_f64, f64::max);
+			assert!(deepest > 0.1, "{vessel:?} does not brace: {fore:?}");
+			let lag = press_peak(&hind) as i64 - press_peak(&fore) as i64;
+			assert!(
+				lag >= 2,
+				"{vessel:?}: the hind feet land {lag} frames after the forefeet"
+			);
+		}
+	}
+
+	#[test]
+	fn a_jointed_landing_braces_square_and_holds() {
+		let vessel = Vessel::Robot;
+		let carriages = landing_frames(vessel, 0.7, true);
+		let build = build(vessel).expect("a robot has a build");
+		let legs: Vec<usize> = build
+			.limbs
+			.iter()
+			.enumerate()
+			.filter(|(_, limb)| limb.kind == LimbKind::Fore)
+			.map(|(slot, _)| slot)
+			.collect();
+		let fore: Vec<f64> = carriages
+			.iter()
+			.map(|carriage| -carriage.limbs[legs[0]].0)
+			.collect();
+		let peak = press_peak(&fore);
+		let deepest = fore[peak];
+		assert!(deepest > 0.15, "the robot does not brace: {deepest}");
+		let held = fore
+			.iter()
+			.filter(|press| (**press - deepest).abs() < 1e-6)
+			.count();
+		assert!(held >= 3, "the robot's brace is not held: {held} frames");
+		for leg in &legs {
+			assert!(
+				(carriages[peak].limbs[*leg].0 + deepest).abs() < 1e-6,
+				"the robot's legs do not brace together"
+			);
+		}
+	}
+
+	#[test]
+	fn a_heavier_fall_braces_deeper() {
+		for vessel in [Vessel::Ape, Vessel::Llama, Vessel::Penguin, Vessel::Robot] {
+			let light = landing_frames(vessel, 0.05, true);
+			let heavy = landing_frames(vessel, 0.9, true);
+			let reach = |carriages: &[Carriage]| {
+				let fore = fore_press(vessel, carriages).expect("a legged body");
+				fore.iter().copied().fold(0.0_f64, f64::max)
+			};
+			let (light, heavy) = (reach(&light), reach(&heavy));
+			assert!(
+				heavy > light + 0.03,
+				"{vessel:?}: a heavy fall braces {heavy}, a light one {light}"
+			);
+		}
+	}
+
+	#[test]
+	fn for_less_motion_a_landing_braces_at_once_without_the_follow_through() {
+		let vessel = Vessel::Ape;
+		let lively = landing_frames(vessel, 0.7, true);
+		let steady = landing_frames(vessel, 0.7, false);
+		let (fore, hind) = presses(vessel, &steady).expect("an ape has both");
+		for (at, (fore, hind)) in fore.iter().zip(&hind).enumerate().skip(6) {
+			assert!(
+				(fore - hind).abs() < 1e-9,
+				"frame {at}: the forefeet and hind feet do not brace together"
+			);
+			assert_eq!(steady[at].head_nod, 0.0);
+			assert_eq!(steady[at].ears, 0.0);
+		}
+		let (fore, hind) = presses(vessel, &lively).expect("an ape has both");
+		assert!(
+			fore.iter()
+				.zip(&hind)
+				.skip(6)
+				.any(|(fore, hind)| (fore - hind).abs() > 0.02),
+			"the lively landing has no fore/hind delay"
+		);
 	}
 
 	#[test]
@@ -1995,12 +2231,12 @@ mod tests {
 				false,
 			)));
 		}
-		let crouched = gathers.last().unwrap().squash;
-		assert!(crouched < 0.92, "the gather does not compress: {crouched}");
+		let crouched = gathers.last().unwrap().pitch;
+		assert!(crouched > 0.1, "the gather does not lean: {crouched}");
 		assert!(
 			gathers[8..]
 				.iter()
-				.all(|carriage| (carriage.squash - crouched).abs() < 0.02),
+				.all(|carriage| (carriage.pitch - crouched).abs() < 0.02),
 			"the gather is not held before the push: {gathers:?}"
 		);
 		// Flight: a tucked extreme, then an extended one, with the body's
@@ -2028,12 +2264,16 @@ mod tests {
 			air.iter().any(|carriage| carriage.squash > 1.035),
 			"the push does not stretch the body"
 		);
-		// Landing: compression and a recovery, not a snap back to rest.
+		// Landing: the legs brace and follow through, not a snap back to rest.
 		let mut landed = Carriage::REST;
 		for _ in 0..4 {
 			landed = sample(held(HuskMotionState::Land, 0.2, centre, false));
 		}
-		assert!(landed.squash < 0.94, "the landing does not compress");
+		assert!(
+			landed.limbs[0].0 < -0.15,
+			"the landing does not brace: {:?}",
+			landed.limbs[0]
+		);
 		let mut recovered = landed;
 		for _ in 0..12 {
 			recovered = sample(held(HuskMotionState::Recover, 1.0, centre, false));

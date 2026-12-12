@@ -61,7 +61,7 @@ fn digest(bytes: &[u8]) -> u64 {
 fn origin_logs_use_the_current_combat_versions() {
 	for (roomed, version, expected) in [
 		(false, 17, 0x1f83_52a2_a8ee_121e),
-		(true, 18, 0x120e_d4e0_421d_bb5c),
+		(true, 21, 0x02c5_18b9_9b97_f3b7),
 	] {
 		let mut bytes = played(roomed).encode();
 		assert_eq!(bytes[0], version);
@@ -77,11 +77,11 @@ fn the_current_eye_versions_round_trip_with_and_without_a_room() {
 	use reapers_rules::Aim;
 	use reapers_rules::Eye;
 	use reapers_rules::HuntInput;
-	for roomed in [false, true] {
+	for (roomed, version) in [(false, 19), (true, 22)] {
 		let mut log = played(roomed);
 		log.inputs[0] = HuntInput::new(Aim::AHEAD, 0).with_eye(Eye::new(400, -100, 200));
 		let bytes = log.encode();
-		assert_eq!(bytes[0], 19);
+		assert_eq!(bytes[0], version);
 		if !roomed {
 			assert_eq!(&bytes[9..13], &[0; 4]);
 		}
@@ -114,7 +114,7 @@ fn the_current_eye_versions_refuse_truncation_bad_room_lengths_and_unknown_versi
 	let mut bad = bytes.clone();
 	bad[9..13].copy_from_slice(&u32::MAX.to_le_bytes());
 	assert_eq!(HuntLog::decode(&bad), Err(HuntLogError::EndsMidPlan));
-	bad[0] = 21;
+	bad[0] = 24;
 	assert_eq!(HuntLog::decode(&bad), Err(HuntLogError::UnsupportedVersion));
 	let mut origin = bytes;
 	let end = origin.len();
@@ -585,9 +585,9 @@ fn a_moving_eye_hunt_lands_on_the_same_bits_everywhere() {
 		rules: reapers_rules::HuntLogRules::Current,
 	};
 	let bytes = log.encode();
-	assert_eq!(bytes[0], 19);
+	assert_eq!(bytes[0], 22);
 	assert_eq!(HuntLog::decode(&bytes), Ok(log));
-	assert_eq!(hash, 0x30a9_9835_023d_48ad);
+	assert_eq!(hash, 0xbce8_aedb_38be_843f);
 }
 
 #[test]

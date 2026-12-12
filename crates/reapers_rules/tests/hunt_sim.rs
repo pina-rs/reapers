@@ -1061,6 +1061,10 @@ mod determinism_and_replay {
 	}
 
 	#[test]
+	#[allow(
+		clippy::too_many_lines,
+		reason = "one table per generation, read in order"
+	)]
 	fn every_combat_generation_keeps_the_rules_it_was_written_under() {
 		use reapers_rules::Eye;
 		use reapers_rules::HuntLogRules;
@@ -1082,18 +1086,37 @@ mod determinism_and_replay {
 		let input = idle();
 		let eye = input.clone().with_eye(Eye::new(1, 0, 0));
 
-		// The current generation writes 17..=19 raw and 20 compact.
-		for (plan, inputs, version) in [
-			(HuntPlan::OPEN, vec![input.clone()], 17),
-			(room.clone(), vec![input.clone()], 18),
-			(HuntPlan::OPEN, vec![eye.clone()], 19),
+		// The current generation writes 17 and 19 raw without a room, 20
+		// compact without one, and 21..=23 for a room.
+		for (plan, inputs, version, compact) in [
+			(HuntPlan::OPEN, vec![input.clone()], 17, 20),
+			(room.clone(), vec![input.clone()], 21, 23),
+			(HuntPlan::OPEN, vec![eye.clone()], 19, 20),
+			(room.clone(), vec![eye.clone()], 22, 23),
 		] {
 			let log = log_for(HuntLogRules::Current, plan, inputs);
 			let bytes = log.encode();
 
 			assert_eq!(bytes[0], version);
 			assert_eq!(HuntLog::decode(&bytes), Ok(log.clone()));
-			assert_eq!(log.encode_compact()[0], 20);
+			assert_eq!(log.encode_compact()[0], compact);
+			assert_eq!(HuntLog::decode(&log.encode_compact()), Ok(log));
+		}
+
+		// Room logs from before the walkers chose by the recorded eye keep
+		// 18, 19 and 20, with wall escapes and the soul and codex fixes.
+		for (inputs, version, compact) in
+			[(vec![input.clone()], 18, 20), (vec![eye.clone()], 19, 20)]
+		{
+			let log = log_for(HuntLogRules::BeforeRoomTraversal, room.clone(), inputs);
+			let bytes = log.encode();
+			let read = HuntLog::decode(&bytes).expect("a pre-traversal log reads back");
+
+			assert_eq!(bytes[0], version);
+			assert_eq!(read, log);
+			assert_eq!(read.rules, HuntLogRules::BeforeRoomTraversal);
+			assert_eq!(read.encode(), bytes);
+			assert_eq!(read.encode_compact()[0], compact);
 		}
 
 		// Logs from before the soul and set fixes keep 10, 14, 15 and 16.
@@ -1164,7 +1187,7 @@ mod determinism_and_replay {
 		// The next version is not one these rules can read.
 		let mut future = HuntLog::new(vec![input]).encode();
 
-		future[0] = 21;
+		future[0] = 24;
 		assert_eq!(
 			HuntLog::decode(&future),
 			Err(HuntLogError::UnsupportedVersion)

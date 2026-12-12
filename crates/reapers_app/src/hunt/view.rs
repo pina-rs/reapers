@@ -39,6 +39,7 @@ use super::camera::Gate;
 use super::controller::Fight;
 use super::controller::HuntController;
 use super::controller::PauseStatus;
+use super::headset;
 use super::hud::Banner;
 use super::hud::Telling;
 use super::hud::at_top;
@@ -65,6 +66,7 @@ use super::pose::LivePose;
 use super::pose::Sensor;
 use super::pose::Tracking;
 use super::room::room;
+use super::virtual_room::VirtualRoom;
 use super::xr::Shared;
 use super::xr::follow;
 use crate::dev::room_overlay::RoomOverlay;
@@ -186,6 +188,9 @@ struct PracticeCue {
 	sigil: Sigil,
 	/// The plan, including any compatible walking grid, that placed the stray.
 	plan: HuntPlan,
+	/// Whether the plan's room is the graveyard's drawn stone rather than a
+	/// room the platform read.
+	stone: bool,
 	/// The platform origin in which the plan and walking grid were read.
 	room_frame: Option<[f64; 3]>,
 }
@@ -237,6 +242,15 @@ pub struct HuntState {
 	/// The room drawn by hand the hunt is played in, with
 	/// `REAPERS_DRAWN_ROOM`.
 	room: Option<reapers_world::DrawnRoom>,
+	/// The graveyard's own stone, when no camera is reading a room: the
+	/// altar and step a walker crosses, and the same stone drawn over the
+	/// printed graveyard.
+	terrain: Option<VirtualRoom>,
+	/// The stone the same room stands on in a virtual headset's scene,
+	/// taken from `terrain` and placed at the tracked origin.
+	headset_ground: Option<headset::Terrain>,
+	/// The marks that stand in for the panel HUD on a headset.
+	headset_cues: Option<headset::Cues>,
 	/// The room's grid drawn over the fight, with `REAPERS_ROOM_OVERLAY`.
 	overlay: Option<RoomOverlay>,
 	/// What a practice teaches through the caption, until it is learned.
@@ -356,6 +370,9 @@ impl HuntState {
 		};
 		let shared = Shared {
 			environment: arena.environment.clone(),
+			// A hunt may use a headset's passthrough or virtual room; a
+			// rift keeps the session it has always used.
+			solo: true,
 			scene: Some(arena.scene.id().0),
 			..Shared::default()
 		};
@@ -404,6 +421,9 @@ impl HuntState {
 			redrawn_at: f64::NEG_INFINITY,
 			size,
 			room: crate::dev::drawn_room::room(),
+			terrain: None,
+			headset_ground: None,
+			headset_cues: None,
 			overlay: None,
 			teacher,
 			prefs,
@@ -419,6 +439,7 @@ impl HuntState {
 	/// answered later.
 	fn retire(&mut self) {
 		self.shared.done.set(true);
+		self.shared.controls.borrow_mut().release();
 		self.camera.abandon();
 	}
 
@@ -449,6 +470,55 @@ impl HuntState {
 			self.difficulty,
 		)
 		.ok()
+	}
+
+	/// Whether this hunt is played in the graveyard's own stone: on foot,
+	/// with no real room in front of the player. A picture the platform
+	/// shows, a headset's passthrough, or a room it has scanned is always
+	/// the room the fight uses. A positional source, even one not yet
+	/// reliable, is a camera seeing the room, so it is handed no stone
+	/// before its first picture arrives; only a virtual headset, whose room
+	/// the game draws, is the exception. A phone that asks about its camera
+	/// is not handed the stone until its session says there is no picture,
+	/// so a grant that opens late is never printed over.
+	fn graveyard_allowed(&self) -> bool {
+		let live = self.shared.live.borrow();
+		let draws_room =
+			live.presentation() == headset::Presentation::Vr || live.world_tracking().is_none();
+		self.started
+			&& self.brief.nft.collection.vessel().gait() == Gait::Ground
+			&& self.room.is_none()
+			&& draws_room
+			&& !live.sees_real_room()
+			&& !self.has_real_room()
+			&& (!camera::asks()
+				|| self.autoplay
+				|| self.camera.without()
+				|| self.shared.active.get())
+	}
+
+	/// Whether a camera has read this hunt a room, picture by picture or
+	/// cell by cell. That room is never replaced by drawn stone.
+	fn has_real_room(&self) -> bool {
+		self.shared
+			.survey
+			.borrow()
+			.as_ref()
+			.is_some_and(|survey| survey.pictures() > 0)
+			|| self
+				.shared
+				.grid
+				.borrow()
+				.as_ref()
+				.is_some_and(|grid| grid.frames() > 0)
+	}
+
+	/// The stone to draw now: nothing over a camera's picture or a headset's
+	/// passthrough, and nothing over a room a camera read.
+	fn graveyard(&self) -> Option<&VirtualRoom> {
+		self.terrain
+			.as_ref()
+			.filter(|_| !self.shared.live.borrow().sees_real_room() && !self.has_real_room())
 	}
 
 	/// The sigil that draws this husk out, as forgiving as the difficulty.
@@ -532,7 +602,8 @@ impl HuntState {
 		});
 		if self.autoplay {
 			// A hunt that plays itself has no sigil to trace. A drawn room
-			// has its furniture straight ahead, so that is where its hunt is.
+			// has its furniture straight ahead, so that is where its hunt is;
+			// a walker in the graveyard keeps to the lane ahead too.
 			let plan = if self.room.is_some() {
 				self.shared
 					.survey
@@ -541,6 +612,8 @@ impl HuntState {
 					.map_or(HuntPlan::OPEN, |survey| {
 						survey.plan_within(0.0, AUTOPLAY_ARC)
 					})
+			} else if vessel.gait() == Gait::Ground && self.graveyard_allowed() {
+				HuntPlan::between(-AUTOPLAY_ARC, AUTOPLAY_ARC)
 			} else {
 				HuntPlan::OPEN
 			};
@@ -582,7 +655,10 @@ impl HuntState {
 		// hunt that starts after it.
 		if answer == Some(camera::Access::Granted)
 			&& self.shared.active.get()
-			&& !self.shared.live.borrow().camera
+			&& {
+				let live = self.shared.live.borrow();
+				!live.camera && !live.presentation().is_headset()
+			}
 			&& !self.camera.without()
 		{
 			self.shared.reopen_camera.set(true);
@@ -608,7 +684,10 @@ impl HuntState {
 		}
 		let live_without_picture = {
 			let live = self.shared.live.borrow();
-			self.started && self.shared.active.get() && !live.camera
+			self.started
+				&& self.shared.active.get()
+				&& !live.camera
+				&& !live.presentation().is_headset()
 		};
 		let question = self.camera.due(seconds, live_without_picture)?;
 		self.ask_camera(question)
@@ -648,6 +727,9 @@ impl HuntState {
 				f64::from(HuntPlan::MAX_EYE_CENTIMETRES),
 			) as i32;
 		}
+		if self.graveyard_allowed() {
+			VirtualRoom::for_plan(&plan).attach(&mut plan);
+		}
 		(plan, live.position)
 	}
 
@@ -655,7 +737,9 @@ impl HuntState {
 	/// The plan's arc is turned by the seeded offset so the stray comes out
 	/// where the phone points now, and the light is put on that bearing,
 	/// tipped towards the middle of the view.
-	fn practice_cue(&self, pose: ArPose) -> Option<PracticeCue> {
+	fn practice_cue(&mut self, pose: ArPose) -> Option<PracticeCue> {
+		self.terrain = None;
+
 		if !practice_heading_usable(pose.forward) {
 			return None;
 		}
@@ -677,6 +761,10 @@ impl HuntState {
 			let open = HuntPlan::between(turned - half_width, turned + half_width);
 			(self.sim(open)?, self.shared.live.borrow().position)
 		};
+		let stone = self.graveyard_allowed() && sim.plan().room.is_some();
+		if stone {
+			self.terrain = Some(VirtualRoom::for_plan(sim.plan()));
+		}
 		let position = sim.pose().position;
 		let eye = room_frame.map_or(Vec3::ZERO, |frame| self.arena.eye_in_room(frame));
 		let direction = (position - eye).normalized();
@@ -698,6 +786,7 @@ impl HuntState {
 			direction,
 			sigil,
 			plan: sim.plan().clone(),
+			stone,
 			room_frame,
 		})
 	}
@@ -804,12 +893,16 @@ impl HuntState {
 
 		let sigil = self.started_in_view(self.sigil(), pose);
 		let first = sigil.lights.first().map_or(0.0, |light| light.yaw);
+		let trace = SigilTrace::new(sigil, wrap_angle(pose.forward.yaw() - first));
+		let terrain = if self.graveyard_allowed() {
+			Some(VirtualRoom::for_plan(&self.plan_of(&trace)))
+		} else {
+			None
+		};
 
 		self.sigil_on_drag = !follows;
-		self.stage = Stage::Tracing(SigilTrace::new(
-			sigil,
-			wrap_angle(pose.forward.yaw() - first),
-		));
+		self.terrain = terrain;
+		self.stage = Stage::Tracing(trace);
 		true
 	}
 
@@ -837,12 +930,16 @@ impl HuntState {
 	/// A cold device can correct a level first pose while the light is
 	/// already filling. Give it one early rehang if the old spawn is lost.
 	fn rehang_practice(&mut self, pose: ArPose) -> bool {
-		let (Stage::Tracing(trace), Some(old)) = (&self.stage, &self.practice) else {
+		let (caught, seconds) = match &self.stage {
+			Stage::Tracing(trace) => (trace.caught(), trace.seconds()),
+			_ => return false,
+		};
+		let Some(old) = self.practice.as_ref() else {
 			return false;
 		};
 		if self.practice_rehung
-			|| trace.caught() != 0
-			|| trace.seconds() >= PRACTICE_REHANG_SECONDS
+			|| caught != 0
+			|| seconds >= PRACTICE_REHANG_SECONDS
 			|| !self.shared.live.borrow().follows_device()
 		{
 			return false;
@@ -868,29 +965,61 @@ impl HuntState {
 	/// Starts the fight inside `plan`. The room stops being read; what it
 	/// showed stays, to hide the husk behind.
 	fn engage(&mut self, mut plan: HuntPlan) {
+		// Nothing pressed while the sigil was traced may fire the first shot
+		// or hold ORB into the fight.
+		self.shared.controls.borrow_mut().release();
+		// Read before the room is taken: a practice's plan may already
+		// carry a grid the camera read.
+		let graveyard = self.graveyard_allowed();
+		let mut terrain = None;
 		let (sim, room_frame) = if self.practice.is_some() || self.practice_drag.is_some() {
+			// A real room that arrived after the practice light was hung
+			// replaces the stone it was drawn on. The cue's direction still
+			// points at the stray, which now stands in the room in view.
+			let stone = self
+				.practice
+				.as_ref()
+				.map_or(self.practice_drag.is_some(), |cue| cue.stone);
+			if stone && !graveyard {
+				plan.room = None;
+			}
 			self.shared.grid.borrow_mut().take();
-			(
-				self.sim(plan),
-				self.practice.as_ref().and_then(|cue| cue.room_frame),
-			)
+			let sim = self.sim(plan);
+			if let Some(sim) = sim.as_ref()
+				&& graveyard
+				&& sim.plan().room.is_some()
+			{
+				terrain = Some(VirtualRoom::for_plan(sim.plan()));
+			}
+			(sim, self.practice.as_ref().and_then(|cue| cue.room_frame))
 		} else {
 			if plan.room.is_none() {
 				plan.room = self.room_grid();
+			}
+			if plan.room.is_none() && graveyard {
+				let room = VirtualRoom::for_plan(&plan);
+				room.attach(&mut plan);
+				terrain = Some(room);
 			}
 			let without_room = HuntPlan {
 				room: None,
 				..plan.clone()
 			};
-			let sim = self
-				.sim(plan)
-				.or_else(|| self.sim(without_room))
-				.or_else(|| self.sim(HuntPlan::OPEN));
+			let checked = self.sim(plan.clone()).or_else(|| {
+				terrain = None;
+				self.sim(without_room)
+			});
+			let sim = checked.or_else(|| {
+				terrain = None;
+				self.sim(HuntPlan::OPEN)
+			});
 			(sim, self.shared.room_frame.get())
 		};
 		let Some(sim) = sim else {
+			self.terrain = None;
 			return;
 		};
+		self.terrain = terrain;
 		self.overlay = sim
 			.plan()
 			.room
@@ -968,12 +1097,12 @@ impl HuntState {
 	fn skip_practice(&mut self) {
 		if self.shared.live.borrow().world_tracking() != Some(false) {
 			let cue = self.practice.take();
-			self.practice = cue
-				.filter(|cue| self.sees_place(self.practice_direction(cue)))
-				.or_else(|| {
-					self.practice_cue(self.view_pose())
-						.filter(|cue| self.sees_place(cue.direction))
-				});
+			let cue = cue.filter(|cue| self.sees_place(self.practice_direction(cue)));
+			let cue = cue.or_else(|| {
+				self.practice_cue(self.view_pose())
+					.filter(|cue| self.sees_place(cue.direction))
+			});
+			self.practice = cue;
 			if let Some(cue) = &self.practice {
 				self.engage(cue.plan.clone());
 				return;
@@ -981,7 +1110,10 @@ impl HuntState {
 		}
 
 		let half_width = radians(PRACTICE_HALF_WIDTH_DEGREES);
-		let plan = HuntPlan::between(-half_width, half_width);
+		let mut plan = HuntPlan::between(-half_width, half_width);
+		if self.graveyard_allowed() {
+			VirtualRoom::for_plan(&plan).attach(&mut plan);
+		}
 		let Some(sim) = self.sim(plan) else {
 			return;
 		};
@@ -1099,9 +1231,17 @@ impl HuntState {
 		{
 			self.banner = None;
 		}
-		// A change that comes too soon after the last drawing is drawn on
-		// the first frame after the wait: its fingerprint still differs. A frame
-		// that falls a rounding short of the wait counts as waited.
+		self.update_headset(live_pose);
+		self.redraw_if_changed();
+		camera_query
+	}
+
+	/// Draws the screen again when something changed, but never sooner than
+	/// [`REDRAW_SECONDS`]: a change that comes too soon after the last
+	/// drawing is drawn on the first frame after the wait, because its
+	/// fingerprint still differs. A frame that falls a rounding short of the
+	/// wait counts as waited.
+	fn redraw_if_changed(&mut self) {
 		let fingerprint = self.fingerprint();
 		if fingerprint != self.fingerprint
 			&& self.seconds - self.redrawn_at >= REDRAW_SECONDS - 1e-6
@@ -1110,20 +1250,128 @@ impl HuntState {
 			self.redrawn_at = self.seconds;
 			self.drawn.update(|drawn| *drawn += 1);
 		}
-		camera_query
+	}
+
+	/// Puts the headset's marks and virtual stone in the scene. A panel's
+	/// HUD is not drawn in an immersive session, so the sigil's next light,
+	/// the aim and the capture ring have to stand in the room itself. The
+	/// stone is only for virtual reality: passthrough and a camera picture
+	/// already show a real room, and invented furniture there would stand
+	/// through it.
+	fn update_headset(&mut self, live_pose: ArPose) {
+		let presentation = self.shared.live.borrow().presentation();
+
+		if !presentation.is_headset() {
+			if let Some(cues) = self.headset_cues.as_mut() {
+				cues.hide(self.arena.scene.ops());
+			}
+			if let Some(ground) = self.headset_ground.as_mut() {
+				ground.clear(self.arena.scene.ops());
+			}
+			return;
+		}
+
+		let origin = self.arena.rig.origin();
+		let eye = self.arena.eye();
+		let pose = self.arena.pose(live_pose);
+		let frame = headset::Frame {
+			origin,
+			eye,
+			pose: &pose,
+			visible: crate::platform::visible(),
+		};
+		// A practice's light is hung on the stray's actual place, which is
+		// the trace's own centre only once it has been admitted.
+		let sigil_direction = match &self.stage {
+			Stage::Tracing(trace) => {
+				let practice = self
+					.practice
+					.as_ref()
+					.map(|cue| self.practice_direction(cue).normalized());
+
+				practice.unwrap_or_else(|| trace.direction_of(trace.caught()))
+			}
+			_ => Vec3::FORWARD,
+		};
+
+		if self.headset_cues.is_none() {
+			self.headset_cues = Some(headset::Cues::spawn(
+				self.arena.scene.ops(),
+				self.arena.spot,
+			));
+		}
+		if let Some(cues) = self.headset_cues.as_mut() {
+			match &self.stage {
+				Stage::Tracing(trace) => {
+					cues.sigil(
+						self.arena.scene.ops(),
+						&frame,
+						sigil_direction,
+						trace.fill(),
+						trace.is_closed(),
+					);
+				}
+				Stage::Fighting => {
+					if let Some(controller) = &self.arena.controller {
+						cues.fight(
+							self.arena.scene.ops(),
+							&frame,
+							controller.sim(),
+							controller.pause_status() != PauseStatus::Playing,
+						);
+					} else {
+						cues.hide(self.arena.scene.ops());
+					}
+				}
+				Stage::Briefing | Stage::Aligning | Stage::Finished => {
+					cues.hide(self.arena.scene.ops());
+				}
+			}
+		}
+
+		if presentation.draws_furniture() {
+			if let Some(room) = &self.terrain {
+				let ground = self
+					.headset_ground
+					.get_or_insert_with(headset::Terrain::new);
+
+				ground.sync(self.arena.scene.ops(), room.grid(), origin);
+			} else if let Some(ground) = self.headset_ground.as_mut() {
+				ground.clear(self.arena.scene.ops());
+			}
+		} else if let Some(ground) = self.headset_ground.as_mut() {
+			ground.clear(self.arena.scene.ops());
+		}
+		self.arena.scene.flush();
 	}
 
 	fn fight(&mut self, delta: f64, live_pose: reapers_world::ArPose) {
 		// A phone has no press over a scene to hear: a finger resting on the
 		// screen is the hold. The browser hears ORB itself, through the
-		// view's gestures.
-		if !crate::render::pointer::follows_fingers()
-			&& let Some(controller) = self.arena.controller.as_mut()
+		// view's gestures. A headset has neither: its trigger is a press and
+		// its squeeze is the hold, both already made safe against a lost
+		// controller, and both aimed with the head.
+		if let Some(controller) = self.arena.controller.as_mut()
 			&& !controller.plays_itself()
 		{
-			let holding = self.shared.live.borrow().holding;
+			let presentation = self.shared.live.borrow().presentation();
 
-			controller.hold_orb(holding);
+			if presentation.is_headset() {
+				let (pressed, held) = {
+					let mut controls = self.shared.controls.borrow_mut();
+
+					(controls.take_press(), controls.squeeze())
+				};
+
+				if pressed {
+					controller.press();
+				}
+				controller.hold_orb(held);
+			} else if !crate::render::pointer::follows_fingers() {
+				let holding = self.shared.live.borrow().holding;
+
+				controller.hold_orb(holding);
+			}
 		}
 		let world = if self.practice_drag.is_some() {
 			None
@@ -1268,6 +1516,7 @@ impl HuntState {
 		// step of the question is its own panel.
 		let live = self.shared.live.borrow();
 		live.camera.hash(&mut hasher);
+		live.presentation().hash(&mut hasher);
 		live.world_tracking().hash(&mut hasher);
 		std::mem::discriminant(&self.camera.stage()).hash(&mut hasher);
 		self.banner
@@ -1357,6 +1606,27 @@ fn hunt_for(props: &HuntViewProps) -> Rc<RefCell<HuntState>> {
 	hunt
 }
 
+/// The room behind a hunt's marks. A real room the platform shows or reads
+/// is never drawn over; only a drawn room by hand prints on top of it.
+fn room_sketch(state: &HuntState, lens: &Lens, real_room: bool) -> Sketch {
+	let mut sketch = Sketch::default();
+	if !real_room {
+		room(&mut sketch, lens);
+		if let Some(terrain) = state.graveyard() {
+			terrain.draw(&mut sketch, lens);
+		}
+	}
+	if let Some(room) = &state.room {
+		crate::dev::drawn_room::draw(&mut sketch, lens, room);
+	}
+	if state.stage == Stage::Fighting
+		&& let Some(overlay) = &state.overlay
+	{
+		overlay.draw(&mut sketch, lens);
+	}
+	sketch
+}
+
 /// The hunt: the threshold, then the sigil and the fight over the room.
 pub fn hunt_view(props: &HuntViewProps) -> Element {
 	let hunt = hunt_for(props);
@@ -1366,23 +1636,13 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 	// Drawn again whenever the hunt says something changed.
 	let _ = state.drawn.get();
 	let lens = state.lens();
-	// Where the platform draws its camera's picture behind the scene, the
-	// room shows through: none is drawn, and nothing opaque under the scene.
-	let camera = state.practice_drag.is_none() && state.shared.live.borrow().camera;
-	let mut sketch = Sketch::default();
-	if !camera {
-		room(&mut sketch, &lens);
-	}
-	if let Some(room) = &state.room {
-		crate::dev::drawn_room::draw(&mut sketch, &lens, room);
-	}
-	if state.stage == Stage::Fighting
-		&& let Some(overlay) = &state.overlay
-	{
-		overlay.draw(&mut sketch, &lens);
-	}
+	// Where the platform shows a real room behind the scene, through a
+	// camera's picture or a headset's passthrough, it shows through: none is
+	// drawn, and nothing opaque under the scene.
+	let real_room = state.practice_drag.is_none() && state.shared.live.borrow().sees_real_room();
+	let sketch = room_sketch(&state, &lens, real_room);
 	let mut root = View()
-		.class(frame_class(camera))
+		.class(frame_class(real_room))
 		.test_id("hunt-view")
 		.child(sketch.into_view(state.size.0, state.size.1))
 		.child(
@@ -3754,6 +4014,159 @@ mod tests {
 			assert_eq!(controller.sim().pose(), spawn);
 			assert_eq!(hunt.lens().eye, Vec3::ZERO);
 			assert!(on_screen(&hunt, spawn.position));
+		});
+	}
+
+	/// A camera-free practice plays the same graveyard the view puts in
+	/// front of the phone: its light, its cue and the fight all name one
+	/// plan and one grid.
+	#[test]
+	fn a_camera_free_practice_plays_the_graveyard_it_is_drawn_in() {
+		let owner = Owner::new();
+		owner.with(|| {
+			let nft = one_of_each_gait()
+				.into_iter()
+				.find(|nft| nft.collection.vessel().gait() == Gait::Ground)
+				.expect("a walker");
+			let mut hunt = practice_hunt(nft, 7);
+			hunt.begin();
+			turn(&hunt, tilted(0.0, -0.2, 0.0), 0.0);
+			hunt.tick(0.1);
+			let (target, expected) = {
+				let cue = hunt.practice.as_ref().expect("a practice cue");
+				assert!(
+					cue.plan.knows_room(),
+					"the stray is drawn out on the graveyard's stone"
+				);
+				let grid = cue.plan.room.as_ref().unwrap();
+				assert_eq!(
+					i32::from(grid.eye_height_centimetres),
+					cue.plan.eye_centimetres,
+					"the plan and the grid share the floor"
+				);
+				(cue.direction, cue.plan.clone())
+			};
+			let terrain = hunt.terrain.as_ref().expect("stone to draw");
+			assert_eq!(
+				terrain.grid(),
+				expected.room.as_ref().unwrap(),
+				"the drawn stone is the cue's grid"
+			);
+
+			let mut at = 0.1;
+			let mut frames = 0;
+			while hunt.stage != Stage::Fighting {
+				at += 0.1;
+				turn(&hunt, tilted(target.yaw(), target.pitch(), 0.0), at);
+				hunt.tick(0.1);
+				frames += 1;
+				assert!(frames < 40, "the stray never came out: {:?}", hunt.stage);
+			}
+
+			let controller = hunt.arena.controller.as_ref().expect("the fight");
+			assert_eq!(
+				controller.sim().plan(),
+				&expected,
+				"the fight is the plan the light admitted"
+			);
+			assert_eq!(
+				hunt.terrain.as_ref().map(VirtualRoom::grid),
+				expected.room.as_ref(),
+				"the fight and the drawn stone are one room"
+			);
+		});
+	}
+
+	/// A flier keeps to its own air: the graveyard's stone is for feet.
+	#[test]
+	fn a_flying_practice_keeps_the_open_room() {
+		let owner = Owner::new();
+		owner.with(|| {
+			let nft = one_of_each_gait()
+				.into_iter()
+				.find(|nft| nft.collection.vessel().gait() == Gait::Air)
+				.expect("a flier");
+			let mut hunt = practice_hunt(nft, 7);
+			level(&hunt, Vec3::from_angles(0.0, 0.0), 0.0);
+			hunt.begin();
+			hunt.tick(0.1);
+			let cue = hunt.practice.as_ref().expect("a practice cue");
+			assert!(!cue.plan.knows_room());
+			assert!(hunt.terrain.is_none());
+		});
+	}
+
+	/// A camera that has read the room, or one that has only started
+	/// showing its picture, is never printed over with the graveyard's
+	/// own stone. A grant that arrives late takes the picture, not the
+	/// drawn stone.
+	#[test]
+	fn the_graveyard_is_hidden_by_a_camera_picture_and_by_a_room_it_read() {
+		let owner = Owner::new();
+		owner.with(|| {
+			let nft = one_of_each_gait()
+				.into_iter()
+				.find(|nft| nft.collection.vessel().gait() == Gait::Ground)
+				.expect("a walker");
+			let mut hunt = practice_hunt(nft, 7);
+			turn(&hunt, tilted(0.0, -0.2, 0.0), 0.0);
+			hunt.begin();
+			hunt.tick(0.1);
+			assert!(hunt.graveyard().is_some(), "the camera-free stone");
+
+			hunt.shared.live.borrow_mut().camera = true;
+			assert!(
+				hunt.graveyard().is_none(),
+				"the graveyard is never put over AR"
+			);
+			hunt.shared.live.borrow_mut().camera = false;
+			assert!(hunt.graveyard().is_some());
+
+			let room = crate::dev::drawn_room::kitchen();
+			*hunt.shared.survey.borrow_mut() = Some(room.survey(nft.collection.vessel()));
+			assert!(
+				hunt.graveyard().is_none(),
+				"a real scan is never replaced by drawn stone"
+			);
+		});
+	}
+
+	/// A hunt that plays itself on foot has no camera and no sigil: it is
+	/// fought in the same graveyard the view draws.
+	#[test]
+	fn a_camera_free_autoplay_fights_in_the_graveyard() {
+		let owner = Owner::new();
+		owner.with(|| {
+			let nft = one_of_each_gait()
+				.into_iter()
+				.find(|nft| nft.collection.vessel().gait() == Gait::Ground)
+				.expect("a walker");
+			let mut hunt = HuntState::new(&HuntViewProps {
+				brief: HuntBrief {
+					nft,
+					seed: 7,
+					loadout: HuntLoadout::BORROWED,
+					sighting_id: Some(1),
+				},
+				difficulty: Difficulty::default(),
+				autoplay: true,
+				on_finished: Arc::new(|_, _| {}),
+				on_difficulty: None,
+			});
+			hunt.begin();
+			hunt.tick(0.1);
+			let controller = hunt.arena.controller.as_ref().expect("the fight");
+			assert!(controller.plays_itself());
+			let plan = controller.sim().plan();
+			assert!(plan.knows_room(), "the walker crosses the stone");
+			assert!(!plan.is_whole_circle(), "it keeps to the lane ahead");
+			let grid = plan.room.as_ref().expect("a room");
+			assert_eq!(i32::from(grid.eye_height_centimetres), plan.eye_centimetres);
+			assert_eq!(
+				hunt.terrain.as_ref().map(VirtualRoom::grid),
+				Some(grid),
+				"the autoplay's room is the drawn one"
+			);
 		});
 	}
 

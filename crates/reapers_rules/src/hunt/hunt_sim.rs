@@ -110,6 +110,16 @@ pub struct HuntSim {
 	/// its husk moved then.
 	wall_escapes: bool,
 
+	/// Whether a walker picks its perches and hiding places by the player's
+	/// recorded eye, and a tracked landing opens seals. A hunt played now
+	/// always does; a room log from before those rules replays as it did.
+	room_traversal: bool,
+
+	/// Whether the walker was in the air on the previous tick, and how many
+	/// ticks of the jump the crosshair has tracked.
+	leap_airborne: bool,
+	leap_track_ticks: i64,
+
 	/// Whether Safe Passage turns a charge aside without paying soul. A
 	/// hunt played now always does; a log from before the soul fix replays
 	/// the subtraction it recorded.
@@ -495,6 +505,9 @@ impl HuntSim {
 			cover: SeededRandom::new(mix_seed(&[seed, 0xC07E])),
 			walls: SeededRandom::new(mix_seed(&[seed, 0x3A11])),
 			wall_escapes: true,
+			room_traversal: true,
+			leap_airborne: false,
+			leap_track_ticks: 0,
 			safe_passage_preserves_soul: true,
 			bearing: 0.0,
 			range: 0.0,
@@ -682,6 +695,7 @@ impl HuntSim {
 			None,
 		);
 		sim.wall_escapes = log.rules.wall_escapes();
+		sim.room_traversal = log.rules.room_traversal();
 		sim.safe_passage_preserves_soul = log.rules.safe_passage_preserves_soul();
 
 		let mut events = Vec::new();
@@ -1162,6 +1176,72 @@ impl HuntSim {
 		self.eye
 	}
 
+	/// Follows a walker's jump with the crosshair: a tick in the air that
+	/// stays within [`HuntRules::LEAP_TRACK_AIM`] of its body counts towards
+	/// the landing reward.
+	fn track_leap(&mut self, aim: Vec3) {
+		if !self.room_traversal {
+			return;
+		}
+
+		let Some(walker) = &self.walker else {
+			return;
+		};
+		let airborne = walker.is_airborne();
+
+		if airborne && !self.leap_airborne {
+			self.leap_track_ticks = 0;
+		}
+
+		self.leap_airborne = airborne;
+
+		if airborne {
+			let eye = self.eye.point();
+			let direction = (walker.position() - eye).normalized();
+
+			if aim.angle_to(direction) <= HuntRules::LEAP_TRACK_AIM
+				&& !self.room_hides(walker.position() - eye)
+			{
+				self.leap_track_ticks += 1;
+			}
+		}
+	}
+
+	/// A walker touched down after a jump the reaper tracked. Every seal the
+	/// room leaves in view opens for a short window; one behind cover stays
+	/// shut, and a husk that is not fighting gives nothing.
+	fn reward_tracked_leap(&mut self, events: &mut Vec<HuntEvent>) {
+		let reward = self.room_traversal
+			&& self.phase == HuntPhase::Fight
+			&& self.leap_track_ticks >= HuntRules::LEAP_TRACK_TICKS;
+
+		self.leap_track_ticks = 0;
+
+		if !reward {
+			return;
+		}
+
+		let current = self.pose();
+		let eye = self.eye.point();
+		let forward = current.forward();
+		let left = current.left();
+		let neg_dir = -current.direction_from(eye);
+
+		for index in 0..self.seal_count() {
+			let offset = current.seal_offset_with(index, forward, left);
+
+			if HuskPose::seal_offset_faces(offset, neg_dir)
+				&& !self.room_hides(current.position + offset - eye)
+			{
+				let until = self.tick + HuntRules::LEAP_REWARD_TICKS;
+
+				if self.open_until[index] < until {
+					self.open_seal(index, until - self.tick, events);
+				}
+			}
+		}
+	}
+
 	/// Whether the room hides the centre of the husk from the eye.
 	pub fn husk_hidden(&self) -> bool {
 		self.room_hides(self.pose().position - self.eye.point())
@@ -1416,6 +1496,7 @@ impl HuntSim {
 		}
 
 		self.eye = input.eye;
+		self.track_leap(input.aim.direction());
 		let thrown = self.let_go(input);
 
 		self.step_missed_orb(events);
@@ -3721,5 +3802,48 @@ mod tests {
 			assert_eq!(sim.soul(), expected, "{rules:?}");
 			assert!(events.contains(&HuntEvent::GiftStirred(ReaperGift::Passage)));
 		}
+	}
+
+	#[test]
+	fn a_tracked_landing_keeps_a_longer_seal_and_only_rewards_in_the_fight() {
+		let stats = passage_stats();
+		let mut sim = HuntSim::open(3, Vessel::Ape, Rarity::Epic, Rarity::Epic.ward(), &stats);
+
+		sim.phase = HuntPhase::Fight;
+		sim.bearing = 0.0;
+		sim.range = 2.0;
+		sim.height = -0.9;
+		sim.heading = PI;
+		sim.leap_track_ticks = HuntRules::LEAP_TRACK_TICKS;
+		sim.open_until[0] = sim.tick + 500;
+		sim.open_until[1] = sim.tick;
+
+		let mut events = Vec::new();
+
+		sim.reward_tracked_leap(&mut events);
+
+		assert_eq!(sim.open_until[0], sim.tick + 500, "a longer seal is kept");
+		assert_eq!(
+			sim.open_until[1],
+			sim.tick + HuntRules::LEAP_REWARD_TICKS,
+			"a shut seal opens for the reward"
+		);
+
+		let mut sim = HuntSim::open(3, Vessel::Ape, Rarity::Epic, Rarity::Epic.ward(), &stats);
+
+		sim.phase = HuntPhase::Windup;
+		sim.bearing = 0.0;
+		sim.range = 2.0;
+		sim.height = -0.9;
+		sim.heading = PI;
+		sim.leap_track_ticks = HuntRules::LEAP_TRACK_TICKS;
+		sim.open_until[1] = sim.tick;
+
+		sim.reward_tracked_leap(&mut events);
+
+		assert_eq!(
+			sim.open_until[1], sim.tick,
+			"a husk that is not fighting gives nothing"
+		);
 	}
 }

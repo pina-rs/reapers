@@ -853,7 +853,7 @@ fn a_room_log_with_a_wall_escape_replays_to_the_same_outcome() {
 	let bytes = log.encode();
 	let decoded = reapers_rules::HuntLog::decode(&bytes).expect("a room log reads back");
 
-	assert_eq!(bytes[0], 18, "a room log is written as the current version");
+	assert_eq!(bytes[0], 21, "a room log is written as the current version");
 	assert_eq!(decoded, log);
 	assert_eq!(
 		reapers_rules::HuntSim::replay(
@@ -961,7 +961,7 @@ fn a_legacy_room_log_replays_without_wall_escapes() {
 	};
 	let bytes = current.encode();
 
-	assert_eq!(bytes[0], 18);
+	assert_eq!(bytes[0], 21);
 	assert_eq!(arena_replay(seed, &current), Some(outcome));
 
 	// The current rules take the wall: the first plant, and the escape it
@@ -1037,9 +1037,9 @@ fn a_legacy_room_log_replays_without_wall_escapes() {
 
 	current_eye.inputs[0] = first.with_eye(Eye::new(400, -100, 200));
 
-	assert_eq!(current.encode_compact()[0], 20);
-	assert_eq!(current_eye.encode()[0], 19);
-	assert_eq!(current_eye.encode_compact()[0], 20);
+	assert_eq!(current.encode_compact()[0], 23);
+	assert_eq!(current_eye.encode()[0], 22);
+	assert_eq!(current_eye.encode_compact()[0], 23);
 	assert_eq!(HuntLog::decode(&current_eye.encode()), Ok(current_eye));
 
 	// An old no-room eye log shared the pre-fix eye version's layout, and
@@ -1091,7 +1091,7 @@ fn a_legacy_room_log_replays_without_wall_escapes() {
 
 	let mut bad = old_bytes;
 
-	bad[0] = 21;
+	bad[0] = 24;
 	assert_eq!(HuntLog::decode(&bad), Err(HuntLogError::UnsupportedVersion));
 }
 

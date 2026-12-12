@@ -17,6 +17,7 @@ use reapers_rules::HuntEvent;
 use reapers_rules::HuntPhase;
 use reapers_rules::HuntRules;
 use reapers_rules::HuntSim;
+use reapers_rules::HuskMotionState;
 use reapers_rules::HuskRing;
 use reapers_rules::OrbBlock;
 use reapers_rules::OrbStage;
@@ -330,6 +331,19 @@ fn orb_story(words: &dyn Messages, sim: &HuntSim) -> Option<String> {
 	})
 }
 
+/// Whether a room's walker is visibly gathering for or in a leap: the
+/// moment its landing opens every seal in view to a held crosshair.
+fn leap_in_view(sim: &HuntSim) -> bool {
+	let gathering = sim.pose().locomotion.is_some_and(|locomotion| {
+		matches!(
+			locomotion.state,
+			HuskMotionState::Crouch | HuskMotionState::Air
+		)
+	});
+
+	gathering && !sim.husk_hidden()
+}
+
 /// What to do now, when nothing is more pressing.
 fn prompt<'a>(words: &'a dyn Messages, sim: &HuntSim, told: &Telling<'a>) -> &'a str {
 	let any_seal_open = (0..sim.vessel().seals().len()).any(|seal| sim.seal_open(seal));
@@ -356,6 +370,7 @@ fn prompt<'a>(words: &'a dyn Messages, sim: &HuntSim, told: &Telling<'a>) -> &'a
 			words.hunt_prompt_low_soul()
 		}
 		HuntPhase::Fight if any_seal_open => words.hunt_prompt_seals(),
+		HuntPhase::Fight if leap_in_view(sim) => words.hunt_prompt_track_leap(),
 		HuntPhase::Fight => words.hunt_prompt_fire(),
 		HuntPhase::Windup => words.hunt_prompt_windup(),
 		HuntPhase::Shriek => words.hunt_prompt_hold(),
@@ -775,6 +790,9 @@ mod tests {
 	use reapers_rules::HuntLoadout;
 	use reapers_rules::HuntPlan;
 	use reapers_rules::HuntStats;
+	use reapers_rules::RoomCell;
+	use reapers_rules::RoomGrid;
+	use reapers_rules::Vessel;
 	use reapers_rules::market_listings;
 
 	use super::*;
@@ -805,6 +823,53 @@ mod tests {
 
 	fn found(sim: &mut HuntSim) {
 		hunted(sim, |sim| sim.phase() != HuntPhase::Stalk);
+	}
+
+	/// A hunt in a bare room with a desk and a chair beside it: a walker
+	/// near the chair has somewhere to leap from the first amble on.
+	fn room_sim(seed: i64) -> HuntSim {
+		const WIDTH: usize = 80;
+		const DEPTH: usize = 60;
+		/// A rectangle of the grid: its left and near cells, and its size.
+		type Rect = (usize, usize, usize, usize);
+		const DESK: Rect = (34, 45, 12, 6);
+		const CHAIR: Rect = (30, 46, 4, 4);
+
+		let mut cells = vec![RoomCell::walkable(0).byte(); WIDTH * DEPTH];
+		for (rect, level) in [(DESK, 2), (CHAIR, 1)] {
+			for z in rect.1..rect.1 + rect.3 {
+				for x in rect.0..rect.0 + rect.2 {
+					cells[z * WIDTH + x] = RoomCell::walkable(level).byte();
+				}
+			}
+		}
+
+		let nft = market_listings()[0];
+		let grid = RoomGrid::new(
+			145,
+			0,
+			0,
+			WIDTH as u8,
+			DEPTH as u8,
+			(WIDTH / 2) as u8,
+			(DEPTH / 3) as u8,
+			vec![0, 45, 75],
+			cells,
+		);
+
+		HuntSim::new(
+			seed,
+			Vessel::Penguin,
+			nft.rarity(),
+			nft.rarity().ward(),
+			&HuntStats::derive(&HuntLoadout::BORROWED, 1.0).unwrap(),
+			HuntPlan {
+				room: Some(grid),
+				..HuntPlan::new(0, 6000)
+			},
+			Difficulty::default(),
+		)
+		.unwrap()
 	}
 
 	fn telling() -> Telling<'static> {
@@ -910,6 +975,48 @@ mod tests {
 			..telling()
 		};
 		assert_eq!(said(&sim, &hurried).text, words.hunt_prompt_too_fast());
+	}
+
+	#[test]
+	fn a_visible_leap_asks_to_be_tracked_and_its_landing_lights_the_seals() {
+		let words = En;
+
+		for seed in 0..64 {
+			let mut sim = room_sim(seed);
+			found(&mut sim);
+			let mut tracked = false;
+
+			for _ in 0..4000 {
+				let aim = sim.pose().direction();
+				sim.step(&HuntInput::still(aim, 0.0));
+
+				let gathering = sim.phase() == HuntPhase::Fight
+					&& !sim.husk_hidden()
+					&& sim.pose().locomotion.is_some_and(|locomotion| {
+						matches!(
+							locomotion.state,
+							HuskMotionState::Crouch | HuskMotionState::Air
+						)
+					});
+
+				if gathering && !matches!(sim.ring(), HuskRing::DrawingBreath | HuskRing::Charging)
+				{
+					let line = said(&sim, &telling());
+
+					if line.text == words.hunt_prompt_track_leap() {
+						assert_eq!(line.voice, Voice::Prompt);
+						tracked = true;
+					}
+				}
+
+				if tracked && (0..sim.vessel().seals().len()).any(|seal| sim.seal_open(seal)) {
+					assert_eq!(prompt(&words, &sim, &telling()), words.hunt_prompt_seals());
+					return;
+				}
+			}
+		}
+
+		panic!("no seed's walker made a visible leap the reaper could track");
 	}
 
 	#[test]

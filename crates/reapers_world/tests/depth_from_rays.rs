@@ -5,6 +5,7 @@ mod support;
 
 use reapers_rules::Vec3;
 use reapers_rules::Vessel;
+use reapers_world::Block;
 use reapers_world::DepthFrame;
 use reapers_world::DrawnRoom;
 use reapers_world::RayGrid;
@@ -229,6 +230,173 @@ mod the_frame_it_makes {
 		let frame = DepthFrame::from_rays(&grid, &DrawnRoom::default().hits(&grid));
 
 		assert_eq!(filled(&frame), 0);
+	}
+}
+
+mod the_sparse_phone_grid {
+	use reapers_rules::HuntRules;
+	use reapers_rules::RoomNav;
+	use reapers_rules::RoomSpotKind;
+	use reapers_world::RayHit;
+	use reapers_world::RoomGridBuilder;
+
+	use super::*;
+
+	/// A 1.2 by 0.6 m desk, 0.75 m high, 2.5 m ahead: the room-grid
+	/// tests' desk, seen through the phone's sparse grid.
+	const DESK: Block = Block {
+		left: -0.6,
+		right: 0.6,
+		near: 2.5,
+		far: 3.1,
+		height: 0.75,
+	};
+
+	/// The normal of the room surface `point` lies on, as the platform
+	/// reports it with each hit.
+	fn surface_normal(room: &DrawnRoom, point: Vec3) -> Vec3 {
+		let mut best = (f64::INFINITY, Vec3::UP);
+		let mut consider = |distance: f64, normal: Vec3| {
+			if distance < best.0 {
+				best = (distance, normal);
+			}
+		};
+		let floor = -room.eye_height;
+		consider((point.y - floor).abs(), Vec3::UP);
+		consider((point.y - 1.0).abs(), Vec3::new(0.0, -1.0, 0.0));
+		consider((point.x - room.wall).abs(), Vec3::new(-1.0, 0.0, 0.0));
+		consider((point.x + room.wall).abs(), Vec3::new(1.0, 0.0, 0.0));
+		consider((point.z - room.wall).abs(), Vec3::new(0.0, 0.0, -1.0));
+		consider((point.z + room.wall).abs(), Vec3::new(0.0, 0.0, 1.0));
+		for block in &room.blocks {
+			consider((point.y - floor - block.height).abs(), Vec3::UP);
+			consider((point.z - block.near).abs(), Vec3::new(0.0, 0.0, -1.0));
+			consider((point.z - block.far).abs(), Vec3::new(0.0, 0.0, 1.0));
+			consider((point.x - block.left).abs(), Vec3::new(1.0, 0.0, 0.0));
+			consider((point.x - block.right).abs(), Vec3::new(-1.0, 0.0, 0.0));
+		}
+		best.1
+	}
+
+	/// The platform's real answers to the sparse grid: a distance and a
+	/// surface normal for every ray, or nothing where a ray misses.
+	fn phone_hits(room: &DrawnRoom, grid: &RayGrid) -> Vec<Option<RayHit>> {
+		grid.rays()
+			.map(|ray| {
+				room.hit_from(Vec3::ZERO, ray).map(|distance| {
+					RayHit {
+						distance,
+						normal: Some(surface_normal(room, ray * distance)),
+					}
+				})
+			})
+			.collect()
+	}
+
+	#[test]
+	fn reads_a_desk_an_ape_can_reach_up_and_down() {
+		let room = DrawnRoom::with(&[DESK]);
+		let mut survey = RoomSurvey::new(Vessel::Ape);
+		let mut builder = RoomGridBuilder::new();
+
+		// The three heights a walker's sigil hangs at, across the arc ahead.
+		for pitch in [-42.0, -28.0, -14.0] {
+			for yaw in (-45..=45).step_by(15) {
+				let grid = RayGrid::sparse(
+					DrawnRoom::pose(f64::from(yaw), pitch),
+					DrawnRoom::TAN_HALF_WIDTH,
+					DrawnRoom::TAN_HALF_HEIGHT,
+				);
+				let frame = DepthFrame::from_ray_hits(&grid, &phone_hits(&room, &grid));
+
+				assert!(
+					filled(&frame) > 0,
+					"the look at {yaw}°, {pitch}° saw nothing"
+				);
+				survey.add_with_grid(&frame, Some(&mut builder));
+			}
+		}
+
+		assert_eq!(survey.pictures(), 21, "every phone look was charted");
+		assert_eq!(builder.frames(), 21);
+		assert_close(builder.floor_depth().unwrap(), EYE, 0.03);
+
+		let grid = builder.finish();
+		assert_eq!(grid.levels_centimetres, vec![0, 75]);
+
+		let nav = RoomNav::for_hunt(
+			grid.clone(),
+			Vessel::Ape.locomotion(),
+			HuntRules::STAGING_FAR_METRES,
+			HuntRules::NEAREST_METRES,
+		);
+		let desk = nav
+			.regions
+			.iter()
+			.filter(|region| region.height_centimetres == 75)
+			.max_by_key(|region| region.cells.len())
+			.expect("the desk's top is a region");
+		let floor = nav
+			.regions
+			.iter()
+			.find(|region| region.height_centimetres == 0 && region.is_standable())
+			.expect("the floor is a region");
+
+		assert!(desk.is_standable(), "the ape fits on the desk");
+		assert!(
+			nav.regions
+				.iter()
+				.filter(|region| region.height_centimetres > 0)
+				.count()
+				== 1,
+			"the desk is the only raised surface: no ledge off its vertical front"
+		);
+
+		// Its top is where it was drawn, to within one 10 cm cell: the
+		// depth step at its far edge and the vertical face at its front
+		// invent no table stretching toward the horizon.
+		let mut near = f64::INFINITY;
+		let mut far = f64::NEG_INFINITY;
+
+		for &cell in &desk.cells {
+			let point = grid.centre_of(grid.x_of(cell), grid.z_of(cell));
+
+			assert!(
+				(-0.7..=0.7).contains(&point.x) && (2.4..=3.2).contains(&point.z),
+				"the desk was invented at ({}, {})",
+				point.x,
+				point.z
+			);
+			near = near.min(point.z);
+			far = far.max(point.z);
+		}
+
+		assert!(near <= 2.5, "the top reaches the desk's front");
+		assert!(far >= 3.0, "the top reaches the desk's back");
+
+		assert!(
+			nav.reachable_from(floor.id)[desk.id],
+			"the ape can get up onto the desk"
+		);
+		assert!(
+			nav.reachable_from(desk.id)[floor.id],
+			"and back down from it"
+		);
+
+		let links = |from: i64, to: i64| {
+			nav.links.iter().any(|link| {
+				nav.regions[link.from_region].height_centimetres == from
+					&& nav.regions[link.to_region].height_centimetres == to
+			})
+		};
+
+		assert!(links(0, 75), "a floor-to-desk leap");
+		assert!(links(75, 0), "a desk-to-floor leap");
+		assert_ne!(
+			nav.spots_of(RoomSpotKind::Perch).len(),
+			0,
+			"the desk offers a perch to sit on"
+		);
 	}
 }
 

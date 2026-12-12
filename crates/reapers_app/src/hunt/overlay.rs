@@ -14,15 +14,20 @@ use std::f64::consts::TAU;
 use leptoskit::native::vector::PathCommand;
 use leptoskit::native::vector::Point;
 use leptoskit::prelude::*;
+use reapers_rules::Footing;
 use reapers_rules::HuntPhase;
 use reapers_rules::HuntRules;
 use reapers_rules::HuntSim;
+use reapers_rules::HuskMotionState;
+use reapers_rules::HuskPose;
 use reapers_rules::HuskRing;
+use reapers_rules::RoomGrid;
 use reapers_rules::SeededRandom;
 use reapers_rules::SigilTrace;
 use reapers_rules::Vec3;
 use reapers_world::ArPose;
 
+use crate::render::gait::smooth;
 use crate::theme::PAPER;
 use crate::theme::Rgb;
 use crate::theme::WOUND;
@@ -884,10 +889,120 @@ fn orb_grade_colour(grade: reapers_rules::CaptureGrade) -> Rgb {
 /// is: seen level with the floor it would be a line across the body.
 const RING_FLATTEST: f64 = 0.22;
 
+/// A leap on the room's grid shows where its feet come down as a ring on the
+/// destination's own top, instead of a ring under a body already in the air.
+/// It draws this wide at the gather and at touchdown, as a share of the
+/// body's half width, and this faint and this far into the landing as it
+/// settles.
+const LANDING_WIDE: f64 = 1.0;
+const LANDING_TIGHT: f64 = 0.55;
+const LANDING_LINGER: f64 = 0.8;
+const LANDING_ALPHA: f64 = 0.5;
+/// How many points the projected landing ring is drawn through.
+const LANDING_SEGMENTS: usize = 32;
+
+/// The ring a grid leap shows on the top it is making for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LandingCue {
+	/// The middle of the ring, on the surface the feet will reach.
+	top: Vec3,
+	/// How wide the ring is there, in metres.
+	radius: f64,
+	/// How strongly it is drawn, from 0 to 1.
+	alpha: f64,
+}
+
+/// Where a leap on the room's grid will land, as the view can show it: a
+/// faint ring on the actual top the feet reach, narrowing as the leap gets
+/// there. Nothing is shown while gathering or in the air if the destination
+/// is hidden floor or the room's own cover stands between it and the eye:
+/// the cue is never a hint through something.
+fn landing_cue(lens: &Lens, sim: &HuntSim) -> Option<LandingCue> {
+	landing_cue_at(lens, &sim.pose(), sim.plan().room.as_ref())
+}
+
+fn landing_cue_at(lens: &Lens, pose: &HuskPose, room: Option<&RoomGrid>) -> Option<LandingCue> {
+	let locomotion = pose.locomotion?;
+	let fraction = locomotion.state_fraction.clamp(0.0, 1.0);
+	let (top, approach, linger) = match locomotion.state {
+		HuskMotionState::Crouch => {
+			let landing = locomotion.next_foothold?;
+			(destination_top(pose, landing), 0.5 * fraction, 1.0)
+		}
+		HuskMotionState::Air => {
+			let landing = locomotion.next_foothold?;
+			(destination_top(pose, landing), 0.5 + 0.5 * fraction, 1.0)
+		}
+		HuskMotionState::Land => {
+			// Touchdown: the ring has arrived on the surface under the feet
+			// and settles away over the first of the landing.
+			let support = pose.ground?;
+			(
+				Vec3::new(pose.position.x, support, pose.position.z),
+				1.0,
+				1.0 - smooth(fraction / LANDING_LINGER),
+			)
+		}
+		_ => return None,
+	};
+	if linger <= 0.02 || pose.footing == Footing::Hidden {
+		return None;
+	}
+	if room.is_some_and(|grid| grid.hides_from(lens.eye, top - lens.eye)) {
+		return None;
+	}
+	let radius =
+		pose.half_width() * (LANDING_WIDE + (LANDING_TIGHT - LANDING_WIDE) * smooth(approach));
+	Some(LandingCue {
+		top,
+		radius,
+		alpha: LANDING_ALPHA * (0.35 + 0.65 * smooth(approach)) * linger,
+	})
+}
+
+/// The top a landing reaches: the rules put the middle of the body where the
+/// feet arrive, so the surface is half the body below it.
+fn destination_top(pose: &HuskPose, landing: Vec3) -> Vec3 {
+	Vec3::new(landing.x, landing.y - pose.half_height(), landing.z)
+}
+
+/// Draws the landing cue as a ring on the destination's own plane, every
+/// point projected through the eye: a circle of the room, foreshortened as
+/// the camera sees it, rather than an ellipse guessed from the body's width.
+fn draw_landing_cue(sketch: &mut Sketch, lens: &Lens, cue: LandingCue, ring: HuskRing, beat: f64) {
+	if cue.alpha <= 0.0 {
+		return;
+	}
+	let alpha = cue.alpha * (0.75 + 0.25 * beat);
+	let ring_at = |radius: f64| -> Vec<Option<(f64, f64)>> {
+		(0..=LANDING_SEGMENTS)
+			.map(|step| {
+				let angle = TAU * step as f64 / LANDING_SEGMENTS as f64;
+				lens.place_point(Vec3::new(
+					cue.top.x + radius * angle.cos(),
+					cue.top.y,
+					cue.top.z + radius * angle.sin(),
+				))
+			})
+			.collect()
+	};
+	let key = colour(crate::ink::KEY, alpha.min(0.8));
+	let paint = colour(ring_colour(ring), alpha);
+	sketch.polyline(&ring_at(cue.radius), key, 3.4);
+	sketch.polyline(&ring_at(cue.radius), paint, 1.6);
+	if ring != HuskRing::Open {
+		// Any other state is told by a second ring as well as its colour.
+		let outer = ring_at(cue.radius * 1.18);
+		sketch.polyline(&outer, key, 2.4);
+		sketch.polyline(&outer, paint, 1.0);
+	}
+}
+
 /// The ring under a husk that says what it is about to do, lying flat under
 /// its feet and open behind them, so it rings them and never crosses its
-/// body. It lies on the room's floor, so it is drawn under the reaper's
-/// arms, unlike the rest of the fight's marks.
+/// body. While it gathers or leaps on the room's grid, the ring is instead
+/// shown on the top it is making for. It lies on the room's floor, so it is
+/// drawn under the reaper's arms, unlike the rest of the fight's marks.
 pub fn husk_ring(lens: &Lens, sim: &HuntSim) -> Element {
 	let mut sketch = Sketch::default();
 	draw_husk_ring(&mut sketch, lens, sim);
@@ -903,6 +1018,16 @@ fn draw_husk_ring(sketch: &mut Sketch, lens: &Lens, sim: &HuntSim) {
 	}
 	let seconds = sim.tick() as f64 / HuntRules::TICK_RATE as f64;
 	let pose = sim.pose();
+	let ring = sim.ring();
+	let beat = if crate::platform::reduced_motion() {
+		1.0
+	} else {
+		0.5 + 0.5 * (seconds * if ring == HuskRing::Open { 3.0 } else { 8.0 }).sin()
+	};
+	if let Some(cue) = landing_cue(lens, sim) {
+		draw_landing_cue(sketch, lens, cue, ring, beat);
+		return;
+	}
 	let below = pose.position - Vec3::new(0.0, pose.half_height() * 0.95, 0.0);
 	let across = below + lens.pose.right * pose.half_width() * 1.15;
 	let (Some(at), Some(edge)) = (lens.place_point(below), lens.place_point(across)) else {
@@ -911,12 +1036,6 @@ fn draw_husk_ring(sketch: &mut Sketch, lens: &Lens, sim: &HuntSim) {
 	let wide = (edge.0 - at.0).hypot(edge.1 - at.1);
 	let down = (below - lens.eye).normalized().y.abs();
 	let flat = down.clamp(RING_FLATTEST, 1.0);
-	let ring = sim.ring();
-	let beat = if crate::platform::reduced_motion() {
-		1.0
-	} else {
-		0.5 + 0.5 * (seconds * if ring == HuskRing::Open { 3.0 } else { 8.0 }).sin()
-	};
 	let paint = colour(ring_colour(ring), 0.7 + 0.3 * beat);
 	let width = if ring == HuskRing::Open { 2.0 } else { 3.2 };
 	let key = colour(crate::ink::KEY, 1.0);
@@ -1381,5 +1500,154 @@ mod tests {
 		let (x, _) = lens.place(Vec3::from_angles(yaw, 0.0)).unwrap();
 		assert!((x - lens.width).abs() < 1e-6, "{x}");
 		assert!(bearing(&lens, Vec3::from_angles(yaw, 0.0)).abs() < 1e-9);
+	}
+
+	/// A grid walker of `vessel` `state` `fraction` through it, making for
+	/// `landing` as the rules place its middle.
+	fn leaping(
+		vessel: reapers_rules::Vessel,
+		state: HuskMotionState,
+		fraction: f64,
+		landing: Vec3,
+	) -> HuskPose {
+		let profile = vessel.locomotion();
+		HuskPose {
+			scale: profile.body_height / (2.0 * vessel.half_height()),
+			ground: Some(-1.45),
+			leaping: true,
+			locomotion: Some(reapers_rules::HuskLocomotion {
+				state,
+				state_fraction: fraction,
+				support_height: -1.45,
+				next_foothold: Some(landing),
+			}),
+			..HuskPose::new(vessel, Vec3::new(0.0, -1.0, 1.6), PI)
+		}
+	}
+
+	#[test]
+	fn a_grid_leap_shows_its_landing_on_the_destination_top_and_lets_it_settle() {
+		let lens = lens();
+		let vessel = reapers_rules::Vessel::Penguin;
+		let half = vessel.locomotion().half_height();
+		let landing = Vec3::new(0.3, -1.45 + half, 2.4);
+		let gathering = landing_cue_at(
+			&lens,
+			&leaping(vessel, HuskMotionState::Crouch, 0.0, landing),
+			None,
+		)
+		.expect("a gather shows where it will land");
+		let arriving = landing_cue_at(
+			&lens,
+			&leaping(vessel, HuskMotionState::Air, 0.9, landing),
+			None,
+		)
+		.expect("a leap shows its landing");
+		assert!((gathering.top.x - 0.3).abs() < 1e-9);
+		assert!(
+			(gathering.top.y + 1.45).abs() < 1e-9,
+			"the cue is on the top, not the flying middle: {}",
+			gathering.top.y
+		);
+		assert!(
+			arriving.radius < gathering.radius,
+			"the cue does not settle as the feet arrive: {} then {}",
+			gathering.radius,
+			arriving.radius
+		);
+		assert!(
+			arriving.alpha > gathering.alpha,
+			"the cue does not gather itself: {} then {}",
+			gathering.alpha,
+			arriving.alpha
+		);
+
+		// A standing husk keeps its feet ring, and a hidden destination gets
+		// no cue at all.
+		let mut standing = leaping(vessel, HuskMotionState::Air, 0.5, landing);
+		standing.locomotion = None;
+		assert!(landing_cue_at(&lens, &standing, None).is_none());
+		let mut hidden = leaping(vessel, HuskMotionState::Air, 0.5, landing);
+		hidden.footing = Footing::Hidden;
+		assert!(landing_cue_at(&lens, &hidden, None).is_none());
+
+		// Touchdown: the ring is on the floor under the feet and settles
+		// away through the landing.
+		let mut touched = leaping(vessel, HuskMotionState::Land, 0.0, landing);
+		touched.position.y -= 0.11;
+		let settled = landing_cue_at(&lens, &touched, None).expect("the ring arrives");
+		assert!((settled.top.y + 1.45).abs() < 1e-9);
+		touched.locomotion = touched.locomotion.map(|mut locomotion| {
+			locomotion.state_fraction = 1.0;
+			locomotion
+		});
+		assert!(landing_cue_at(&lens, &touched, None).is_none());
+	}
+
+	#[test]
+	fn the_landing_cue_is_never_a_hint_through_cover() {
+		let width = 20_usize;
+		let depth = 40_usize;
+		let mut cells = vec![reapers_rules::RoomCell::walkable(0).byte(); width * depth];
+		// A counter a metre ahead, tall enough to stand in the line from the
+		// eye to a landing two metres away.
+		cells[15 * width + 10] = reapers_rules::RoomCell::obstacle(120).byte();
+		let grid = RoomGrid::new(145, 0, 0, 20, 40, 10, 5, vec![0], cells);
+		let vessel = reapers_rules::Vessel::Penguin;
+		let landing = Vec3::new(0.0, -1.45 + vessel.locomotion().half_height(), 2.0);
+		let pose = leaping(vessel, HuskMotionState::Air, 0.7, landing);
+		let top = destination_top(&pose, landing);
+		assert!(
+			grid.hides_from(Vec3::ZERO, top),
+			"the cover does not stand in the way"
+		);
+		assert!(landing_cue_at(&lens(), &pose, Some(&grid)).is_none());
+		assert!(
+			landing_cue_at(&lens(), &pose, None).is_some(),
+			"without the room there is nothing to hide behind"
+		);
+	}
+
+	#[test]
+	fn the_landing_cue_is_projected_from_the_camera_eye() {
+		let eye = Vec3::new(0.45, 0.08, -0.35);
+		let lens = Lens {
+			eye,
+			pose: ArPose::looking(Vec3::FORWARD, 0.0),
+			..lens()
+		};
+		let vessel = reapers_rules::Vessel::Penguin;
+		let landing = Vec3::new(0.0, -1.45 + vessel.locomotion().half_height(), 2.6);
+		let cue = landing_cue_at(
+			&lens,
+			&leaping(vessel, HuskMotionState::Air, 0.5, landing),
+			None,
+		)
+		.expect("a leap shows its landing");
+		let mut sketch = Sketch::default();
+		draw_landing_cue(&mut sketch, &lens, cue, HuskRing::Open, 1.0);
+		let paths = sketch.into_paths();
+		let first = paths[0]
+			.data()
+			.commands()
+			.iter()
+			.find_map(|command| {
+				match command {
+					PathCommand::MoveTo(at) | PathCommand::LineTo(at) => Some(*at),
+					_ => None,
+				}
+			})
+			.expect("the ring starts somewhere");
+		let start = Vec3::new(cue.top.x + cue.radius, cue.top.y, cue.top.z);
+		let (x, y) = lens.place_point(start).expect("the ring is in view");
+		assert!(
+			(f64::from(first.x) - x).abs() < 1.5 && (f64::from(first.y) - y).abs() < 1.5,
+			"the ring is not where the eye sees it: {first:?} against ({x}, {y})"
+		);
+		let (from_origin, origin_y) = lens.place(start.normalized()).expect("in view");
+		assert!(
+			(from_origin - x).hypot(origin_y - y) > 10.0,
+			"the ring was placed from the origin, not the eye"
+		);
 	}
 }

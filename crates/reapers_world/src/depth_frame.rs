@@ -112,7 +112,9 @@ impl DepthFrame {
 	/// Like [`from_rays`](Self::from_rays), taking optional surface normals
 	/// alongside each ray distance so sparse ray grids can verify flat quads
 	/// in 2×2 cells and reconstruct single-row horizontal ledges (such as
-	/// counters or tables).
+	/// counters or tables). A reconstructed top reaches no more than six
+	/// centimetres past the rays that saw it, so a ray grazing its far edge
+	/// cannot invent a table stretching toward the horizon.
 	pub fn from_ray_hits(grid: &RayGrid, hits: &[Option<RayHit>]) -> Self {
 		Self::from_ray_hits_at(grid, hits, Vec3::ZERO)
 	}
@@ -218,6 +220,14 @@ impl DepthFrame {
 		const LEVEL_NORMAL_Y: f64 = 0.90;
 		const MAX_PLANE_HEIGHT_GAP: f64 = 0.03;
 		const MAX_HORIZONTAL_STEP: f64 = 0.35;
+		/// How far past the two rays that saw a level top the plane may be
+		/// filled, in metres. A share of the distance would grow with it:
+		/// a ray just above the top's far edge meets the plane far beyond
+		/// the edge, and 25% of three metres invents half a metre of
+		/// table. Six centimetres is less than one 10 cm cell of the room
+		/// grid, so no cell a husk could stand on is invented, while the
+		/// pixel band between the rays is still filled.
+		const LEDGE_REACH: f64 = 0.06;
 
 		let width = frame.width;
 		let height = frame.height;
@@ -253,8 +263,8 @@ impl DepthFrame {
 				}
 
 				let plane_y = f64::midpoint(p0.y, p1.y);
-				let min_d = d0.min(d1) * 0.75;
-				let max_d = d0.max(d1) * 1.25;
+				let min_d = d0.min(d1) - LEDGE_REACH;
+				let max_d = d0.max(d1) + LEDGE_REACH;
 
 				let x0 = math::ceil((c as f64 + 0.5) / col_scale - 0.5).max(0);
 				let x1 = math::floor((c as f64 + 1.5) / col_scale - 0.5).min(width as i64 - 1);
@@ -335,7 +345,7 @@ impl RayGrid {
 	/// find the floor to a millimetre and the counter's front and height to
 	/// a few centimetres. Without surface normals a flat surface needs three
 	/// rows of rays to pass the slope-continuity check; supplying platform
-	/// normals via [`DepthFrame::from_ray_hits`] lets 12 by 16 rays verify
+	/// normals via [`DepthFrame::from_ray_hits`] lets a sparse grid verify
 	/// 2×2 quads and reconstruct narrow horizontal ledges directly.
 	pub const COLUMNS: usize = 48;
 	/// How far the corners of one cell of four rays may be from lying on one
@@ -345,6 +355,15 @@ impl RayGrid {
 	pub const FLATNESS: f64 = 0.04;
 	/// See [`COLUMNS`](Self::COLUMNS).
 	pub const ROWS: usize = 64;
+	/// Rays across a sparse look at the room on a phone: about four degrees
+	/// apart through the Seeker's camera.
+	pub const SPARSE_COLUMNS: usize = 12;
+	/// Rays down a sparse look. A desk 0.75 m high and 2.5 to 3.1 m away
+	/// covers only about three degrees of the view from a standing eye:
+	/// 28 rows put one within 2.6°, so the top is always sampled by at
+	/// least one row, while 16 rows put one 4.5° apart and can step over it.
+	/// The whole look is 336 hit tests.
+	pub const SPARSE_ROWS: usize = 28;
 
 	/// The usual grid through a view `pose` points along.
 	pub const fn new(pose: ArPose, tan_half_width: f64, tan_half_height: f64) -> Self {
@@ -354,6 +373,22 @@ impl RayGrid {
 			tan_half_height,
 			columns: Self::COLUMNS,
 			rows: Self::ROWS,
+		}
+	}
+
+	/// The sparse grid a phone reads the room with while a sigil is
+	/// traced: [`SPARSE_COLUMNS`](Self::SPARSE_COLUMNS) by
+	/// [`SPARSE_ROWS`](Self::SPARSE_ROWS), each ray a question the host
+	/// answers. Take its hits with [`DepthFrame::from_ray_hits`] so the
+	/// platform's surface normals can verify quads and rebuild a level top
+	/// a single row wide.
+	pub const fn sparse(pose: ArPose, tan_half_width: f64, tan_half_height: f64) -> Self {
+		Self {
+			pose,
+			tan_half_width,
+			tan_half_height,
+			columns: Self::SPARSE_COLUMNS,
+			rows: Self::SPARSE_ROWS,
 		}
 	}
 

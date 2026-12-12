@@ -15,6 +15,8 @@ use reapers_world::ArPose;
 use reapers_world::DragPose;
 use reapers_world::PoseSource;
 
+use super::headset::Presentation;
+
 /// How long the platform may stay silent before the drag takes over again,
 /// in seconds.
 const SILENCE: f64 = 1.5;
@@ -93,6 +95,11 @@ pub struct LivePose {
 	pub position: Option<[f64; 3]>,
 	/// Whether the platform draws its camera's picture behind the hunt.
 	pub camera: bool,
+	/// How the hunt is being seen: a camera picture, a headset's
+	/// passthrough, or a virtual room. It stays through a lost track —
+	/// the room a player stands in does not change because a frame was
+	/// not trusted — and is forgotten with the session.
+	presentation: Presentation,
 }
 
 impl LivePose {
@@ -194,6 +201,30 @@ impl LivePose {
 		self.sensor
 	}
 
+	/// How the hunt is being seen.
+	pub const fn presentation(&self) -> Presentation {
+		self.presentation
+	}
+
+	/// Sets how the hunt is being seen: the session that started says which
+	/// mode it runs, and the view draws the room accordingly.
+	pub fn set_presentation(&mut self, presentation: Presentation) {
+		self.presentation = presentation;
+	}
+
+	/// Whether the real room is behind the scene, through a camera picture
+	/// or a headset's passthrough. A virtual headset has only what the game
+	/// draws; a flat view has the page's own drawing.
+	pub fn sees_real_room(&self) -> bool {
+		self.camera || self.presentation.shows_real_room()
+	}
+
+	/// Whether the player is wearing a headset, where the page and its HUD
+	/// are not seen.
+	pub const fn is_headset(&self) -> bool {
+		self.presentation.is_headset()
+	}
+
 	/// The pose of the source in use, once that source has produced one:
 	/// the platform's first frame, or the drag where there is no platform.
 	/// The hunt anchors its fixed lights on this and never before it.
@@ -221,6 +252,9 @@ impl LivePose {
 		} else {
 			self.world = WorldSource::Unavailable;
 		}
+		// No immersive session is running, so the page is what the player
+		// sees, if they are still looking at it at all.
+		self.presentation = Presentation::Flat;
 		self.sensor = Sensor::Missing;
 	}
 
@@ -314,6 +348,7 @@ impl LivePose {
 			self.position = None;
 		}
 		self.camera = false;
+		self.presentation = Presentation::Flat;
 	}
 }
 
@@ -480,6 +515,41 @@ mod tests {
 		assert_eq!(live.sensor(), Sensor::Missing);
 		assert_eq!(live.fov, Some(1.05), "the session may still start");
 		assert!(live.camera, "the camera picture is the session's");
+	}
+
+	#[test]
+	fn a_headsets_room_survives_a_lost_track_and_is_forgotten_with_the_session() {
+		let mut live = LivePose::default();
+		live.set_presentation(Presentation::Passthrough);
+		assert!(live.is_headset());
+		assert!(live.sees_real_room());
+
+		live.track(turned(0.2), 0.0, Tracking::World);
+		live.untracked();
+		assert!(live.is_headset(), "the headset is still on");
+		assert!(
+			live.sees_real_room(),
+			"passthrough does not become the page because a frame was poor"
+		);
+
+		live.set_presentation(Presentation::Vr);
+		assert!(live.is_headset());
+		assert!(!live.sees_real_room(), "a virtual room is drawn, not seen");
+		live.camera = true;
+		assert!(live.sees_real_room());
+
+		live.lose_device();
+		assert_eq!(live.presentation(), Presentation::Flat);
+		assert!(!live.is_headset());
+		assert!(!live.camera);
+	}
+
+	#[test]
+	fn a_failed_session_returns_the_view_to_the_page() {
+		let mut live = LivePose::default();
+		live.set_presentation(Presentation::Vr);
+		live.no_sensor();
+		assert_eq!(live.presentation(), Presentation::Flat);
 	}
 
 	#[test]

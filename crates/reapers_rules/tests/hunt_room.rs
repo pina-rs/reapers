@@ -8,12 +8,14 @@ mod support;
 use std::sync::OnceLock;
 
 use reapers_rules::Difficulty;
+use reapers_rules::Eye;
 use reapers_rules::Footing;
 use reapers_rules::HuntBot;
 use reapers_rules::HuntEvent;
 use reapers_rules::HuntInput;
 use reapers_rules::HuntLog;
 use reapers_rules::HuntLogError;
+use reapers_rules::HuntLogRules;
 use reapers_rules::HuntOutcome;
 use reapers_rules::HuntPhase;
 use reapers_rules::HuntPlan;
@@ -429,7 +431,7 @@ fn a_room_hunt_replays_from_its_log_to_the_last_bit() {
 	let bytes = log.encode();
 
 	assert!(outcome.is_some(), "the bot finishes the hunt");
-	assert_eq!(bytes[0], 18, "a log with a room uses current combat rules");
+	assert_eq!(bytes[0], 21, "a log with a room uses current combat rules");
 
 	let decoded = HuntLog::decode(&bytes).unwrap();
 
@@ -461,6 +463,152 @@ fn a_room_hunt_replays_from_its_log_to_the_last_bit() {
 		again.step(input);
 		assert_eq!(&again.pose(), pose);
 	}
+}
+
+#[test]
+fn a_room_log_keeps_the_generation_it_was_recorded_with() {
+	let (log, ..) = played(5, Vessel::Ape);
+	let stats = stats_for(5, Vessel::Ape);
+	let replay = |log: &HuntLog| {
+		HuntSim::replay(
+			5,
+			Vessel::Ape,
+			Rarity::Common,
+			Rarity::Common.ward(),
+			&stats,
+			log,
+		)
+	};
+	let bytes = log.encode();
+
+	assert_eq!(bytes[0], 21, "a current room log");
+	assert_eq!(
+		HuntLog::decode(&bytes).unwrap().rules,
+		HuntLogRules::Current
+	);
+	assert_eq!(log.encode_compact()[0], 23);
+
+	let mut with_eye = log.clone();
+
+	with_eye.inputs[0].eye = Eye::new(400, -100, 200);
+
+	assert_eq!(with_eye.encode()[0], 22);
+	assert_eq!(with_eye.encode_compact()[0], 23);
+	assert_eq!(
+		HuntLog::decode(&with_eye.encode()).unwrap().rules,
+		HuntLogRules::Current
+	);
+
+	// The same inputs as a room log from before the traversal rules keep
+	// 18, 19 and 20, replay under those rules, and write themselves back
+	// the way they came.
+	let legacy = HuntLog {
+		rules: HuntLogRules::BeforeRoomTraversal,
+		..log.clone()
+	};
+	let legacy_bytes = legacy.encode();
+	let legacy_eye = HuntLog {
+		inputs: with_eye.inputs.clone(),
+		..legacy.clone()
+	};
+	let legacy_eye_bytes = legacy_eye.encode();
+	let legacy_compact = legacy.encode_compact();
+
+	assert_eq!(legacy_bytes[0], 18);
+	assert_eq!(legacy_eye_bytes[0], 19);
+	assert_eq!(legacy_compact[0], 20);
+	assert_eq!(
+		HuntLog::decode(&legacy_bytes).unwrap().rules,
+		HuntLogRules::BeforeRoomTraversal
+	);
+	assert_eq!(
+		HuntLog::decode(&legacy_eye_bytes).unwrap().rules,
+		HuntLogRules::BeforeRoomTraversal
+	);
+	assert_eq!(
+		HuntLog::decode(&legacy_compact).unwrap().rules,
+		HuntLogRules::BeforeRoomTraversal
+	);
+	assert_eq!(
+		HuntLog::decode(&legacy_bytes).unwrap().encode(),
+		legacy_bytes
+	);
+	assert_eq!(
+		HuntLog::decode(&legacy_compact).unwrap().encode_compact(),
+		legacy_compact
+	);
+	let mut padded = legacy.clone();
+
+	while padded.inputs.len() < HuntLog::MAX_TICKS {
+		padded.inputs.push(idle());
+	}
+
+	assert!(replay(&padded).is_some(), "the old room hunt still settles");
+
+	// A no-room log from the same generation is normalized to the current
+	// rules, because the room is the only thing those rules change.
+	let mut plain = legacy.clone();
+
+	plain.plan.room = None;
+
+	assert_eq!(plain.encode()[0], 17);
+	assert_eq!(
+		HuntLog::decode(&plain.encode()).unwrap().rules,
+		HuntLogRules::Current
+	);
+	assert_eq!(
+		HuntLog::decode(&plain.encode_compact()).unwrap().rules,
+		HuntLogRules::Current
+	);
+}
+
+#[test]
+fn a_room_log_replays_by_the_generation_it_names() {
+	let stats = stats_for(5, Vessel::Ape);
+	let replay = |log: &HuntLog| {
+		HuntSim::replay(
+			5,
+			Vessel::Ape,
+			Rarity::Common,
+			Rarity::Common.ward(),
+			&stats,
+			log,
+		)
+	};
+	let mut differed = false;
+
+	for seed in 0..12 {
+		let (log, ..) = played(seed, Vessel::Ape);
+		let mut current = log.clone();
+		let mut legacy = HuntLog {
+			rules: HuntLogRules::BeforeRoomTraversal,
+			..log
+		};
+
+		while current.inputs.len() < HuntLog::MAX_TICKS {
+			current.inputs.push(idle());
+		}
+
+		while legacy.inputs.len() < HuntLog::MAX_TICKS {
+			legacy.inputs.push(idle());
+		}
+
+		let current = replay(&current);
+		let legacy = replay(&legacy);
+
+		assert!(current.is_some(), "seed {seed}: the current hunt ends");
+		assert!(legacy.is_some(), "seed {seed}: the old hunt ends");
+
+		if current != legacy {
+			differed = true;
+			break;
+		}
+	}
+
+	assert!(
+		differed,
+		"a room log's generation still changes how its walker moves"
+	);
 }
 
 #[test]
@@ -569,7 +717,131 @@ fn a_room_hunt_lands_on_the_same_bits_everywhere() {
 	assert_eq!(digest(&poses), ROOM_HUNT_DIGEST, "{:#018x}", digest(&poses));
 }
 
-const ROOM_HUNT_DIGEST: u64 = 0xed81_5ec4_4900_af2b;
+const ROOM_HUNT_DIGEST: u64 = 0x8cfe_5826_2a95_c8e2;
+
+#[test]
+fn a_walker_goes_up_onto_the_furniture_and_down_again() {
+	let mut up = false;
+	let mut down = false;
+
+	for vessel in [Vessel::Ape, Vessel::Penguin, Vessel::Llama, Vessel::Robot] {
+		for seed in 0..16 {
+			let mut sim = room_sim(vessel, seed, room::furnished_room());
+
+			for _ in 0..4000 {
+				if sim.is_over() {
+					break;
+				}
+
+				for event in sim.step(&idle()) {
+					match event {
+						HuntEvent::Leapt(Footing::Ledge) => up = true,
+						HuntEvent::Leapt(Footing::Open) => down = true,
+						_ => {}
+					}
+				}
+			}
+		}
+	}
+
+	assert!(up, "a husk leaps up onto the furniture");
+	assert!(down, "a husk leaps back down");
+}
+
+#[test]
+fn a_tracked_landing_opens_the_seals_in_view_and_no_others() {
+	let mut rewarded = false;
+	let mut hidden_left_shut = false;
+
+	for vessel in [Vessel::Ape, Vessel::Penguin, Vessel::Llama, Vessel::Robot] {
+		for seed in 0..24 {
+			let room = room::furnished_room();
+			let mut sim = room_sim(vessel, seed, room.clone());
+
+			for _ in 0..5000 {
+				if sim.is_over() || sim.phase() == HuntPhase::Fight {
+					break;
+				}
+
+				sim.step(&idle());
+			}
+
+			if sim.phase() != HuntPhase::Fight {
+				continue;
+			}
+
+			let mut was_air = false;
+
+			for _ in 0..6000 {
+				if sim.is_over() {
+					break;
+				}
+
+				let before: Vec<bool> = (0..sim.vessel().seals().len())
+					.map(|index| sim.seal_open(index))
+					.collect();
+				let events = sim.step(&HuntInput::measured(
+					sim.pose().direction(),
+					0.0,
+					false,
+					0,
+					false,
+				));
+				let pose = sim.pose();
+				let state = pose.locomotion.map(|locomotion| locomotion.state);
+				let touchdown = was_air && state == Some(HuskMotionState::Land);
+
+				was_air = state == Some(HuskMotionState::Air);
+
+				if !touchdown {
+					continue;
+				}
+
+				let eye = Vec3::ZERO;
+				let visible: Vec<usize> = (0..sim.vessel().seals().len())
+					.filter(|&index| {
+						pose.seal_faces(eye, index)
+							&& !room.hides_from(eye, pose.seal_position(index) - eye)
+					})
+					.collect();
+				let opened: Vec<usize> = events
+					.iter()
+					.filter_map(|event| {
+						match event {
+							HuntEvent::SealOpened(index) => Some(*index),
+							_ => None,
+						}
+					})
+					.collect();
+
+				for &index in &opened {
+					assert!(
+						visible.contains(&index),
+						"{vessel:?} {seed}: seal {index} opened behind cover"
+					);
+				}
+
+				if opened.len() > HuntRules::OPEN_SEALS
+					&& visible.iter().any(|&index| !before[index])
+				{
+					rewarded = true;
+				}
+
+				for index in 0..sim.vessel().seals().len() {
+					if !visible.contains(&index) {
+						hidden_left_shut |= !sim.seal_open(index);
+					}
+				}
+			}
+		}
+	}
+
+	assert!(
+		rewarded,
+		"a tracked landing opens more seals than the fight keeps"
+	);
+	assert!(hidden_left_shut, "a seal behind cover stays shut");
+}
 
 #[test]
 fn a_bird_flies_as_it_always_has_in_a_room() {

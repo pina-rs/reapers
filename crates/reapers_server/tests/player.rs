@@ -637,7 +637,7 @@ async fn when_a_hunt_in_a_room_is_submitted_then_the_replay_walks_the_same_room(
 
 	assert_eq!(
 		log.encode()[0],
-		18,
+		21,
 		"the log carries the room and current combat rules"
 	);
 	assert!(walked.absorbed());
@@ -1378,14 +1378,14 @@ async fn moving_eye_settlement_matches_the_decoded_local_replay() {
 		.position(|pair| pair[0].orb_held && !pair[1].orb_held)
 		.expect("orb release")
 		+ 1;
-	assert_eq!(release, 854);
+	assert_eq!(release, 866);
 	let mut log = origin.clone();
 	for input in &mut log.inputs[release - 50..=release] {
 		input.eye = Eye::new(-500, 0, 0);
 	}
 
 	let bytes = log.encode();
-	assert_eq!(bytes[0], 19);
+	assert_eq!(bytes[0], 22);
 	let decoded = HuntLog::decode(&bytes).unwrap();
 	let expected = replay(&decoded).expect("the moving-eye fixture finishes");
 	assert_eq!(expected.grade(), Some(CaptureGrade::Plain));
@@ -1398,6 +1398,32 @@ async fn moving_eye_settlement_matches_the_decoded_local_replay() {
 		replay(&origin),
 		"ignoring the eye changes this fixed replay"
 	);
+
+	// The same recording as a room log from before the traversal rules: it
+	// keeps version 19, its own rules, and still reads its moving eye.
+	let legacy = HuntLog {
+		rules: reapers_rules::HuntLogRules::BeforeRoomTraversal,
+		..log.clone()
+	};
+	let legacy_bytes = legacy.encode();
+
+	assert_eq!(legacy_bytes[0], 19);
+	assert_eq!(
+		HuntLog::decode(&legacy_bytes).unwrap().rules,
+		reapers_rules::HuntLogRules::BeforeRoomTraversal
+	);
+	assert_eq!(
+		replay(&legacy),
+		replay(&HuntLog::decode(&legacy_bytes).unwrap())
+	);
+	let legacy_moving = legacy.clone();
+
+	assert_eq!(
+		HuntLog::decode(&legacy_bytes).unwrap().inputs,
+		legacy_moving.inputs,
+		"the legacy log keeps the eye it recorded"
+	);
+
 	let settled = world
 		.call(
 			player,

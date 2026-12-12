@@ -369,6 +369,21 @@ impl HuntRules {
 	/// The fight ends, with the husk escaping, after this long. The clock
 	/// stops while the husk lies broken.
 	pub const FIGHT_LIMIT_TICKS: i64 = 150 * Self::TICK_RATE;
+	/// How much farther than the walker a perch must be, in metres, to
+	/// count as away from a close player.
+	pub const FURNITURE_AWAY_METRES: f64 = 0.35;
+	/// How near the player's recorded eye a walker counts as close: close
+	/// enough to want a perch farther away.
+	pub const FURNITURE_CLOSE_METRES: f64 = 2.4;
+	/// How far from the player's recorded eye a walker counts as far: far
+	/// enough to want cover or a forward perch to close the gap.
+	pub const FURNITURE_FAR_METRES: f64 = 3.6;
+	/// How much nearer than the walker a place must be, in metres, to count
+	/// as closing the gap at far range.
+	pub const FURNITURE_FORWARD_METRES: f64 = 0.35;
+	/// How much more likely a place that suits the range is than any other
+	/// place. Variety is kept: the others are still chosen sometimes.
+	pub const FURNITURE_PREFERENCE_WEIGHT: f64 = 3.0;
 	/// The farthest behind its usual range a husk hides, in metres.
 	pub const HIDE_BEYOND: f64 = 1.5;
 	pub const HOP_METRES: f64 = 0.22;
@@ -382,6 +397,14 @@ impl HuntRules {
 	pub const LEAP_MIN_TICKS: i64 = 34;
 	/// A leap goes at this share of the husk's bolting speed.
 	pub const LEAP_PACE: f64 = 0.75;
+	/// How long a tracked landing keeps every seal in view open.
+	pub const LEAP_REWARD_TICKS: i64 = 90;
+	/// How near the crosshair must stay to a walker in the air to count as
+	/// tracking its jump.
+	pub const LEAP_TRACK_AIM: f64 = radians(12.0);
+	/// How many ticks of a jump the crosshair must track for the landing
+	/// to open every seal in view.
+	pub const LEAP_TRACK_TICKS: i64 = 12;
 	/// How far onto a ledge a husk lands, as a share of its own half width,
 	/// past the ledge's front edge.
 	pub const LEDGE_INSET: f64 = 0.6;
@@ -410,6 +433,13 @@ impl HuntRules {
 	/// The shortest and longest a husk rests between one amble and the
 	/// next.
 	pub const REST_MIN_TICKS: i64 = 50;
+	/// The chance that a walker on the room's grid makes for a perch, a
+	/// hiding place or a place to peek from when it ambles. It is higher
+	/// than the open room's, because the room itself says what is there to
+	/// use.
+	pub const ROOM_AMBLE_FURNITURE_CHANCE: f64 = 0.55;
+	/// The same for a bolting walker.
+	pub const ROOM_BOLT_FURNITURE_CHANCE: f64 = 0.65;
 	/// How long a struck seal stays shut.
 	pub const SEAL_COOLDOWN_TICKS: i64 = 44;
 	pub const SHRIEK_GAP_MAX_TICKS: i64 = 10 * Self::TICK_RATE;
