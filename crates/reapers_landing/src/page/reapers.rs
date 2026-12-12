@@ -56,7 +56,7 @@ impl Calling {
 	}
 
 	/// Its name, its weapon, and what its gift does.
-	fn words(self, words: &L10n) -> (&'static str, &'static str, &'static str) {
+	fn words(self, words: L10n) -> (&'static str, &'static str, &'static str) {
 		match self {
 			Self::Harvester => {
 				(
@@ -180,7 +180,7 @@ impl Calling {
 }
 
 /// One calling: its weapon standing in its light, and its entry.
-fn entry(calling: Calling, words: &L10n, index: usize) -> Element {
+fn entry(calling: Calling, words: L10n, index: usize) -> Element {
 	let (name, weapon, gift) = calling.words(words);
 	let light = calling.light();
 	let stand = View()
@@ -213,7 +213,7 @@ pub fn reapers() -> Element {
 		.stagger(Duration::from_millis(90));
 	for (index, calling) in Calling::ALL.into_iter().enumerate() {
 		callings =
-			callings.child(entry(calling, &words, index).motion(
+			callings.child(entry(calling, words, index).motion(
 				Motion::enter(Pose::new().y(24.0).opacity(0.0)).in_view(ViewRange::entry()),
 			));
 	}

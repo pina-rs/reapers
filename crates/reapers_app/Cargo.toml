@@ -20,7 +20,6 @@ default = []
 # The browser: the leptos web renderer, `fetch`, `localStorage` and the
 # address bar.
 web = [
-	"dep:leptos",
 	"dep:wasm-bindgen",
 	"dep:wasm-bindgen-futures",
 	"dep:web-sys",
@@ -36,7 +35,7 @@ web = [
 	"dep:leptoskit_xr",
 	"leptoskit_xr/web",
 ]
-csr = ["web", "leptos/csr"]
+csr = ["web", "leptoskit/csr"]
 # A native app's Wasm guest: the store, HTTP, linking and audio plugins, and
 # an executor the app keeps itself.
 native = [
@@ -83,7 +82,6 @@ leptoskit_router = { workspace = true }
 # Second Ink's rough strokes: every box, rule and mark is drawn by
 # Skribble's own generator and kept per recipe in `ui::ink`.
 leptoskit_skribble = { workspace = true }
-reactive_graph = { workspace = true }
 reapers_api = { workspace = true }
 reapers_program_client = { workspace = true }
 reapers_receipt = { workspace = true }
@@ -108,7 +106,6 @@ num-traits = { workspace = true }
 thiserror = "2"
 
 # The browser renderer and its glue.
-leptos = { workspace = true, optional = true }
 js-sys = { version = "0.3", optional = true }
 console_error_panic_hook = { workspace = true, optional = true }
 # Pinned in the workspace manifest to match the leptoskit CLI's embedded bindgen.

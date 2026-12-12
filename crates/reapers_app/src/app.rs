@@ -4,12 +4,13 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use leptoskit::prelude::*;
-use reactive_graph::owner::Owner;
-use reactive_graph::owner::provide_context;
+use leptoskit::reactive::owner::Owner;
+use leptoskit::reactive::owner::provide_context;
+use leptoskit::reactive::owner::use_context;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
-use reactive_graph::traits::GetUntracked;
+use leptoskit::reactive::traits::GetUntracked;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
-use reactive_graph::traits::Set;
+use leptoskit::reactive::traits::Set;
 
 use crate::l10n::AppTranslations;
 use crate::l10n::L10n;
@@ -40,40 +41,95 @@ pub fn messages() -> &'static dyn Messages {
 	MESSAGES.with_borrow(|messages| *messages)
 }
 
-/// Owns each render's [`on_cleanup`](reactive_graph::owner::on_cleanup) hooks
-/// as a child of the root [`Owner`].
+/// Owns each render's [`on_cleanup`](leptoskit::reactive::owner::on_cleanup) hooks
+/// in a root of its own.
 ///
-/// The next render runs under a fresh child owner before the previous child is
-/// cleaned up: a screen that stays mounted keeps its reference count above
-/// zero (no ticker restart or closure leak), while a screen left behind drops
-/// to zero and shuts down its ticker and XR session.
+/// The next render runs under a fresh root before the previous root is
+/// disposed: a screen that stays mounted keeps its reference count above zero
+/// (no ticker restart or closure leak), while a screen left behind drops to
+/// zero and shuts down its ticker and XR session. A root per render, rather
+/// than a child of the app's root, matters because an owner keeps every child
+/// it made: a long session at 120 redraws a second would retain one per frame.
+///
+/// leptoskit's screen state is provided by the mount, which is not an ancestor
+/// of the render's root, so it is captured while the render is asked for and
+/// provided again alongside the app's handles. [`ScreenState`] is what
+/// `remember`, `Focus`, `Reveal` and `use_shortcut` read.
+///
+/// The app's own handles are provided for the build. A deferred region
+/// (`For`, `Show`) is expanded after the build under the mount's owner, so it
+/// sees the screen state but not those handles; no region in the game reads
+/// them today.
+///
+/// [`ScreenState`]: leptoskit::native::remember::ScreenState
 pub struct RenderScope {
-	root: Owner,
-	current: RefCell<Option<Owner>>,
+	/// The owner that owns the app's lasting state. Renders do not run under
+	/// it; holding it keeps that owner, and its state, alive.
+	_root: Owner,
+	current: std::sync::Mutex<Option<Owner>>,
 }
 
 impl RenderScope {
 	pub const fn new(root: Owner) -> Self {
 		Self {
-			root,
-			current: RefCell::new(None),
+			_root: root,
+			current: std::sync::Mutex::new(None),
 		}
 	}
 
 	pub fn render(&self, build: impl FnOnce() -> Element) -> Element {
-		let next = self.root.child();
-		let element = next.with(build);
-		if let Some(previous) = self.current.borrow_mut().replace(next) {
-			previous.cleanup();
+		let screen_state = use_context::<leptoskit::native::remember::ScreenState>();
+		let next = Owner::new_root(None);
+		let element = next.with(|| {
+			if let Some(state) = &screen_state {
+				state.provide();
+			}
+			build()
+		});
+		let previous = self
+			.current
+			.lock()
+			.expect("the render owner is not poisoned")
+			.replace(next);
+		if let Some(previous) = previous {
+			previous.dispose();
 		}
 		element
 	}
 }
 
+/// The game, started, and the handles every render provides to its own owner.
+pub struct Started {
+	/// The game.
+	pub game: Game,
+	/// The route stack.
+	pub navigation: Navigation,
+	/// The active strings.
+	l10n: L10n,
+	/// The owner that owns the strings, game and lasting state.
+	_root: Owner,
+}
+
+impl Started {
+	/// Provides the strings, router and game to the current owner.
+	pub fn provide(&self) {
+		self.l10n.provide();
+		provide_context(self.navigation.clone());
+		provide_context(self.game);
+	}
+}
+
 /// Starts the game in the current reactive owner: the strings, the state,
 /// the router (from the address bar in a browser), and the arrival.
-pub fn start(navigation: Navigation) -> Game {
+///
+/// # Panics
+///
+/// Panics when called outside an owner: the game and strings have to outlive
+/// every render, so the caller makes the owner that holds them.
+pub fn start(navigation: Navigation) -> Started {
 	use leptoskit_l10n::Translations as _;
+
+	let root = Owner::current().expect("app::start runs inside an owner");
 
 	let preferred = preferred_locales();
 	let l10n = L10n::new(&preferred);
@@ -81,12 +137,17 @@ pub fn start(navigation: Navigation) -> Game {
 	MESSAGES.with_borrow_mut(|messages| *messages = chosen);
 	l10n.provide();
 	crate::screens::install_navigation(navigation.clone());
-	provide_context(navigation);
+	provide_context(navigation.clone());
 	let game = Game::start();
 	install_escape_handler(game);
 	game.play(Score::Sanctum);
 	platform::spawn(arrive(game));
-	game
+	Started {
+		game,
+		navigation,
+		l10n,
+		_root: root,
+	}
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]

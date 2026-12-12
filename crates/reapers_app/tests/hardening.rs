@@ -10,13 +10,13 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures::executor::block_on;
 use leptoskit::prelude::*;
+use leptoskit::reactive::owner::Owner;
+use leptoskit::reactive::owner::on_cleanup;
+use leptoskit::reactive::owner::provide_context;
+use leptoskit::reactive::traits::GetUntracked;
+use leptoskit::reactive::traits::Set;
 use leptoskit_testing::Finder;
 use leptoskit_testing::WidgetTester;
-use reactive_graph::owner::Owner;
-use reactive_graph::owner::on_cleanup;
-use reactive_graph::owner::provide_context;
-use reactive_graph::traits::GetUntracked;
-use reactive_graph::traits::Set;
 use reapers_app::app::RenderScope;
 use reapers_app::backend::GameBackend;
 use reapers_app::backend::LocalBackend;
@@ -99,19 +99,27 @@ fn system_back_prioritizes_arrival_overlay_studio_book_hunt_and_history() {
 	let owner = Owner::new();
 	let scope = Rc::new(RenderScope::new(owner.clone()));
 	let navigation = Navigation::new(Route::Index);
-	let game = owner.with(|| {
-		L10n::new(&[]).provide();
+	let (game, l10n) = owner.with(|| {
+		let l10n = L10n::new(&[]);
+		l10n.provide();
 		reapers_app::screens::install_navigation(navigation.clone());
 		provide_context(navigation.clone());
 		let game = Game::new(BuildFlags::default(), Rc::new(MemoryPrefs::new()));
 		provide_context(game);
 		block_on(game.open());
-		game
+		(game, l10n)
 	});
 	let nav_for_render = navigation.clone();
 	let scope_for_render = Rc::clone(&scope);
 	let mut tester = WidgetTester::new(
-		move || scope_for_render.render(|| nav_for_render.render()),
+		move || {
+			scope_for_render.render(|| {
+				l10n.provide();
+				provide_context(nav_for_render.clone());
+				provide_context(game);
+				nav_for_render.render()
+			})
+		},
 		390.0,
 		844.0,
 	)
@@ -372,12 +380,19 @@ fn icu_plurals_and_probe_localization_render_grammatically() {
 fn depth_probe_renders_localized_copy_and_mounts_cleanly() {
 	let owner = Owner::new();
 	let scope = Rc::new(RenderScope::new(owner.clone()));
-	owner.with(|| {
-		L10n::new(&[]).provide();
+	let l10n = owner.with(|| {
+		let l10n = L10n::new(&[]);
+		l10n.provide();
+		l10n
 	});
 	let scope_for_render = Rc::clone(&scope);
 	let tester = WidgetTester::new(
-		move || scope_for_render.render(reapers_app::dev::probe::page),
+		move || {
+			scope_for_render.render(|| {
+				l10n.provide();
+				reapers_app::dev::probe::page()
+			})
+		},
 		390.0,
 		844.0,
 	)

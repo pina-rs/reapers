@@ -100,7 +100,7 @@ The book's copy is in `crates/reapers_app/locales/en.arb` (the `ledger…` strin
 - **The Seeker no longer reads rooms.** It has no ARCore, so it has no platform depth, and plays every hunt in an unsurveyed room until a fallback exists. The same goes for iPhones without LiDAR and the browser. What the camera-only reading learned is kept in [environment.md](environment.md).
 - **The 3D and the camera hunt are not done.** Until the seams are filled, reapers and husks are drawn flat and hunts are fought by the rules' own player.
 - **Players' books do not move.** The Rust keeper has its own database. Nobody plays on a deployed server yet; one that has players needs an import from the Serverpod keeper's `player_record` rows first.
-- **Pinned git dependencies.** leptoskit and Solana Kit come from git at one revision each, pinned in the root `Cargo.toml`, with the leptoskit CLI installed at the same revision.
+- **Pinned versions.** leptoskit and Solana Kit come from crates.io at one version each, pinned in the root `Cargo.toml`, with the leptoskit CLI installed at the same version.
 
 **Retired:** `reapers_shared`, `reapers_flutter`, `reapers_server` (Serverpod), `reapers_client`, the pub workspace and `.fvmrc`, and the Dart tools: `check`, `hooks`, `merge`, `build_art`, `build_music`, `build_branding`, `build_depth_model` and its `export.py`, and the device journeys `test_hunt`, `test_studio` and `test_arrival`. The Flutter package's design brief (`DESIGN.md`, `PRODUCT.md`), its review surfaces and the delivery reports under `docs/verification` described that implementation and went with it; they are in history at `a7c2456`. The typefaces and the mark moved to `assets/fonts` and `assets/branding`.
 

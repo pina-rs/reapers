@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 
-use reactive_graph::owner::Owner;
+use leptoskit::reactive::owner::Owner;
 
 use crate::app::RenderScope;
 use crate::state::Game;
@@ -17,12 +17,17 @@ thread_local! {
 /// Mounts the game in the native Wasm runtime.
 #[unsafe(no_mangle)]
 pub extern "C" fn leptoskit_main() {
-	let owner = Owner::new();
+	let owner = Owner::new_root(None);
 	let navigation = crate::app::navigation();
-	let game = owner.with(|| crate::app::start(navigation.clone()));
-	GAME.with(|slot| slot.set(Some(game)));
+	let started = owner.with(|| crate::app::start(navigation));
+	GAME.with(|slot| slot.set(Some(started.game)));
 	let scope = RenderScope::new(owner);
-	leptoskit::guest::mount(move || scope.render(|| crate::app::screen(&navigation)));
+	leptoskit::guest::mount(move || {
+		scope.render(|| {
+			started.provide();
+			crate::app::screen(&started.navigation)
+		})
+	});
 }
 
 /// Handles the Android system Back gesture or button: dismisses overlays,

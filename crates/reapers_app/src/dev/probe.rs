@@ -141,7 +141,7 @@ fn bench() -> Rc<RefCell<Bench>> {
 fn mount(bench: &Rc<RefCell<Bench>>) {
 	bench.borrow_mut().mounted += 1;
 	let unmount = send_wrapper::SendWrapper::new(Rc::downgrade(bench));
-	reactive_graph::owner::on_cleanup(move || {
+	leptoskit::reactive::owner::on_cleanup(move || {
 		if let Some(bench) = unmount.take().upgrade() {
 			let mut state = bench.borrow_mut();
 			state.mounted = state.mounted.saturating_sub(1);
@@ -448,10 +448,10 @@ fn picture(words: &dyn crate::l10n::Messages, look: &crate::hunt::xr::Look) -> E
 
 #[cfg(test)]
 mod tests {
+	use leptoskit::reactive::owner::Owner;
+	use leptoskit::reactive::owner::provide_context;
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::WidgetTester;
-	use reactive_graph::owner::Owner;
-	use reactive_graph::owner::provide_context;
 
 	use super::*;
 	use crate::app::RenderScope;
@@ -465,7 +465,7 @@ mod tests {
 
 	fn tester(asks_camera: bool) -> WidgetTester {
 		let owner = Owner::new();
-		owner.with(|| {
+		let (game, l10n) = owner.with(|| {
 			let game = Game::new(
 				BuildFlags {
 					depth_probe: true,
@@ -476,12 +476,16 @@ mod tests {
 			game.books
 				.set(Books::Open(reapers_rules::PlayerState::default()));
 			provide_context(game);
-			L10n::new(&[]).provide();
+			let l10n = L10n::new(&[]);
+			l10n.provide();
+			(game, l10n)
 		});
 		let scope = RenderScope::new(owner);
 		WidgetTester::new(
 			move || {
 				scope.render(|| {
+					l10n.provide();
+					provide_context(game);
 					if asks_camera {
 						view(true)
 					} else {

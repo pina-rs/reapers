@@ -252,7 +252,7 @@ mod tests {
 
 	/// `make`, with the game's words to read, as the app provides them.
 	fn with_words(make: impl FnOnce() -> Element) -> Element {
-		reactive_graph::owner::Owner::new().with(|| {
+		leptoskit::reactive::owner::Owner::new().with(|| {
 			crate::l10n::L10n::new(&[]).provide();
 			make()
 		})

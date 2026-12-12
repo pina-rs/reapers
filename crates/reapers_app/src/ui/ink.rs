@@ -36,6 +36,7 @@ const PALETTE: Palette = Palette {
 	muted_ink: Rgba::hex(0x00A3_9C93),
 	marker: Rgba::hex(0x0045_4042),
 	accent: Rgba::hex(0x00EC_E3CF),
+	active: Rgba::hex(0x0045_4042),
 	washes: &[Rgba::hex(0x0045_4042)],
 };
 

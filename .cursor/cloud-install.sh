@@ -15,16 +15,16 @@ export DEBIAN_FRONTEND=noninteractive
 export PATH="/usr/local/bin:${CARGO_HOME:-$HOME/.cargo}/bin:${PATH}"
 
 AGAVE_VERSION=v4.1.0
-PINA_VERSION=0.25.1
-LEPTOSKIT_REV="$(awk '$1 == "LEPTOSKIT_REV:" { value = value (count++ ? " " : "") $2 } END { print value }' .github/workflows/ci.yml)"
-if [[ ! ${LEPTOSKIT_REV} =~ ^[0-9a-f]{40}$ ]]; then
-	printf 'cloud-install: .github/workflows/ci.yml must name exactly one LEPTOSKIT_REV, a full lowercase SHA; got %q\n' "${LEPTOSKIT_REV}" >&2
+PINA_VERSION=0.26.0
+LEPTOSKIT_VERSION="$(awk '$1 == "LEPTOSKIT_VERSION:" { value = value (count++ ? " " : "") $2 } END { print value }' .github/workflows/ci.yml)"
+if [[ ! ${LEPTOSKIT_VERSION} =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+	printf 'cloud-install: .github/workflows/ci.yml must name exactly one LEPTOSKIT_VERSION, a release version; got %q\n' "${LEPTOSKIT_VERSION}" >&2
 	exit 1
 fi
 PG_BIN=/usr/lib/postgresql/17/bin
 AGAVE_BIN="${HOME}/.local/share/solana/install/active_release/bin"
 CARGO_BIN="${CARGO_HOME:-$HOME/.cargo}/bin"
-LEPTOSKIT_STAMP="${HOME}/.cache/reapers/leptoskit-rev"
+LEPTOSKIT_STAMP="${HOME}/.cache/reapers/leptoskit-version"
 
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
@@ -91,11 +91,9 @@ if ! command -v pina >/dev/null 2>&1 || ! pina --version 2>/dev/null | grep -q "
 fi
 
 mkdir -p "$(dirname "${LEPTOSKIT_STAMP}")"
-if ! command -v leptoskit >/dev/null 2>&1 || [[ "$(cat "${LEPTOSKIT_STAMP}" 2>/dev/null || true)" != "${LEPTOSKIT_REV}" ]]; then
-	cargo install leptoskit_cli --locked \
-		--git https://github.com/leptoskit/leptoskit \
-		--rev "${LEPTOSKIT_REV}"
-	printf '%s\n' "${LEPTOSKIT_REV}" >"${LEPTOSKIT_STAMP}"
+if ! command -v leptoskit >/dev/null 2>&1 || [[ "$(cat "${LEPTOSKIT_STAMP}" 2>/dev/null || true)" != "${LEPTOSKIT_VERSION}" ]]; then
+	cargo install leptoskit_cli --version "${LEPTOSKIT_VERSION}" --locked
+	printf '%s\n' "${LEPTOSKIT_VERSION}" >"${LEPTOSKIT_STAMP}"
 fi
 
 for name in pina leptoskit; do

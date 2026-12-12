@@ -18,14 +18,13 @@ crate-type = ["rlib", "cdylib"]
 default = []
 # The browser: the leptos web renderer and its glue.
 web = [
-	"dep:leptos",
 	"dep:wasm-bindgen",
 	"dep:console_error_panic_hook",
 	"leptoskit/web",
 	"leptoskit_l10n/web",
 	"leptoskit_router/web",
 ]
-csr = ["web", "leptos/csr"]
+csr = ["web", "leptoskit/csr"]
 # The DevTools agents; `leptoskit dev` turns this on, `leptoskit build` never does.
 devtools = ["leptoskit/devtools"]
 
@@ -33,10 +32,8 @@ devtools = ["leptoskit/devtools"]
 leptoskit = { workspace = true }
 leptoskit_l10n = { workspace = true }
 leptoskit_router = { workspace = true }
-reactive_graph = { workspace = true }
 
 # The browser renderer and its glue.
-leptos = { workspace = true, optional = true }
 console_error_panic_hook = { workspace = true, optional = true }
 # Pinned in the workspace manifest to match the leptoskit CLI's embedded bindgen.
 wasm-bindgen = { workspace = true, optional = true }

@@ -81,7 +81,7 @@ pub fn home() {
 pub fn with_player(
 	render: impl FnOnce(&reapers_rules::PlayerState) -> leptoskit::prelude::Element,
 ) -> leptoskit::prelude::Element {
-	use reactive_graph::traits::Get as _;
+	use leptoskit::reactive::traits::Get as _;
 
 	let game = crate::state::Game::get();
 	match game.books.get() {
@@ -103,8 +103,8 @@ pub fn with_player(
 /// goes home instead of quitting, and Back at the true root is consumed:
 /// the Home gesture is how the player leaves Reapers.
 pub fn handle_system_back(game: crate::state::Game) -> bool {
-	use reactive_graph::traits::GetUntracked as _;
-	use reactive_graph::traits::Set as _;
+	use leptoskit::reactive::traits::GetUntracked as _;
+	use leptoskit::reactive::traits::Set as _;
 
 	if !game.arrived.get_untracked() {
 		return true;

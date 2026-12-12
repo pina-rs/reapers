@@ -8,11 +8,11 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use futures::executor::block_on;
+use leptoskit::reactive::owner::Owner;
+use leptoskit::reactive::owner::provide_context;
+use leptoskit::reactive::traits::GetUntracked;
+use leptoskit::reactive::traits::Set;
 use leptoskit_testing::WidgetTester;
-use reactive_graph::owner::Owner;
-use reactive_graph::owner::provide_context;
-use reactive_graph::traits::GetUntracked;
-use reactive_graph::traits::Set;
 use reapers_app::config::BuildFlags;
 use reapers_app::l10n::L10n;
 use reapers_app::platform;

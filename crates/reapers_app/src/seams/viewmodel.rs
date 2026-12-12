@@ -46,9 +46,9 @@ use std::rc::Rc;
 
 use leptoskit::native::reactive::For;
 use leptoskit::prelude::*;
+use leptoskit::reactive::owner::on_cleanup;
 use leptoskit::scene3d::SceneId;
 use leptoskit::scene3d::Transform;
-use reactive_graph::owner::on_cleanup;
 use reapers_rules::Archetype;
 use reapers_rules::OrbStage;
 use reapers_rules::OrbView;

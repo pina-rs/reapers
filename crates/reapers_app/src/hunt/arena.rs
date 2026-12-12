@@ -155,7 +155,7 @@ impl Arena {
 	/// [`Self::set_camera_picture`] follow the session once it reports where
 	/// the scene is and whether it has a picture.
 	pub fn new(key: Key, vessel: Vessel, nft: &Nft, aspect: f64, platform_view: bool) -> Self {
-		let audio = reactive_graph::owner::use_context::<crate::state::Game>();
+		let audio = leptoskit::reactive::owner::use_context::<crate::state::Game>();
 		if let Some(game) = audio {
 			game.prepare_effects();
 		}

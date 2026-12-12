@@ -23,7 +23,7 @@ reapers/
 └── leptoskit.workspace.toml  The two leptoskit frontends: the game and the landing page.
 ```
 
-It is one Cargo workspace, pinned by `rust-toolchain.toml` to the nightly leptoskit uses. leptoskit comes from git at one revision, patched in by name under `[patch.crates-io]`, and Solana Kit at one revision too, both in the root `Cargo.toml`. The on-chain program is the exception to the toolchain: `pina build` compiles it with Solana's platform tools.
+It is one Cargo workspace, pinned by `rust-toolchain.toml` to the nightly leptoskit uses. leptoskit comes from crates.io at one version, and Solana Kit from its published crates too (except the unpublished `solana_kit_mpl_core`), both in the root `Cargo.toml`. The on-chain program is the exception to the toolchain: `pina build` compiles it with Solana's platform tools.
 
 The game was first written on another stack, and everything here is its port; [decisions.md](decisions.md#2026-11-08-one-rust-workspace) records why and how.
 

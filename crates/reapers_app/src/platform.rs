@@ -493,8 +493,8 @@ mod web {
 
 	pub fn viewport() -> (f64, f64) {
 		use leptoskit::prelude::RwSignal;
-		use reactive_graph::traits::Get as _;
-		use reactive_graph::traits::Set as _;
+		use leptoskit::reactive::traits::Get as _;
+		use leptoskit::reactive::traits::Set as _;
 
 		thread_local! {
 			static SIGNAL: RefCell<Option<RwSignal<(f64, f64)>>> = const { RefCell::new(None) };
@@ -518,8 +518,8 @@ mod web {
 
 	pub fn reduced_motion() -> bool {
 		use leptoskit::prelude::RwSignal;
-		use reactive_graph::traits::Get as _;
-		use reactive_graph::traits::Set as _;
+		use leptoskit::reactive::traits::Get as _;
+		use leptoskit::reactive::traits::Set as _;
 
 		thread_local! {
 			static SIGNAL: RefCell<Option<RwSignal<bool>>> = const { RefCell::new(None) };

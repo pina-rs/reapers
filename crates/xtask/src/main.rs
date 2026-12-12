@@ -5,7 +5,7 @@
 //! cargo xtask check --fast     # the same without the PostgreSQL-backed server tests
 //! cargo xtask hooks install    # once per clone: guard main
 //! cargo xtask merge            # push, open the pull request, check, land it on main
-//! cargo xtask leptoskit        # move every leptoskit pin to leptoskit main's head
+//! cargo xtask leptoskit --version 0.5.0 # move every leptoskit pin to one version
 //! cargo xtask build-art        # rebuild every model and portrait (Blender, gltfpack)
 //! cargo xtask build-music      # fetch and re-encode the music (curl, ffmpeg)
 //! cargo xtask fetch-depth-model # fetch the phones' depth model and its licence (curl)
@@ -52,7 +52,7 @@ enum Command {
 	},
 	/// Land this branch on main through a pull request.
 	Merge,
-	/// Move every leptoskit pin to one revision.
+	/// Move every leptoskit pin to one version.
 	Leptoskit(leptoskit::Options),
 	/// Build every 3D model and NFT portrait from `art/blender`.
 	BuildArt(art::Options),

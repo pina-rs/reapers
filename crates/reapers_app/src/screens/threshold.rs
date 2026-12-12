@@ -105,7 +105,7 @@ fn walk_as_shade() -> Element {
 
 /// The threshold.
 pub fn page() -> Element {
-	if let Some(game) = reactive_graph::owner::use_context::<crate::state::Game>() {
+	if let Some(game) = leptoskit::reactive::owner::use_context::<crate::state::Game>() {
 		game.play(crate::sound::Score::Sanctum);
 	}
 	let words = use_l10n();

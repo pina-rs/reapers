@@ -1480,7 +1480,7 @@ mod tests {
 		gate.settings_result(false, 1.0);
 		assert_eq!(gate.stage(), Stage::Blocked);
 		assert_eq!(gate.due(2.0, false), None);
-		let owner = reactive_graph::owner::Owner::new();
+		let owner = leptoskit::reactive::owner::Owner::new();
 		let mut tester = WidgetTester::new(
 			move || {
 				owner.with(|| {
@@ -1527,7 +1527,7 @@ mod tests {
 			mark("without"),
 			mark("back"),
 		);
-		let waiting_owner = reactive_graph::owner::Owner::new();
+		let waiting_owner = leptoskit::reactive::owner::Owner::new();
 		let mut tester = WidgetTester::new(
 			move || {
 				waiting_owner.with(|| {
@@ -1577,7 +1577,7 @@ mod tests {
 			mark("without"),
 			mark("back"),
 		);
-		let owner = reactive_graph::owner::Owner::new();
+		let owner = leptoskit::reactive::owner::Owner::new();
 		let mut tester = WidgetTester::new(
 			move || {
 				owner.with(|| {
@@ -1631,7 +1631,7 @@ mod tests {
 			mark("without"),
 			mark("back"),
 		);
-		let owner = reactive_graph::owner::Owner::new();
+		let owner = leptoskit::reactive::owner::Owner::new();
 		let mut tester = WidgetTester::new(
 			move || {
 				owner.with(|| {

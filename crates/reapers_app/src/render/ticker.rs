@@ -62,8 +62,14 @@ pub fn every_frame(tick: impl FnMut(f64) -> bool + 'static) -> u64 {
 }
 
 /// Stops the tick `id` registered.
+///
+/// A value being dropped as its thread shuts down can ask to stop a tick after
+/// the tick list has been destroyed; there is nothing left to stop, so that
+/// one case is not an error. A re-entrant call still panics on its borrow.
 pub fn cancel(id: u64) {
-	TICKS.with_borrow_mut(|ticks| ticks.retain(|(tick, _)| *tick != id));
+	let _ = TICKS.try_with(|ticks| {
+		ticks.borrow_mut().retain(|(tick, _)| *tick != id);
+	});
 }
 
 fn step_ticks(delta: f64) -> bool {

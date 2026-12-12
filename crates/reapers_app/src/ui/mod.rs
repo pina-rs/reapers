@@ -29,9 +29,9 @@ use crate::theme::UNBOUND;
 /// The light the interface is lit with: the bound reaper's class's spot
 /// (§3.2), or paper before any reaper is bound.
 pub fn light() -> Rgb {
-	use reactive_graph::traits::With as _;
+	use leptoskit::reactive::traits::With as _;
 
-	reactive_graph::owner::use_context::<Game>().map_or(UNBOUND, |game| {
+	leptoskit::reactive::owner::use_context::<Game>().map_or(UNBOUND, |game| {
 		game.books.with(|books| {
 			match books {
 				crate::state::Books::Open(player) if player.oath_taken() => {
@@ -47,14 +47,14 @@ thread_local! {
 	/// An owner that lives as long as the app, for state a screen keeps
 	/// between renders. A signal made during a render belongs to that render
 	/// and is gone by the next one.
-	static LASTING: std::cell::RefCell<Option<reactive_graph::owner::Owner>> =
+	static LASTING: std::cell::RefCell<Option<leptoskit::reactive::owner::Owner>> =
 		const { std::cell::RefCell::new(None) };
 }
 
 /// Makes the current owner's child the home of [`lasting`] state. The app
 /// calls it once, where it starts.
 pub fn install_lasting_owner() {
-	if let Some(owner) = reactive_graph::owner::Owner::current() {
+	if let Some(owner) = leptoskit::reactive::owner::Owner::current() {
 		LASTING.with_borrow_mut(|lasting| *lasting = Some(owner.child()));
 	}
 }

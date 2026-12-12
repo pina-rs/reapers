@@ -13,19 +13,13 @@ use std::future::Future;
 use std::rc::Rc;
 use std::time::Duration;
 
-use reactive_graph::owner::LocalStorage;
-use reactive_graph::owner::StoredValue;
-use reactive_graph::owner::provide_context;
-use reactive_graph::owner::use_context;
-use reactive_graph::signal::RwSignal;
-use reactive_graph::traits::Get;
-use reactive_graph::traits::GetUntracked;
-use reactive_graph::traits::GetValue;
-use reactive_graph::traits::Set;
-use reactive_graph::traits::SetValue;
-use reactive_graph::traits::Update;
-use reactive_graph::traits::UpdateValue;
-use reactive_graph::traits::WithValue;
+use leptoskit::reactive::owner::provide_context;
+use leptoskit::reactive::owner::use_context;
+use leptoskit::reactive::signal::RwSignal;
+use leptoskit::reactive::traits::Get;
+use leptoskit::reactive::traits::GetUntracked;
+use leptoskit::reactive::traits::Set;
+use leptoskit::reactive::traits::Update;
 use reapers_rules::Difficulty;
 use reapers_rules::Nft;
 use reapers_rules::PlayerState;
@@ -48,6 +42,7 @@ use crate::chain::WalletHusk;
 use crate::config::BuildFlags;
 use crate::config::ConfigError;
 use crate::config::KeeperChoice;
+use crate::local::LocalSlot;
 use crate::platform;
 use crate::platform::DeviceHttp;
 use crate::platform::DevicePrefs;
@@ -143,14 +138,14 @@ pub struct Game {
 	/// Why the simnet's local validator could not be set up, when a build
 	/// names one.
 	pub surfpool_problem: RwSignal<Option<String>>,
-	keeper: StoredValue<Option<Rc<dyn GameBackend>>, LocalStorage>,
-	prefs: StoredValue<Rc<dyn Prefs>, LocalStorage>,
-	simnet: StoredValue<Option<Rc<SimnetChain>>, LocalStorage>,
-	surfpool: StoredValue<Option<Rc<SurfpoolRpc>>, LocalStorage>,
-	cluster: StoredValue<Option<Rc<Cluster>>, LocalStorage>,
-	soundtrack: StoredValue<Rc<Soundtrack>, LocalStorage>,
-	waiting: StoredValue<RefCell<BTreeSet<i64>>, LocalStorage>,
-	in_flight: StoredValue<Cell<u32>, LocalStorage>,
+	keeper: LocalSlot<Option<Rc<dyn GameBackend>>>,
+	prefs: LocalSlot<Rc<dyn Prefs>>,
+	simnet: LocalSlot<Option<Rc<SimnetChain>>>,
+	surfpool: LocalSlot<Option<Rc<SurfpoolRpc>>>,
+	cluster: LocalSlot<Option<Rc<Cluster>>>,
+	soundtrack: LocalSlot<Rc<Soundtrack>>,
+	waiting: LocalSlot<RefCell<BTreeSet<i64>>>,
+	in_flight: LocalSlot<Cell<u32>>,
 }
 
 impl Game {
@@ -188,15 +183,15 @@ impl Game {
 			}),
 			arrived: RwSignal::new(false),
 			surfpool_problem: RwSignal::new(None),
-			keeper: StoredValue::new_local(None),
-			prefs: StoredValue::new_local(prefs),
-			simnet: StoredValue::new_local(None),
-			surfpool: StoredValue::new_local(None),
-			cluster: StoredValue::new_local(None),
+			keeper: LocalSlot::new(None),
+			prefs: LocalSlot::new(prefs),
+			simnet: LocalSlot::new(None),
+			surfpool: LocalSlot::new(None),
+			cluster: LocalSlot::new(None),
 			// Silent, and held until the player's setting has been read.
-			soundtrack: StoredValue::new_local(Rc::new(Soundtrack::new(Box::new(Silence), false))),
-			waiting: StoredValue::new_local(RefCell::new(BTreeSet::new())),
-			in_flight: StoredValue::new_local(Cell::new(0)),
+			soundtrack: LocalSlot::new(Rc::new(Soundtrack::new(Box::new(Silence), false))),
+			waiting: LocalSlot::new(RefCell::new(BTreeSet::new())),
+			in_flight: LocalSlot::new(Cell::new(0)),
 		}
 	}
 
@@ -204,13 +199,13 @@ impl Game {
 	/// context and opening its books in the background.
 	pub fn start() -> Self {
 		let game = Self::new(BuildFlags::current(), Rc::new(DevicePrefs));
-		game.soundtrack.set_value(Rc::new(Soundtrack::new(
+		game.soundtrack.set(Rc::new(Soundtrack::new(
 			crate::sound::device_engine(),
 			false,
 		)));
 		// Off the screen, the game is quiet.
 		crate::sound::when_hidden(move |hidden| {
-			game.soundtrack.with_value(|music| music.hold(hidden));
+			game.soundtrack.with(|music| music.hold(hidden));
 		});
 		provide_context(game);
 		platform::spawn(async move {
@@ -233,7 +228,7 @@ impl Game {
 	/// Chooses the keeper this build asks for, opens its simnet when it has
 	/// one, and reads the player.
 	pub async fn open(self) {
-		let prefs = self.prefs.get_value();
+		let prefs = self.prefs.get();
 		self.restore_settings(&*prefs).await;
 
 		let choice = match self.flags.keeper() {
@@ -269,7 +264,7 @@ impl Game {
 			}
 		};
 		self.keeper_kind.set(Some(keeper.kind()));
-		self.keeper.set_value(Some(keeper));
+		self.keeper.set(Some(keeper));
 		self.reload().await;
 	}
 
@@ -278,11 +273,11 @@ impl Game {
 			Rc::new(SimnetChain::open(prefs, Rc::new(platform::now), SimnetChain::LATENCY).await?);
 		self.ledger.set(chain.transactions());
 		chain.subscribe(move |transaction| self.posted(transaction.clone(), None));
-		self.simnet.set_value(Some(chain.clone()));
+		self.simnet.set(Some(chain.clone()));
 
 		if let Some(url) = self.flags.surfpool_url {
 			match SurfpoolRpc::new(url, Rc::new(DeviceHttp)) {
-				Ok(rpc) => self.surfpool.set_value(Some(Rc::new(rpc))),
+				Ok(rpc) => self.surfpool.set(Some(Rc::new(rpc))),
 				Err(problem) => self.surfpool_problem.set(Some(problem)),
 			}
 		}
@@ -303,13 +298,13 @@ impl Game {
 			self.overlay
 				.set(Some(Overlay::ChainFailed(failure.clone())));
 		});
-		self.cluster.set_value(Some(cluster.clone()));
+		self.cluster.set(Some(cluster.clone()));
 		cluster
 	}
 
 	/// Reads the wallet's demo husks again, on a cluster build.
 	pub fn refresh_husks(self) {
-		if self.cluster.get_value().is_none() {
+		if self.cluster.get().is_none() {
 			return;
 		}
 		let Some(keeper) = self.keeper() else {
@@ -325,7 +320,7 @@ impl Game {
 
 	/// The cluster real husks live on, in a build that has one.
 	pub fn cluster(&self) -> Option<Rc<Cluster>> {
-		self.cluster.get_value()
+		self.cluster.get()
 	}
 
 	/// A transaction landed: add it to the ledger and slip it in front of
@@ -407,14 +402,14 @@ impl Game {
 	/// that was seen waiting first, so reopening the game does not announce
 	/// husks the player already knows about.
 	fn watch_surfacing(self, now: Timestamp) {
-		use reactive_graph::traits::WithUntracked as _;
+		use leptoskit::reactive::traits::WithUntracked as _;
 
 		let announced = self.books.with_untracked(|books| {
 			let Books::Open(player) = books else {
 				return None;
 			};
 			let mut announced = None;
-			self.waiting.update_value(|waiting| {
+			self.waiting.update(|waiting| {
 				let waiting = waiting.get_mut();
 				for sighting in player.sightings() {
 					if !sighting.has_surfaced(now) {
@@ -444,22 +439,22 @@ impl Game {
 
 	/// The keeper, once one is chosen.
 	pub fn keeper(&self) -> Option<Rc<dyn GameBackend>> {
-		self.keeper.get_value()
+		self.keeper.get()
 	}
 
 	/// The simnet, in a build that has one.
 	pub fn simnet(&self) -> Option<Rc<SimnetChain>> {
-		self.simnet.get_value()
+		self.simnet.get()
 	}
 
 	/// The simnet's local validator, in a build that names one.
 	pub fn surfpool(&self) -> Option<Rc<SurfpoolRpc>> {
-		self.surfpool.get_value()
+		self.surfpool.get()
 	}
 
 	/// The device's store, for a panel that keeps a record of its own.
 	pub fn prefs(&self) -> Rc<dyn Prefs> {
-		self.prefs.get_value()
+		self.prefs.get()
 	}
 
 	/// The player, when the books are open. Reading it subscribes the
@@ -474,14 +469,14 @@ impl Game {
 	/// Marks one more request as in flight and keeps [`Self::busy`] true until
 	/// every concurrent request has settled.
 	fn begin_busy(self) {
-		self.in_flight.with_value(|count| {
+		self.in_flight.with(|count| {
 			count.set(count.get().saturating_add(1));
 		});
 		self.busy.set(true);
 	}
 
 	fn end_busy(self) {
-		let still_busy = self.in_flight.with_value(|count| {
+		let still_busy = self.in_flight.with(|count| {
 			let next = count.get().saturating_sub(1);
 			count.set(next);
 			next > 0
@@ -545,7 +540,7 @@ impl Game {
 		F: FnOnce(Rc<dyn GameBackend>) -> Fut + 'static,
 		Fut: Future<Output = KeeperResult<PlayerState>> + 'static,
 	{
-		use reactive_graph::traits::WithUntracked as _;
+		use leptoskit::reactive::traits::WithUntracked as _;
 
 		let rollback = self.books.with_untracked(|books| {
 			let Books::Open(current) = books else {
@@ -615,20 +610,19 @@ impl Game {
 	/// Makes `score` the music, heard as `mix`.
 	pub fn play_as(self, score: Score, mix: Mix) {
 		self.soundtrack
-			.with_value(|soundtrack| soundtrack.play(score, mix));
+			.with(|soundtrack| soundtrack.play(score, mix));
 	}
 
 	/// Changes how the music now playing is heard: `hunt_mix` each tick of
 	/// a hunt, `sigil_mix` while its sigil is traced. Cheap enough for
 	/// every tick: only a change that would be heard reaches the engine.
 	pub fn shape(self, mix: Mix) {
-		self.soundtrack
-			.with_value(|soundtrack| soundtrack.shape(mix));
+		self.soundtrack.with(|soundtrack| soundtrack.shape(mix));
 	}
 
 	/// Warms the short combat clips before the fight starts.
 	pub fn prepare_effects(self) {
-		self.soundtrack.with_value(|sound| sound.prepare_effects());
+		self.soundtrack.with(|sound| sound.prepare_effects());
 	}
 
 	pub fn combat_sounds(
@@ -638,14 +632,13 @@ impl Game {
 		heavy: reapers_rules::WeaponKind,
 	) {
 		self.soundtrack
-			.with_value(|sound| sound.combat(events, vessel, heavy));
+			.with(|sound| sound.combat(events, vessel, heavy));
 	}
 
 	pub fn toggle_effects(self) {
 		let on = !self.effects.get_untracked();
 		self.effects.set(on);
-		self.soundtrack
-			.with_value(|sound| sound.set_effects_enabled(on));
+		self.soundtrack.with(|sound| sound.set_effects_enabled(on));
 		let prefs = self.prefs();
 		platform::spawn(async move {
 			let _ = prefs.set(Self::EFFECTS_KEY, Value::Bool(on)).await;
@@ -657,7 +650,7 @@ impl Game {
 		let on = !self.music.get_untracked();
 		self.music.set(on);
 		self.soundtrack
-			.with_value(|soundtrack| soundtrack.set_enabled(on));
+			.with(|soundtrack| soundtrack.set_enabled(on));
 		let prefs = self.prefs();
 		platform::spawn(async move {
 			let _ = prefs.set(Self::MUSIC_KEY, Value::Bool(on)).await;
@@ -698,13 +691,13 @@ impl Game {
 			self.effects.set(on);
 		}
 		self.soundtrack
-			.with_value(|sound| sound.set_effects_enabled(self.effects.get_untracked()));
+			.with(|sound| sound.set_effects_enabled(self.effects.get_untracked()));
 		if let Ok(Some(Value::Bool(on))) = music_val {
 			self.music.set(on);
 		}
 		let on = self.music.get_untracked();
 		self.soundtrack
-			.with_value(|soundtrack| soundtrack.set_enabled(on));
+			.with(|soundtrack| soundtrack.set_enabled(on));
 		if testing
 			&& let Ok(Some(Value::String(name))) = diff_val
 			&& let Some(difficulty) = Difficulty::from_name(&name)
@@ -717,7 +710,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
 	use futures::executor::block_on;
-	use reactive_graph::owner::Owner;
+	use leptoskit::reactive::owner::Owner;
 	use reapers_rules::market_listings;
 
 	use super::*;

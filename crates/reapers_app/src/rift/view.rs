@@ -199,7 +199,7 @@ impl RiftState {
 		let size = platform::viewport();
 		let relics = props.site.relics();
 		let first = relics[0];
-		let audio = reactive_graph::owner::use_context::<crate::state::Game>();
+		let audio = leptoskit::reactive::owner::use_context::<crate::state::Game>();
 		// As the hunt's: the camera's picture behind it in the native apps.
 		let mut arena = Arena::new(
 			RIFT,
@@ -633,7 +633,7 @@ fn mount(rift: &Rc<RefCell<RiftState>>) {
 	}
 	drop(state);
 	let unmount = send_wrapper::SendWrapper::new(Rc::downgrade(rift));
-	reactive_graph::owner::on_cleanup(move || {
+	leptoskit::reactive::owner::on_cleanup(move || {
 		if let Some(rift) = unmount.take().upgrade() {
 			let mut rift = rift.borrow_mut();
 			rift.mounted = rift.mounted.saturating_sub(1);
@@ -658,7 +658,7 @@ fn rift_for(props: &RiftViewProps) -> Rc<RefCell<RiftState>> {
 		}
 		rift.borrow_mut().retire();
 	}
-	let loadout = reactive_graph::owner::use_context::<crate::state::Game>()
+	let loadout = leptoskit::reactive::owner::use_context::<crate::state::Game>()
 		.and_then(|game| game.player())
 		.map_or(HuntLoadout::BORROWED, |player| player.loadout());
 	let rift = Rc::new(RefCell::new(RiftState::new(props, loadout)));
@@ -1191,9 +1191,9 @@ mod tests {
 	use std::sync::atomic::AtomicUsize;
 	use std::sync::atomic::Ordering;
 
+	use leptoskit::reactive::owner::Owner;
 	use leptoskit_testing::Finder;
 	use leptoskit_testing::WidgetTester;
-	use reactive_graph::owner::Owner;
 	use reapers_rules::ReaperClass;
 	use reapers_rules::RiftEntrant;
 	use reapers_rules::RiftRoom;

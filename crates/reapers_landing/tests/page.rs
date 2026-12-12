@@ -4,10 +4,10 @@
 //! browser that refusal is a blank page.
 
 use leptoskit::native::Role;
+use leptoskit::reactive::owner::Owner;
 use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
 use leptoskit_testing::WidgetTester;
-use reactive_graph::owner::Owner;
 use reapers_landing::config::app_url;
 use reapers_landing::l10n::En;
 use reapers_landing::l10n::L10n;

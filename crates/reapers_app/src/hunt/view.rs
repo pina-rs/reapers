@@ -376,7 +376,7 @@ fn words() -> &'static dyn Messages {
 impl HuntState {
 	fn new(props: &HuntViewProps) -> Self {
 		let size = platform::viewport();
-		let game = reactive_graph::owner::use_context::<crate::state::Game>();
+		let game = leptoskit::reactive::owner::use_context::<crate::state::Game>();
 		// The hunt draws its own transparent picture until a live session
 		// reports the camera's. A native build must not ask for the camera's
 		// backdrop before there is a frame: the host then treats the scene as
@@ -1729,7 +1729,7 @@ fn mount(hunt: &Rc<RefCell<HuntState>>) {
 	}
 	drop(state);
 	let unmount = send_wrapper::SendWrapper::new(Rc::downgrade(hunt));
-	reactive_graph::owner::on_cleanup(move || {
+	leptoskit::reactive::owner::on_cleanup(move || {
 		if let Some(hunt) = unmount.take().upgrade() {
 			let mut hunt = hunt.borrow_mut();
 			hunt.mounted = hunt.mounted.saturating_sub(1);
@@ -2579,9 +2579,9 @@ fn briefing(state: &HuntState, props: &HuntViewProps) -> Element {
 
 #[cfg(test)]
 mod tests {
+	use leptoskit::reactive::owner::Owner;
 	use leptoskit::scene3d::Backdrop;
 	use leptoskit::scene3d::Op;
-	use reactive_graph::owner::Owner;
 	use reapers_rules::Vec3;
 	use reapers_world::ArPose;
 	use reapers_world::to_platform;
@@ -3295,7 +3295,7 @@ mod tests {
 
 	/// The drawings the hunt has asked for, without subscribing a render.
 	fn drawings(hunt: &HuntState) -> u64 {
-		use reactive_graph::traits::GetUntracked;
+		use leptoskit::reactive::traits::GetUntracked;
 
 		hunt.drawn.get_untracked()
 	}
@@ -3842,7 +3842,7 @@ mod tests {
 		reason = "one journey: the wait's skip, then a room that ends it"
 	)]
 	fn a_camera_practice_offers_its_skip_at_once_and_ends_its_wait_when_a_room_arrives() {
-		use reactive_graph::traits::GetUntracked;
+		use leptoskit::reactive::traits::GetUntracked;
 
 		let owner = Owner::new();
 		owner.with(|| {
@@ -5424,7 +5424,7 @@ mod tests {
 
 	#[test]
 	fn a_still_phone_is_offered_the_hunt_after_ten_seconds_and_is_drawn_for_it() {
-		use reactive_graph::traits::GetUntracked;
+		use leptoskit::reactive::traits::GetUntracked;
 
 		let owner = Owner::new();
 		owner.with(|| {

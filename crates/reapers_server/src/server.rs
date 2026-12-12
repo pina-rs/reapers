@@ -214,7 +214,13 @@ async fn auth_session(
 		None => None,
 	};
 
-	Ok(Json(SessionResponse { session }))
+	let impersonated = session.is_some()
+		&& (current.request.actor.is_some() || current.request.actor_name.is_some());
+	Ok(Json(SessionResponse {
+		session,
+		impersonated,
+		organization: None,
+	}))
 }
 
 async fn auth_refresh(

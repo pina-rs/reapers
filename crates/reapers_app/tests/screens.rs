@@ -7,13 +7,13 @@ use std::rc::Rc;
 
 use futures::executor::block_on;
 use leptoskit::native::Element;
+use leptoskit::reactive::owner::Owner;
+use leptoskit::reactive::owner::provide_context;
+use leptoskit::reactive::traits::GetUntracked;
+use leptoskit::reactive::traits::Set;
 use leptoskit_native::wire::encode_binary_into;
 use leptoskit_testing::Finder;
 use leptoskit_testing::WidgetTester;
-use reactive_graph::owner::Owner;
-use reactive_graph::owner::provide_context;
-use reactive_graph::traits::GetUntracked;
-use reactive_graph::traits::Set;
 use reapers_app::backend::GameBackend;
 use reapers_app::backend::LocalBackend;
 use reapers_app::backend::SeededDice;

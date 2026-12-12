@@ -6,10 +6,10 @@ Every rule is `reapers_rules`'; this crate keeps the books, draws the ledger, an
 
 ## Run it
 
-You need the leptoskit CLI at the revision the workspace pins:
+You need the leptoskit CLI at the version the workspace pins:
 
 ```sh
-cargo install --locked --git https://github.com/leptoskit/leptoskit --rev 53bc831f18612affb2723f5b810f136eda4e94e8 leptoskit_cli
+cargo install --locked leptoskit_cli --version 0.5.0
 cargo xtask fetch-depth-model            # for room scanning on phones such as the Saga
 cd crates/reapers_app
 leptoskit dev --platform web             # the browser, live

@@ -13,9 +13,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use leptoskit::prelude::*;
+use leptoskit::reactive::owner::on_cleanup;
 use leptoskit::scene3d::Event;
 use leptoskit::scene3d::SceneId;
-use reactive_graph::owner::on_cleanup;
 use reapers_rules::Outfit;
 use reapers_rules::ReaperGenome;
 use reapers_rules::ReaperMotion;
@@ -439,9 +439,9 @@ mod tests {
 
 	#[test]
 	fn loading_the_reaper_keeps_its_native_gpu_view() {
+		use leptoskit::reactive::owner::Owner;
 		use leptoskit_testing::Finder;
 		use leptoskit_testing::WidgetTester;
-		use reactive_graph::owner::Owner;
 
 		let owner = Owner::new();
 		let key = Key::Fixed("test-loading-surface");

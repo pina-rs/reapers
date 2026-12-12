@@ -30,7 +30,7 @@ pub mod specimen;
 use std::time::Duration;
 
 use leptoskit::prelude::*;
-use reactive_graph::traits::UpdateUntracked;
+use leptoskit::reactive::traits::UpdateUntracked;
 use reapers_rules::Progression;
 use reapers_rules::ReaperGenome;
 
