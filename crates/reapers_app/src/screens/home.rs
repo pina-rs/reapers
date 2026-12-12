@@ -10,8 +10,30 @@ use crate::state::Books;
 use crate::state::BooksFailure;
 use crate::state::Game;
 use crate::theme::UNBOUND;
+use crate::theme::space;
 use crate::ui::kit::ErrorPage;
 use crate::ui::kit::LoadingNotice;
+
+/// Leave the ledger its full measure and at least 400 pt for the subject.
+/// Keep the same children on resize so a live stage never loses its canvas.
+pub(super) fn spread(subject: Element, ledger: Element) -> Element {
+	let layout = if wide() {
+		format!(
+			"max-w-[{}px] flex-row items-center",
+			2 * space::COLUMN_OUTER
+		)
+	} else {
+		String::new()
+	};
+	View()
+		.class(format!("w-full self-center {layout}"))
+		.child(subject)
+		.child(ledger)
+}
+
+pub(super) fn wide() -> bool {
+	crate::platform::viewport().0 >= f64::from(space::COLUMN_OUTER + 400)
+}
 
 /// The home screen for the books as they stand.
 pub fn page() -> Element {

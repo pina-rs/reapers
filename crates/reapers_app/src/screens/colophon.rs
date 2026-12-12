@@ -14,10 +14,11 @@ use crate::theme::ASH;
 use crate::theme::PAPER;
 use crate::theme::Step;
 use crate::theme::class;
+use crate::theme::fit_display_line;
 use crate::theme::seed_for;
 use crate::theme::space;
 use crate::ui::body;
-use crate::ui::fitted_title;
+use crate::ui::heading;
 use crate::ui::kit::BackButton;
 use crate::ui::kit::SectionHeading;
 use crate::ui::kit::Toggle;
@@ -34,6 +35,7 @@ pub fn page() -> Element {
 	let spot = light();
 	let music = game.music.get();
 	let effects = game.effects.get();
+	let title = words.colophon_title();
 
 	View()
 		.class(format!("flex-1 min-h-screen w-full {}", class::VIGIL_BG))
@@ -48,10 +50,10 @@ pub fn page() -> Element {
 					))
 					.child(BackButton::new().back_or_home())
 					.child(label(words.colophon_overline(), Step::S2.size(), ASH))
-					.child(fitted_title(
-						words.colophon_title(),
-						measure(),
-						Step::S6,
+					.child(heading(
+						1,
+						title,
+						fit_display_line(title, measure(), Step::S6),
 						PAPER,
 					))
 					.child(
@@ -136,8 +138,8 @@ pub fn page() -> Element {
 /// it is. All labels sit at `Step::S1` (11pt) or above.
 fn credit(place: &str, what: &str, whose: &str) -> Element {
 	View()
-		.class("w-full gap-1 py-2")
-		.child(label(place, Step::S1.size(), ASH))
+		.class("w-full gap-1 pt-1")
+		.child(label(place, Step::S2.size(), ASH))
 		.child(body(what, Step::S4.size(), PAPER))
 		.child(crate::ui::aside(whose))
 		.child(View().class("pt-2").child(divider(seed_for(place))))

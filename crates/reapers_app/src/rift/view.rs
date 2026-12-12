@@ -1063,7 +1063,7 @@ fn lobby(props: &RiftViewProps, state: &RiftState, rift: &Rc<RefCell<RiftState>>
 				let ready = frame.members.iter().filter(|m| m.ready || m.shade).count() as i64;
 				words.rift_ready_count(ready, frame.members.len() as i64)
 			} else {
-				format!("{}/{}", frame.cuts(), frame.cuts_needed())
+				words.rift_cuts(frame.cuts() as i64, frame.cuts_needed() as i64)
 			};
 			column = column
 				.child(
@@ -1087,17 +1087,33 @@ fn lobby(props: &RiftViewProps, state: &RiftState, rift: &Rc<RefCell<RiftState>>
 							.view(),
 					),
 				);
-			for member in &frame.members {
-				let seat_state = if member.shade {
+			let mut roster = View().class("w-full");
+			for (index, member) in frame.members.iter().enumerate() {
+				let name = if is_over && member.shade {
+					format!("{} · {}", member.name, words.rift_seat_shade())
+				} else if is_over && index as i64 == frame.seat {
+					format!("{} · {}", member.name, words.rift_seat_you())
+				} else {
+					member.name.clone()
+				};
+				let seat_state = if is_over {
+					if !member.standing {
+						words.rift_member_cast_out()
+					} else if member.cut.is_some() {
+						words.rift_member_cut()
+					} else {
+						words.rift_member_no_cut()
+					}
+				} else if member.shade {
 					words.rift_seat_shade()
 				} else if member.ready {
 					words.rift_seat_ready()
 				} else {
 					words.rift_seat_waiting()
 				};
-				column =
-					column.child(crate::ui::kit::StatRow::new(&member.name, seat_state).view());
+				roster = roster.child(crate::ui::kit::StatRow::new(name, seat_state).view());
 			}
+			column = column.child(roster);
 			if frame.phase == RiftPhase::Gathering && !frame.you().is_some_and(|you| you.ready) {
 				ready_button = Some(
 					crate::ui::kit::Primary::new(words.rift_stand_ready(), spot)
@@ -1216,6 +1232,41 @@ mod tests {
 			state.camera = Gate::new(true);
 		}
 		rift
+	}
+
+	#[test]
+	fn the_verdict_shows_cuts_instead_of_readiness() {
+		let owner = Owner::new();
+		owner.with(|| crate::l10n::L10n::new(&[]).provide());
+		let words = crate::l10n::En;
+		for (phase, width) in [(RiftPhase::Sealed, 320.0), (RiftPhase::Failed, 1280.0)] {
+			let (_, _, mut props, _) = gathering_circle();
+			let frame = props.frame.as_mut().unwrap();
+			frame.phase = phase;
+			let mut shade = frame.members[0].clone();
+			shade.shade = true;
+			let cut = Some(reapers_rules::ReapGrade::Clean);
+			if phase == RiftPhase::Sealed {
+				frame.members[0].cut = cut;
+			} else {
+				frame.members[0].standing = false;
+				shade.cut = cut;
+			}
+			frame.members.push(shade);
+			frame.members[0].ready = true;
+			let screen = owner.clone();
+			let tester =
+				WidgetTester::new(move || screen.with(|| rift_view(&props)), width, 800.0).unwrap();
+			let outcome = if phase == RiftPhase::Sealed {
+				words.rift_member_no_cut()
+			} else {
+				words.rift_member_cast_out()
+			};
+			assert!(tester.find(&Finder::text(outcome)).is_ok());
+			assert!(tester.find(&Finder::text(words.rift_member_cut())).is_ok());
+			assert!(tester.find(&Finder::text(words.rift_cuts(1, 1))).is_ok());
+			assert!(tester.find(&Finder::text(words.rift_seat_ready())).is_err());
+		}
 	}
 
 	#[test]

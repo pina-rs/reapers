@@ -154,7 +154,8 @@ fn page(specimen: &Specimen) -> Element {
 	}
 	let genome = specimen.genome;
 	let seed = seed_for(&genome.name());
-	let (stage_element, failed) = portrait(specimen, spot, seed);
+	let layout = StudioLayout::new(platform::viewport());
+	let (stage_element, failed) = portrait(specimen, spot, seed, &layout);
 
 	let name_width = (crate::ui::kit::measure() - 88.0).max(160.0);
 	let mut identity_left = View()
@@ -239,17 +240,34 @@ fn page(specimen: &Specimen) -> Element {
 			),
 		);
 
-	// Keep the 3D stage in one stable slot above the scrollable controls so
-	// rotating the viewport never unmounts the WebGL2 canvas.
+	// Turn the same two children sideways when both full measures fit.
+	// Reparenting the stage on resize would detach its WebGL2 canvas.
+	let (direction, easel, controls) = if layout.spread {
+		(
+			format!("flex-row max-w-[{}px]", 2 * space::COLUMN_OUTER),
+			"flex-1 min-w-0 justify-center",
+			"flex-1 min-w-0 pt-safe",
+		)
+	} else {
+		(
+			String::new(),
+			"w-full shrink-0",
+			"flex-1 min-h-[44px] w-full",
+		)
+	};
 	View()
 		.class(format!("flex-1 h-full w-full {}", class::VIGIL_BG))
 		.test_id("studio-view")
-		.child(top_bar(specimen, spot))
-		.child(stage_element)
 		.child(
-			ScrollView()
-				.class("flex-1 min-h-[120px] w-full")
-				.child(content),
+			View()
+				.class(format!("flex-1 min-h-[0px] w-full self-center {direction}"))
+				.child(
+					View()
+						.class(easel)
+						.child(top_bar(specimen, spot))
+						.child(stage_element),
+				)
+				.child(ScrollView().class(controls).child(content)),
 		)
 }
 
@@ -294,28 +312,58 @@ fn top_bar(specimen: &Specimen, spot: theme::Rgb) -> Element {
 		.child(actions)
 }
 
+/// Scale the stage and its lamp together. On a short phone leave room for
+/// the controls even when the header wraps to a second line.
+struct StudioLayout {
+	spread: bool,
+	stage_height: u32,
+	lamp_radius: f32,
+}
+
+impl StudioLayout {
+	fn new((width, height): (f64, f64)) -> Self {
+		let spread = width >= f64::from(2 * space::COLUMN_OUTER);
+		let (stage, radius_limit) = if spread {
+			(height * 0.68, space::LAMP_RADIUS)
+		} else {
+			((height * 0.30).min(280.0), 84.0)
+		};
+		let stage_height = (stage as u32).clamp(96, space::COLUMN) / space::S1 * space::S1;
+		Self {
+			spread,
+			stage_height,
+			lamp_radius: (stage_height as f32 / 3.0).round().min(radius_limit),
+		}
+	}
+}
+
 /// The specimen on its Second Ink stage: spot lamp behind, 3D model, and
 /// hatched key floor beneath — with no text laid over the reaper.
-fn portrait(specimen: &Specimen, spot: theme::Rgb, seed: u32) -> (Element, bool) {
+fn portrait(
+	specimen: &Specimen,
+	spot: theme::Rgb,
+	seed: u32,
+	layout: &StudioLayout,
+) -> (Element, bool) {
 	let (stage, view) = stage_view(STUDIO, specimen.show());
 	let failed = stage.borrow().loading() == Loading::Failed;
-	let (_, viewport_h) = platform::viewport();
-	let (height_class, lamp_radius) = if viewport_h >= 560.0 {
-		("h-[30vh] min-h-[200px] max-h-[280px] shrink-0", 84.0)
-	} else {
-		("h-[148px] min-h-[148px] shrink-0", 54.0)
-	};
 	let lamp_progress = Progression::level_progress(specimen.xp);
 	let stage_box = View()
 		.class(format!(
-			"relative w-full {height_class} overflow-hidden items-center justify-center"
+			"relative w-full h-[{}px] shrink-0 overflow-hidden items-center justify-center",
+			layout.stage_height
 		))
 		.child(
 			View()
 				.class("absolute inset-0 items-center justify-center")
 				.enabled(false)
 				.aria_hidden(true)
-				.child(lamp(lamp_radius, lamp_progress, spot, seed.wrapping_add(3))),
+				.child(lamp(
+					layout.lamp_radius,
+					lamp_progress,
+					spot,
+					seed.wrapping_add(3),
+				)),
 		)
 		.child(view)
 		.child(stage_floor(seed.wrapping_add(7)));
@@ -394,5 +442,26 @@ pub fn dart_double(value: f64) -> String {
 		format!("{value:.1}")
 	} else {
 		value.to_string()
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn stage_leaves_the_controls_a_full_measure_and_room_to_scroll() {
+		let threshold = f64::from(2 * space::COLUMN_OUTER);
+		assert!(!StudioLayout::new((threshold - 1.0, 800.0)).spread);
+		let desktop = StudioLayout::new((threshold, 800.0));
+		assert!(desktop.spread);
+		assert_eq!(desktop.stage_height, space::COLUMN);
+
+		for (width, height) in [(568.0, 320.0), (320.0, 568.0), (390.0, 844.0)] {
+			let layout = StudioLayout::new((width, height));
+			assert!(!layout.spread);
+			assert!(f64::from(layout.stage_height) <= height * 0.30);
+			assert!(layout.lamp_radius * 2.0 + 16.0 <= layout.stage_height as f32);
+		}
 	}
 }

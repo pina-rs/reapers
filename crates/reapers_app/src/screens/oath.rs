@@ -11,6 +11,8 @@ use reapers_rules::PlayerState;
 use reapers_rules::REAPER_GIVEN_NAMES;
 
 use super::home;
+use super::home::spread;
+use super::home::wide;
 use crate::l10n::use_l10n;
 use crate::lookups::class_line;
 use crate::lookups::class_name;
@@ -88,7 +90,7 @@ pub fn page() -> Element {
 	// turning, as the Flutter oath did.
 	match (moment.get(), game.player()) {
 		(Moment::Turning(index), _) => reading(game, moment, Some(index)),
-		(_, Some(player)) if player.oath_taken() => drawn(&player),
+		(_, Some(player)) if player.oath_taken() => drawn(&player, game.slip.get().is_some()),
 		_ => reading(game, moment, None),
 	}
 }
@@ -173,7 +175,7 @@ fn reading(game: Game, moment: RwSignal<Moment>, turning: Option<usize>) -> Elem
 				.class("w-full gap-3")
 				.child(label(words.oath_overline(), Step::S2.size(), ASH))
 				.child(fitted_title(words.oath_title(), measure(), Step::S7, PAPER))
-				.child(crate::ui::aside(words.oath_body()))
+				.child(crate::ui::prose(words.oath_body()))
 		}
 	};
 
@@ -191,23 +193,34 @@ fn reading(game: Game, moment: RwSignal<Moment>, turning: Option<usize>) -> Elem
 		}
 	};
 
-	View()
+	let ledger = View()
 		.class(format!(
-			"flex-1 min-h-screen w-full {}",
-			class::VIGIL_BG
+			"w-full max-w-[{}px] self-center shrink-0 px-[{}px] gap-6",
+			space::COLUMN_OUTER,
+			space::MARGIN
 		))
+		.child(body_section)
+		.child(action);
+	View()
+		.class(format!("flex-1 min-h-screen w-full {}", class::VIGIL_BG))
 		.child(
 			ScrollView().class("flex-1 w-full").child(
 				View()
-					.class(format!(
-						"flex-1 min-h-screen w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-2 pb-safe-offset-8 gap-6",
-						space::COLUMN_OUTER,
-						space::MARGIN
-					))
-					.child(top)
-					.child(unborn_stage(turning.is_some()))
-					.child(body_section)
-					.child(View().class("w-full pt-2").child(action)),
+					.class("min-h-screen w-full pt-safe-offset-2 pb-safe-offset-4")
+					.child(
+						View()
+							.class(format!(
+								"w-full max-w-[{}px] self-center px-[{}px]",
+								2 * space::COLUMN_OUTER,
+								space::MARGIN
+							))
+							.child(top),
+					)
+					.child(
+						View()
+							.class("grow justify-center w-full")
+							.child(spread(unborn_stage(turning.is_some()), ledger)),
+					),
 			),
 		)
 }
@@ -231,17 +244,27 @@ fn unborn_stage(turning: bool) -> Element {
 			.dashed(&outer, ASH, stroke::SLIP, 7.0, 6.0)
 			.stroke(&inner, KEY, stroke::CARD);
 	}
+	let compact = platform::viewport().1 < 680.0;
+	let side = if compact { 144 } else { 220 };
+	let layout = if wide() { "flex-1 min-w-0" } else { "w-full" };
 	View()
-		.class("relative flex-1 min-h-[240px] w-full items-center justify-center")
+		.class(format!(
+			"relative {layout} items-center justify-center pb-6 mb-4 overflow-hidden"
+		))
 		.aria_hidden(true)
 		.child(
 			View()
-				.class("relative w-[220px] h-[220px] items-center justify-center")
-				.child(plate.sized())
+				.class(format!(
+					"relative w-[{side}px] h-[{side}px] items-center justify-center"
+				))
+				.child(plate.over())
 				.child(
 					View()
 						.class("absolute inset-0 items-center justify-center")
-						.child(crate::brand::reapers_mark(76, false)),
+						.child(crate::brand::reapers_mark(
+							if compact { 52 } else { 76 },
+							false,
+						)),
 				),
 		)
 		.child(stage_floor(seed.wrapping_add(7)))
@@ -254,7 +277,7 @@ fn unborn_stage(turning: bool) -> Element {
 	clippy::too_many_lines,
 	reason = "one reveal ledger, read top to bottom"
 )]
-fn drawn(player: &PlayerState) -> Element {
+fn drawn(player: &PlayerState, showing_slip: bool) -> Element {
 	let words = use_l10n();
 	let genome = player.genome();
 	let reaper_class = genome.reaper_class;
@@ -274,20 +297,32 @@ fn drawn(player: &PlayerState) -> Element {
 	};
 	let stats = reaper_class.stats();
 	let (vw, vh) = platform::viewport();
-	let pinned_stage = vh >= 560.0;
-	let stage_height = if pinned_stage {
+	let wide = wide();
+	let compact = !wide && vh < 680.0;
+	// Leave the same clearance as the sanctum's slip. Share the cost with
+	// the stage on phones, keeping the canvas in place as the slip clears.
+	let top = if showing_slip {
+		"pt-safe-offset-24"
+	} else {
+		"pt-safe"
+	};
+	let stage_height = if wide {
+		vh as f32 * 0.64
+	} else if showing_slip {
+		(vh as f32 * 0.36 - 48.0).max(144.0)
+	} else if vh >= 560.0 {
 		(vh as f32 * 0.36).max(200.0)
 	} else {
 		180.0
 	};
 	let lamp_radius = (stage_height * 0.28)
 		.min(vw as f32 * 0.30)
-		.min(108.0)
+		.min(space::LAMP_RADIUS)
 		.round();
 	let name_width = (measure() - 88.0).max(160.0);
 
-	let mut details = View()
-		.class("w-full gap-1")
+	let ratings = View()
+		.class(if compact { "w-full" } else { "w-full gap-1" })
 		.child(rating_pips(
 			words.sanctum_stat_strike(),
 			stats.strike as u8,
@@ -319,24 +354,32 @@ fn drawn(player: &PlayerState) -> Element {
 			spot,
 			Surface::Vigil,
 			seed_for("oath-resilience"),
-		))
-		.child(
-			View()
-				.class("w-full pt-2 gap-1")
-				.child(
-					StatRow::new(
-						words.oath_weapon(),
-						weapon_name(&*words, reaper_class.weapon()),
-					)
+		));
+	let description = crate::ui::aside(class_line(&*words, reaper_class));
+	// On short phones keep the four ratings together above the pinned
+	// action, letting the description follow them in the scroll.
+	let (above_divider, below_divider) = if compact {
+		(ratings, description)
+	} else {
+		(description, ratings)
+	};
+	let mut details = View().class("w-full gap-1").child(below_divider).child(
+		View()
+			.class("w-full pt-2 gap-1")
+			.child(
+				StatRow::new(
+					words.oath_weapon(),
+					weapon_name(&*words, reaper_class.weapon()),
+				)
+				.view(),
+			)
+			.child(
+				StatRow::new(words.oath_perk(), perk_name(&*words, reaper_class.perk()))
+					.unruled()
 					.view(),
-				)
-				.child(
-					StatRow::new(words.oath_perk(), perk_name(&*words, reaper_class.perk()))
-						.unruled()
-						.view(),
-				)
-				.child(crate::ui::aside(perk_line(&*words, reaper_class.perk()))),
-		);
+			)
+			.child(crate::ui::aside(perk_line(&*words, reaper_class.perk()))),
+	);
 	if genome.omen != Omen::None {
 		details = details
 			.child(
@@ -356,10 +399,10 @@ fn drawn(player: &PlayerState) -> Element {
 		light_name(&*words, reaper_class),
 	);
 
-	let stage_class = if pinned_stage {
-		"relative w-full h-[36vh] min-h-[200px] shrink-0 overflow-hidden"
+	let stage_class = if wide {
+		"relative flex-1 min-w-0 h-[64vh] max-h-[560px] overflow-hidden".to_owned()
 	} else {
-		"relative w-full h-[180px] min-h-[180px] shrink-0 overflow-hidden"
+		format!("relative w-full h-[{stage_height:.0}px] shrink-0 overflow-hidden")
 	};
 	let stage = View()
 		.class(stage_class)
@@ -375,9 +418,10 @@ fn drawn(player: &PlayerState) -> Element {
 			..ReaperStageProps::new(genome, weapon, player.outfit())
 		}));
 
+	let gap = if compact { "gap-2" } else { "gap-3" };
 	let sheet_body = View()
 		.class(format!(
-			"w-full max-w-[{}px] self-center px-[{}px] pt-2 pb-4 gap-3",
+			"w-full max-w-[{}px] self-center shrink-0 px-[{}px] pt-2 pb-4 {gap}",
 			space::COLUMN_OUTER,
 			space::MARGIN
 		))
@@ -409,10 +453,7 @@ fn drawn(player: &PlayerState) -> Element {
 					seed_for(&genome.name()),
 				)),
 		))
-		.child(rise(
-			166,
-			crate::ui::aside(class_line(&*words, reaper_class)),
-		))
+		.child(rise(166, above_divider))
 		.child(divider(seed_for("oath-divider")))
 		.child(rise(249, details));
 
@@ -421,8 +462,8 @@ fn drawn(player: &PlayerState) -> Element {
 		.test_id("oath-drawn")
 		.child(
 			ScrollView()
-				.class("flex-1 min-h-[120px] w-full")
-				.child(View().class("w-full").child(stage).child(sheet_body)),
+				.class(format!("flex-1 min-h-[120px] w-full {top}"))
+				.child(spread(stage, sheet_body)),
 		)
 		.child(
 			View()

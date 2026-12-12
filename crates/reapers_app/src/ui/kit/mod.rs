@@ -453,7 +453,7 @@ mod tests {
 	}
 
 	#[test]
-	fn tab_bar_fits_narrow_360px_phones_without_overflow() {
+	fn tab_bar_centres_each_destination_in_its_share_of_the_column() {
 		use leptoskit_testing::Finder;
 		use leptoskit_testing::WidgetTester;
 
@@ -481,15 +481,22 @@ mod tests {
 			})
 			.collect()
 		};
-		for viewport_width in [320.0_f32, 360.0, 390.0] {
+		for viewport_width in [320.0_f32, 360.0, 390.0, 1280.0] {
 			let tester = WidgetTester::new(
 				move || with_words(|| View().class("w-full").child(tab_bar(make_tabs(), CHAFF))),
 				viewport_width,
 				800.0,
 			)
 			.unwrap();
-			for id in ["tab-lamp", "tab-box", "tab-blade", "tab-book", "tab-crack"] {
+			let width = viewport_width.min(space::COLUMN as f32);
+			let ids = ["tab-lamp", "tab-box", "tab-blade", "tab-book", "tab-crack"];
+			for (index, id) in ids.into_iter().enumerate() {
 				let frame = tester.find(&Finder::test_id(id)).unwrap().frame;
+				let centre = (viewport_width - width) / 2.0 + (index as f32 + 0.5) * width / 5.0;
+				assert!(
+					(frame.x + frame.width / 2.0 - centre).abs() <= 1.0,
+					"at {viewport_width}: expected {id} centred at {centre}, got {frame:?}"
+				);
 				assert!(
 					frame.width >= space::TARGET as f32 && frame.height >= space::TAB_HEIGHT as f32,
 					"at {viewport_width}: {id} is {frame:?}"

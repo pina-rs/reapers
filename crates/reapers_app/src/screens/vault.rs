@@ -170,6 +170,16 @@ fn vault_page(player: &PlayerState) -> Element {
 	let listings = market_listings();
 	let filter_sig = filter_signal();
 	let filter = filter_sig.get();
+	// Leave room for the portrait, four pips and a wallet status in each column.
+	let (width, _) = platform::viewport();
+	let paired = width >= f64::from(2 * (460 + space::MARGIN) + space::S7);
+	let (outer, title_width, title_step) = if paired {
+		let outer = 2 * space::COLUMN + space::S7 + 2 * space::MARGIN;
+		let inner = (width as f32).min(outer as f32) - 2.0 * space::MARGIN as f32;
+		(outer, inner, Step::S7)
+	} else {
+		(space::COLUMN_OUTER, measure(), Step::S6)
+	};
 
 	// Build O(1) lookup tables once per render instead of scanning vault,
 	// sightings, codex, and wallet husks for every one of the 40 NFTs.
@@ -234,8 +244,24 @@ fn vault_page(player: &PlayerState) -> Element {
 					.view(),
 			),
 		);
-		for (nft, holding) in items {
-			entries.push(nft_row(&*words, game, nft, holding, spot));
+		let mut rows = items
+			.into_iter()
+			.map(|(nft, holding)| nft_row(&*words, game, nft, holding, spot, paired));
+		if paired {
+			// Pair consecutive entries within this collection, preserving tab order.
+			while let Some(left) = rows.next() {
+				let right = rows
+					.next()
+					.unwrap_or_else(|| View().class("flex-1 min-w-0").aria_hidden(true));
+				entries.push(
+					View()
+						.class("w-full flex-row items-stretch gap-8")
+						.child(left)
+						.child(right),
+				);
+			}
+		} else {
+			entries.extend(rows);
 		}
 	}
 	if !matched_any {
@@ -301,13 +327,14 @@ fn vault_page(player: &PlayerState) -> Element {
 			ScrollView().class("flex-1 w-full").child(
 				View()
 					.class(format!(
-						"w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-4 pb-6 gap-3",
-						space::COLUMN_OUTER,
+						"w-full max-w-[{outer}px] self-center px-[{}px] pt-safe-offset-4 pb-6 gap-3",
 						space::MARGIN
 					))
 					.child(
 						View()
-							.class("w-full flex-row items-center justify-between gap-3")
+							.class(
+								"w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1",
+							)
 							.child(label(words.vault_overline(), Step::S2.size(), ASH))
 							.child(
 								figure(
@@ -327,8 +354,8 @@ fn vault_page(player: &PlayerState) -> Element {
 					)
 					.child(fitted_title(
 						words.vault_title(),
-						measure(),
-						Step::S6,
+						title_width,
+						title_step,
 						PAPER,
 					))
 					.child(filters)
@@ -378,65 +405,53 @@ fn nft_row(
 	nft: Nft,
 	holding: Holding,
 	spot: Rgb,
+	paired: bool,
 ) -> Element {
 	let rarity = nft.rarity();
 	let rarity_text = rarity_name(words, rarity);
 	let title = nft.title();
 	let seed = seed_for(&nft.id());
+	let caption = if paired { Step::S3 } else { Step::S1 }.size();
+	let status_size = if paired { Step::S3 } else { Step::S2 }.size();
+	let marked_status = |text: &str| {
+		let el = View()
+			.class("flex-row items-center gap-2 shrink-0")
+			.child(status_dot(true, spot, seed))
+			.child(label(text, status_size, PAPER));
+		(text.to_owned(), el)
+	};
 
 	let (status_text, trailing) = match holding {
 		Holding::Listed => {
 			let price = words.common_sol(&sol_amount(rarity.lamports()));
-			let el = figure(price.clone(), Step::S3.size(), PAPER);
+			let price_size = if paired { Step::S4 } else { Step::S3 }.size();
+			let el = figure(price.clone(), price_size, PAPER);
 			(price, el)
 		}
-		Holding::Held => {
-			let text = words.vault_held().to_owned();
-			let el = View()
-				.class("flex-row items-center gap-2 shrink-0")
-				.child(status_dot(true, spot, seed))
-				.child(label(&text, Step::S2.size(), PAPER));
-			(text, el)
-		}
-		Holding::Loose => {
-			let text = words.vault_loose().to_owned();
-			let el = View()
-				.class("flex-row items-center gap-2 shrink-0")
-				.child(status_dot(true, spot, seed))
-				.child(label(&text, Step::S2.size(), PAPER));
-			(text, el)
-		}
+		Holding::Held => marked_status(words.vault_held()),
+		Holding::Loose => marked_status(words.vault_loose()),
+		Holding::InWallet => marked_status(words.vault_in_wallet()),
+		Holding::Escrowed => marked_status(words.vault_in_escrow()),
 		Holding::Absorbed => {
 			let text = words.vault_absorbed().to_owned();
-			let el = label(&text, Step::S2.size(), ASH);
-			(text, el)
-		}
-		Holding::InWallet => {
-			let text = words.vault_in_wallet().to_owned();
-			let el = View()
-				.class("flex-row items-center gap-2 shrink-0")
-				.child(status_dot(true, spot, seed))
-				.child(label(&text, Step::S2.size(), PAPER));
-			(text, el)
-		}
-		Holding::Escrowed => {
-			let text = words.vault_in_escrow().to_owned();
-			let el = View()
-				.class("flex-row items-center gap-2 shrink-0")
-				.child(status_dot(true, spot, seed))
-				.child(label(&text, Step::S2.size(), PAPER));
+			let el = label(&text, status_size, ASH);
 			(text, el)
 		}
 		Holding::Unburned => {
 			let text = words.codex_unburned().to_owned();
-			let el = wound_words(label(&text, Step::S1.size(), PAPER), Step::S1.size());
+			let el = wound_words(label(&text, caption, PAPER), caption);
 			(text, el)
 		}
 	};
 
+	let layout = if paired {
+		"flex-1 min-w-0 gap-4"
+	} else {
+		"w-full gap-3"
+	};
 	Pressable(format!("{title}, {rarity_text}, {status_text}"))
 		.class(format!(
-			"relative w-full min-h-[60px] flex-row items-center gap-3 px-1 py-2 active:bg-[{}]",
+			"relative {layout} min-h-[60px] flex-row items-center px-1 py-2 active:bg-[{}]",
 			SCRIM.hex()
 		))
 		.test_id(format!("vault-nft-{}", nft.id()))
@@ -449,27 +464,33 @@ fn nft_row(
 				.aria_hidden(true)
 				.child(husk_portrait(HuskPortraitProps {
 					nft,
-					size: 48,
+					size: if paired { 96 } else { 48 },
 					spent: matches!(holding, Holding::Absorbed | Holding::Unburned),
 				})),
 		)
 		.child(
 			View()
-				.class("flex-1 min-w-0 gap-1")
+				.class(if paired {
+					"flex-1 min-w-0 gap-2"
+				} else {
+					"flex-1 min-w-0 gap-1"
+				})
 				.child(body(title, Step::S4.size(), PAPER))
 				.child(
 					View()
-						.class("flex-row items-center gap-2")
-						.child(pips(rarity_pips(rarity), seed))
-						.child(label(rarity_text, Step::S1.size(), ASH)),
+						.class(
+							"w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1",
+						)
+						.child(
+							View()
+								.class("flex-row items-center gap-2")
+								.child(pips(rarity_pips(rarity), seed))
+								.child(label(rarity_text, caption, ASH)),
+						)
+						.child(trailing),
 				),
 		)
-		.child(
-			View()
-				.class("flex-row items-center gap-2 shrink-0")
-				.child(trailing)
-				.child(arrow(ASH, seed)),
-		)
+		.child(arrow(ASH, seed))
 		.child(
 			View()
 				.class("absolute left-0 right-0 bottom-[-2px]")
@@ -646,7 +667,10 @@ pub fn nft_sheet(game: Game, nft: Nft) -> Element {
 	};
 
 	let title = nft.title();
-	let title_room = (measure() - 144.0).max(120.0);
+	// Leave room for the collection name beside the portrait on small phones.
+	let width = measure();
+	let portrait_size = (width - 208.0).clamp(80.0, 128.0) as u32;
+	let title_room = width - portrait_size as f32 - space::S4 as f32;
 	PaperSheet::new(
 		seed,
 		vec![
@@ -657,7 +681,7 @@ pub fn nft_sheet(game: Game, nft: Nft) -> Element {
 						.aria_hidden(true)
 						.child(husk_portrait(HuskPortraitProps {
 							nft,
-							size: 128,
+							size: portrait_size,
 							spent: matches!(holding, Holding::Absorbed | Holding::Unburned),
 						})),
 				)
@@ -666,7 +690,7 @@ pub fn nft_sheet(game: Game, nft: Nft) -> Element {
 						.class("flex-1 min-w-0 gap-2")
 						.child(
 							View()
-								.class("flex-row items-center gap-2")
+								.class("flex-row flex-wrap items-center gap-x-2 gap-y-1")
 								.child(pips_on(rarity_pips(rarity), Surface::Paper, seed))
 								.child(label(
 									rarity_name(&*words, rarity),

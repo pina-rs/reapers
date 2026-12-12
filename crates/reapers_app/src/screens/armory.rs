@@ -2,7 +2,7 @@
 //! only change how the reaper looks, and arts learned by absorbing husks.
 //!
 //! Whatever is tapped is tried on at once on the unobstructed Second Ink
-//! stage above the list, with an explicit preview banner and reset control.
+//! stage above or beside the list, with a preview banner and reset control.
 
 use leptoskit::prelude::*;
 use reapers_rules::Art;
@@ -69,7 +69,7 @@ enum Tab {
 }
 
 /// The armory's own state: which tab is open, which reaper it was fitting,
-/// and what the reaper above is trying on. `None` means what it wields and
+/// and what the reaper is trying on. `None` means what it wields and
 /// wears.
 #[derive(Clone, Copy)]
 struct Fitting {
@@ -228,30 +228,38 @@ fn armory_page(player: &PlayerState) -> Element {
 
 	let (vw, vh) = platform::viewport();
 	let show_stage = tab != Tab::Arts;
-	let tall = vh >= 560.0;
-	let stage_height = if tall {
-		(vh as f32 * 0.34).max(180.0)
+	let wide = show_stage && vw >= f64::from(2 * space::COLUMN_OUTER);
+	let (page_width, direction) = if wide {
+		(2 * space::COLUMN_OUTER, "flex-row")
 	} else {
-		180.0
+		(space::COLUMN_OUTER, "flex-col")
+	};
+	// A square at most beside the list. Above it, leave room for the
+	// category strip and three full equipment rows even on a 320 × 568 phone.
+	let stage_height = if wide {
+		(vh as f32 * 0.68).min(space::COLUMN_OUTER as f32)
+	} else {
+		(vh as f32 * 0.27).min(space::COLUMN_OUTER as f32 / 2.0)
 	};
 	let lamp_radius = (stage_height * 0.30)
 		.min(vw as f32 * 0.24)
-		.min(88.0)
+		.min(space::LAMP_RADIUS)
 		.round();
 	let lamp_progress = Progression::level_progress(player.xp());
 
 	// Keep Scene3d mounted in one stable DOM slot across viewport resizes and
 	// Arts tab toggles: under WebGL2 a scene's renderer stays bound to its
 	// first canvas, so moving or unmounting Scene3d blanks the stage.
-	let stage_class = if !show_stage {
-		"relative w-full h-[0px] shrink-0 overflow-hidden"
-	} else if tall {
-		"relative w-full h-[34vh] min-h-[180px] shrink-0 overflow-hidden"
+	let height = if show_stage {
+		stage_height.round()
 	} else {
-		"relative w-full h-[180px] min-h-[180px] shrink-0 overflow-hidden"
+		0.0
 	};
 	let mut stage = View()
-		.class(stage_class)
+		.class(format!(
+			"relative w-full max-w-[{}px] h-[{height}px] max-h-full self-center shrink-0 overflow-hidden",
+			space::COLUMN_OUTER
+		))
 		.child(
 			View()
 				.class("absolute inset-0 items-center justify-center")
@@ -312,8 +320,23 @@ fn armory_page(player: &PlayerState) -> Element {
 		))
 		.children(rows);
 
-	// Full-width ScrollView keeps the 4 pt scrollbar at the viewport edge and
-	// keeps the 3D stage canvas mounted in one stable slot across orientations.
+	// Keep the categories and reset in reach while browsing. On a short
+	// landscape phone let them scroll too, so a preview can't crowd out the list.
+	let equipment = if !wide && vh < 480.0 {
+		ScrollView()
+			.class("flex-1 min-h-0 w-full")
+			.child(View().class("w-full").child(tab_strip).child(rows_column))
+	} else {
+		View()
+			.class("flex-1 min-h-0 min-w-0")
+			.child(tab_strip)
+			.child(
+				ScrollView()
+					.class("flex-1 min-h-0 w-full")
+					.child(rows_column),
+			)
+	};
+
 	View()
 		.class(format!(
 			"flex-1 min-h-screen w-full {}",
@@ -324,8 +347,7 @@ fn armory_page(player: &PlayerState) -> Element {
 			// Header sits cleanly above the 3D stage so nothing prints over the reaper.
 			View()
 				.class(format!(
-					"w-full max-w-[{}px] self-center shrink-0 flex-row items-center justify-between gap-3 px-[{}px] pt-safe-offset-4 pb-2",
-					space::COLUMN_OUTER,
+					"w-full max-w-[{page_width}px] self-center shrink-0 flex-row items-center justify-between gap-3 px-[{}px] pt-safe-offset-4 pb-2",
 					space::MARGIN
 				))
 				.child(fitted_title(
@@ -340,13 +362,12 @@ fn armory_page(player: &PlayerState) -> Element {
 				),
 		)
 		.child(
-			ScrollView().class("flex-1 min-h-[120px] w-full").child(
-				View()
-					.class("w-full")
-					.child(stage)
-					.child(tab_strip)
-					.child(rows_column),
-			),
+			View()
+				.class(format!(
+					"flex-1 min-h-0 w-full max-w-[{page_width}px] self-center items-stretch {direction}"
+				))
+				.child(stage)
+				.child(equipment),
 		)
 		.child(
 			View()

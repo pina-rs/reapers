@@ -37,6 +37,7 @@ use crate::theme::sol_amount;
 use crate::theme::space;
 use crate::theme::stroke;
 use crate::ui::aside;
+use crate::ui::body;
 use crate::ui::figure;
 use crate::ui::fitted_display;
 use crate::ui::fitted_title;
@@ -60,6 +61,7 @@ use crate::ui::kit::measure;
 use crate::ui::kit::stamp;
 use crate::ui::label;
 use crate::ui::light;
+use crate::ui::prose;
 use crate::ui::status_body;
 use crate::wallet::device_wallet;
 
@@ -175,15 +177,43 @@ fn roster_page(player: &PlayerState) -> Element {
 	let panel = panel();
 	let busy = panel.busy.get();
 	let locked = !player.sightings().is_empty();
-	// Active cards carry 24 pt horizontal padding + 12 pt gap + 72 pt stamp.
-	let name_room = (measure() - 108.0).max(140.0);
-
-	let mut entries = vec![aside(words.roster_intro())];
+	let wide = platform::viewport().0 >= f64::from(2 * space::COLUMN_OUTER);
+	let width = if wide {
+		2 * space::COLUMN_OUTER
+	} else {
+		space::COLUMN_OUTER
+	};
+	let caption = if wide { Step::S2 } else { Step::S1 };
+	let mut cards = vec![
+		View()
+			.class("w-full flex-row items-center justify-between gap-3")
+			.child(label(words.roster_overline(), Step::S2.size(), ASH))
+			.child(figure(
+				words.sanctum_roster(player.reapers().len() as i64),
+				if wide { Step::S3 } else { Step::S2 }.size(),
+				PAPER,
+			)),
+		fitted_title(
+			words.roster_title(),
+			measure(),
+			if wide { Step::S7 } else { Step::S6 },
+			PAPER,
+		),
+		if wide {
+			body(words.roster_intro(), Step::S4.size(), PAPER)
+		} else {
+			aside(words.roster_intro())
+		},
+	];
 	if player.reapers().len() > 1 && locked {
-		entries.push(aside(words.refusal_reaper_busy()));
+		cards.push(aside(words.refusal_reaper_busy()));
 	}
 	for reaper in player.reapers() {
 		let active = player.active_reaper_id() == Some(reaper.id());
+		let featured = wide && active;
+		// Reserve both insets, the gap and the 72 pt level stamp.
+		let inset = if featured { space::S5 } else { space::S3 };
+		let name_room = (measure() - (2 * inset + space::S3 + 72) as f32).max(140.0);
 		let genome = reaper.genome();
 		let reaper_spot = class_light(genome.reaper_class);
 		let soul = reaper.soul();
@@ -205,7 +235,11 @@ fn roster_page(player: &PlayerState) -> Element {
 			temperament_name(&*words, soul.temperament)
 		);
 		let mut info = View()
-			.class("flex-1 min-w-0 gap-1")
+			.class(if featured {
+				"flex-1 min-w-0 gap-2"
+			} else {
+				"flex-1 min-w-0 gap-1"
+			})
 			.child(
 				View()
 					.class("flex-row items-center gap-2")
@@ -214,11 +248,28 @@ fn roster_page(player: &PlayerState) -> Element {
 							.aria_hidden(true)
 							.child(class_mark(reaper_spot, seed)),
 					)
-					.child(label(&calling_light, Step::S1.size(), PAPER)),
+					.child(View().class("flex-1 min-w-0").child(label(
+						&calling_light,
+						caption.size(),
+						PAPER,
+					))),
 			)
-			.child(fitted_display(genome.name(), name_room, Step::S5, PAPER))
-			.child(aside(kind))
-			.child(label(&soul_line, Step::S1.size(), ASH));
+			.child(fitted_display(
+				genome.name(),
+				name_room,
+				if featured { Step::S6 } else { Step::S5 },
+				PAPER,
+			))
+			.child(if featured {
+				body(kind, Step::S4.size(), PAPER)
+			} else {
+				aside(kind)
+			})
+			.child(label(
+				&soul_line,
+				caption.size(),
+				if wide { PAPER } else { ASH },
+			));
 		if active {
 			info = info.child(View().class("pt-1").child(active_badge(
 				words.roster_active(),
@@ -230,20 +281,24 @@ fn roster_page(player: &PlayerState) -> Element {
 		let test_id = format!("roster-reaper-{}", reaper.id());
 		if active {
 			let w = measure();
-			let border = Plate::new(w, 148.0).stroke(
-				&Recipe::twice(Mark::frame(w, 148.0, 2.5), seed),
+			let height = if featured { 212.0 } else { 148.0 };
+			let border = Plate::new(w, height).stroke(
+				&Recipe::twice(Mark::frame(w, height, 2.5), seed),
 				PAPER,
 				stroke::CARD,
 			);
 			// The active reaper is already selected: render as a non-interactive
 			// framed card (with the border painted behind content) rather than a
 			// dead focusable button.
-			entries.push(
+			cards.push(
 				View()
-					.class("relative w-full flex-row items-center gap-3 px-3 py-3")
+					.class(format!(
+						"relative w-full flex-row items-center gap-3 p-[{inset}px] {}",
+						if featured { class::SCRIM_BG } else { "" }
+					))
 					.test_id(test_id)
 					.accessibility_label(format!(
-						"{}, {calling_light}, {} {level_roman}, {}",
+						"{}, {calling_light}, {} {level_roman}, {kind}, {soul_line}, {}",
 						genome.name(),
 						words.common_level(),
 						words.roster_active()
@@ -254,7 +309,7 @@ fn roster_page(player: &PlayerState) -> Element {
 			);
 		} else {
 			let accessible = format!(
-				"{}, {calling_light}, {} {level_roman}",
+				"{}, {calling_light}, {} {level_roman}, {kind}, {soul_line}",
 				genome.name(),
 				words.common_level()
 			);
@@ -272,7 +327,7 @@ fn roster_page(player: &PlayerState) -> Element {
 						.class("absolute left-0 right-0 bottom-[-2px]")
 						.child(divider(seed)),
 				);
-			entries.push(if busy || locked {
+			cards.push(if busy || locked {
 				card.enabled(false)
 			} else {
 				card.on_press(move || {
@@ -289,18 +344,25 @@ fn roster_page(player: &PlayerState) -> Element {
 		}
 	}
 
-	entries.push(
+	cards.push(
 		View().class("w-full pt-2").child(
 			Row::new(words.sanctum_studio())
 				.status(words.sanctum_studio_detail())
 				.on_press(|| open(Route::Studio)),
 		),
 	);
-	entries.push(
+	let reapers = View()
+		.class(if wide {
+			"flex-1 min-w-0 gap-4"
+		} else {
+			"w-full gap-3"
+		})
+		.children(cards);
+	let mut entries = vec![
 		View()
-			.class("w-full pt-4")
+			.class(if wide { "w-full" } else { "w-full pt-4" })
 			.child(SectionHeading::new(words.roster_linked()).view()),
-	);
+	];
 
 	match game.keeper_kind.get() {
 		Some(KeeperKind::Simnet) => {
@@ -317,7 +379,11 @@ fn roster_page(player: &PlayerState) -> Element {
 				)
 				.view(),
 			);
-			entries.push(aside(words.roster_simnet()));
+			entries.push(if wide {
+				prose(words.roster_simnet())
+			} else {
+				aside(words.roster_simnet())
+			});
 			entries.push(Row::new(words.sanctum_simnet()).on_press(|| open(Route::Simnet)));
 		}
 		Some(KeeperKind::Server) => entries.extend(chain_panel(game, panel, spot)),
@@ -332,6 +398,24 @@ fn roster_page(player: &PlayerState) -> Element {
 		);
 	}
 
+	let wallet = View()
+		.class(if wide {
+			"flex-1 min-w-0 gap-3"
+		} else {
+			"w-full gap-3"
+		})
+		.children(entries);
+	let columns = View()
+		.class(if wide {
+			format!(
+				"w-full flex-row items-start gap-[{}px] pt-4",
+				2 * space::MARGIN
+			)
+		} else {
+			"w-full gap-3".to_owned()
+		})
+		.child(reapers)
+		.child(wallet);
 	View()
 		.class(format!("flex-1 min-h-screen w-full {}", class::VIGIL_BG))
 		.test_id("roster")
@@ -339,28 +423,11 @@ fn roster_page(player: &PlayerState) -> Element {
 			ScrollView().class("flex-1 w-full").child(
 				View()
 					.class(format!(
-						"w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-2 pb-safe-offset-8 gap-3",
-						space::COLUMN_OUTER,
+						"w-full max-w-[{width}px] self-center px-[{}px] pt-safe-offset-2 pb-safe-offset-8 gap-3",
 						space::MARGIN
 					))
 					.child(BackButton::new().back_or_home())
-					.child(
-						View()
-							.class("w-full flex-row items-center justify-between gap-3")
-							.child(label(words.roster_overline(), Step::S2.size(), ASH))
-							.child(figure(
-								words.sanctum_roster(player.reapers().len() as i64),
-								Step::S2.size(),
-								PAPER,
-							)),
-					)
-					.child(fitted_title(
-						words.roster_title(),
-						measure(),
-						Step::S6,
-						PAPER,
-					))
-					.children(entries),
+					.child(columns),
 			),
 		)
 }

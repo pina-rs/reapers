@@ -53,7 +53,7 @@ pub fn soul_ledger(genome: &ReaperGenome, level: i64, memory: &SoulMemory) -> El
 		rank_dots = rank_dots.child(status_dot(step <= rank, spot, pip_seed));
 	}
 	let rank_meter = View()
-		.class("w-full flex-row items-center justify-between gap-3 py-1")
+		.class("w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1")
 		.role(Role::Meter)
 		.accessibility_label(rank_text.clone())
 		.aria_value_now(rank as f64)
@@ -107,7 +107,7 @@ pub fn soul_ledger(genome: &ReaperGenome, level: i64, memory: &SoulMemory) -> El
 		let is_path = path == gift.path();
 		let path_name = soul_path_name(&*words, path);
 		let seed = seed_for(path_name);
-		let mut path_label = View().class("flex-row items-center gap-2");
+		let mut path_label = View().class("flex-1 min-w-0 flex-row items-center gap-2");
 		if is_path {
 			path_label = path_label.child(View().aria_hidden(true).child(class_mark(spot, seed)));
 		}
@@ -118,7 +118,7 @@ pub fn soul_ledger(genome: &ReaperGenome, level: i64, memory: &SoulMemory) -> El
 		));
 		column = column.child(
 			View()
-				.class("w-full gap-1 py-1")
+				.class("w-full gap-1")
 				.child(
 					View()
 						.class("w-full flex-row items-center justify-between gap-3")

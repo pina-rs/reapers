@@ -440,14 +440,17 @@ impl Secondary {
 		if destructive {
 			words_box = words_box.child(wound_underline(seed.wrapping_add(4)));
 		}
+		// A detail may take a second line. Keep an arrow beside even a
+		// multi-line label when the reader enlarges the text.
+		let wrap = if detail.is_some() { "flex-wrap" } else { "" };
 		let mut button = Pressable(accessible)
 			.class(format!(
-				"relative w-full min-h-[{height}px] flex-row flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 {hatch_ink}"
+				"relative w-full min-h-[{height}px] flex-row {wrap} items-center justify-between gap-x-4 gap-y-1 px-4 py-2 {hatch_ink}"
 			))
 			.child(plate)
 			.child(words_box);
 		if let Some(detail) = detail {
-			button = button.child(View().class("shrink-0").child(figure(
+			button = button.child(View().class("min-w-0 max-w-full").child(figure(
 				detail,
 				Step::S3.size(),
 				words,

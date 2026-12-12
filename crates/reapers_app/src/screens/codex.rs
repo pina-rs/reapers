@@ -25,21 +25,28 @@ use crate::lookups::gift_name;
 use crate::lookups::grade_name;
 use crate::lookups::rarity_name;
 use crate::lookups::temperament_name;
+use crate::platform;
 use crate::routes::Route;
 use crate::seams::HuskPortraitProps;
 use crate::seams::husk_portrait;
 use crate::state::Game;
 use crate::theme::ASH;
+use crate::theme::KEY;
 use crate::theme::PAPER;
 use crate::theme::RAISED;
+use crate::theme::Rgb;
 use crate::theme::Step;
 use crate::theme::class;
 use crate::theme::seed_for;
 use crate::theme::space;
+use crate::theme::stroke;
 use crate::ui::aside;
 use crate::ui::body;
 use crate::ui::figure;
 use crate::ui::fitted_title;
+use crate::ui::ink::Mark;
+use crate::ui::ink::Plate;
+use crate::ui::ink::Recipe;
 use crate::ui::kit::Row;
 use crate::ui::kit::Secondary;
 use crate::ui::kit::SectionHeading;
@@ -119,6 +126,121 @@ pub fn page() -> Element {
 	with_player(codex_page)
 }
 
+/// The book on the tab, opened under the bound reaper's registration mark.
+/// Keep one plate at every size so resizing never draws another set of paths.
+fn blank_book(spot: Rgb) -> Element {
+	let seed = seed_for("codex-blank-book");
+	let disc = Mark::waxing(120.0 + space::REGISTER, 68.0 + space::REGISTER, 34.0, 1.0);
+	let mut plate = Plate::new(240.0, 192.0)
+		.fill(&Recipe::once(Mark::halftone(120.0, 76.0, 64.0), seed), spot)
+		.fill(&Recipe::once(disc, seed), spot)
+		.stroke(
+			&Recipe::twice(Mark::circle(120.0, 68.0, 34.0), seed),
+			KEY,
+			stroke::STAMP,
+		);
+	for mark in [
+		Mark::circle(120.0, 68.0, 14.0),
+		Mark::line(98.0, 68.0, 142.0, 68.0),
+		Mark::line(120.0, 46.0, 120.0, 90.0),
+	] {
+		plate = plate.stroke(&Recipe::once(mark, seed), KEY, stroke::EMPHASIS);
+	}
+
+	// Two blank leaves, with the fore edges hatched beneath them.
+	for side in [-1.0_f32, 1.0] {
+		let point = |x: f32, y: f32| (120.0 + side * x, y);
+		for ray in [
+			[point(56.0, 28.0), point(67.0, 16.0)],
+			[point(69.0, 48.0), point(93.0, 38.0)],
+			[point(76.0, 72.0), point(88.0, 72.0)],
+		] {
+			plate = plate.stroke(
+				&Recipe::once(Mark::path(&ray, false), seed),
+				PAPER,
+				stroke::MARK,
+			);
+		}
+		let leaf = [
+			point(0.0, 124.0),
+			point(34.0, 103.0),
+			point(62.0, 96.0),
+			point(86.0, 96.0),
+			point(106.0, 149.0),
+			point(66.0, 150.0),
+			point(32.0, 157.0),
+			point(0.0, 174.0),
+		];
+		let edge = [
+			leaf[4],
+			leaf[5],
+			leaf[6],
+			leaf[7],
+			point(0.0, 182.0),
+			point(44.0, 168.0),
+			point(110.0, 162.0),
+		];
+		plate = plate
+			.shape(&edge, PAPER)
+			.stroke(
+				&Recipe::once(Mark::hatch(&edge, 4.0, 60), seed),
+				KEY,
+				stroke::LINK,
+			)
+			.stroke(
+				&Recipe::twice(Mark::path(&edge, true), seed),
+				KEY,
+				stroke::CARD,
+			)
+			.shape(&leaf, PAPER)
+			.shape(&[leaf[0], point(8.0, 169.0), leaf[7]], KEY)
+			.stroke(
+				&Recipe::twice(Mark::path(&leaf, true), seed),
+				KEY,
+				stroke::STAMP,
+			);
+	}
+	plate.over()
+}
+
+fn empty_record(spot: Rgb, expanded: bool) -> Element {
+	let words = use_l10n();
+	let (_, height) = platform::viewport();
+	let message = if expanded || height < 552.0 {
+		View()
+			.class("w-full pt-4 gap-4")
+			.child(aside(words.codex_empty()))
+	} else {
+		// Reserve the title, soul row, vault action and tabs. Each 20 × 16
+		// step keeps the book's 5:4 aspect ratio on the four-point grid.
+		let units = ((height as u32).saturating_sub(520) / 16)
+			.clamp(4, 16)
+			.min(measure() as u32 / 20);
+		let (spacing, caption) = if height >= 752.0 {
+			(
+				"pt-8 gap-6",
+				body(words.codex_empty(), Step::S4.size(), PAPER),
+			)
+		} else {
+			("pt-1 gap-3", aside(words.codex_empty()))
+		};
+		View()
+			.class(format!("w-full {spacing}"))
+			.child(
+				View()
+					.class(format!(
+						"relative self-center w-[{}px] h-[{}px]",
+						units * 20,
+						units * 16
+					))
+					.aria_hidden(true)
+					.child(blank_book(spot)),
+			)
+			.child(caption)
+	};
+	message.child(Secondary::new(words.codex_go_vault()).on_press(|| open(Route::Vault)))
+}
+
 fn codex_page(player: &PlayerState) -> Element {
 	let game = Game::get();
 	let words = use_l10n();
@@ -147,19 +269,24 @@ fn codex_page(player: &PlayerState) -> Element {
 			.child(figure(taken_count.to_string(), Step::S4.size(), PAPER)),
 	);
 
+	let open = soul_open();
+	let expanded = open.get();
 	if let Some(reaper) = player.active_reaper() {
-		let open = soul_open();
-		let expanded = open.get();
 		let soul = reaper.soul();
 		let rank = SoulRules::rank(reaper.level(), reaper.memory(), soul.gift);
+		let birth = words.soul_birth_link(
+			gift_name(&*words, soul.gift),
+			temperament_name(&*words, soul.temperament),
+		);
+		let rank = words.soul_rank(rank, SoulRules::MAX_RANK);
+		let row = Row::new(words.soul_title());
+		let row = if measure() < 360.0 {
+			row.status(format!("{birth}\n{rank}"))
+		} else {
+			row.status(birth).figure(rank)
+		};
 		let mut soul_block = View().class("w-full").child(
-			Row::new(words.soul_title())
-				.status(words.soul_birth_link(
-					gift_name(&*words, soul.gift),
-					temperament_name(&*words, soul.temperament),
-				))
-				.figure(words.soul_rank(rank, SoulRules::MAX_RANK))
-				.disclosure(expanded)
+			row.disclosure(expanded)
 				.test_id("codex-soul")
 				.on_press(move || open.update(|open| *open = !*open)),
 		);
@@ -174,12 +301,7 @@ fn codex_page(player: &PlayerState) -> Element {
 	}
 
 	if player.codex().is_empty() {
-		entries.push(
-			View()
-				.class("w-full pt-4 gap-4")
-				.child(aside(words.codex_empty()))
-				.child(Secondary::new(words.codex_go_vault()).on_press(|| open(Route::Vault))),
-		);
+		entries.push(empty_record(spot, expanded));
 	}
 
 	for collection in NftCollection::ALL {
@@ -217,21 +339,6 @@ fn codex_page(player: &PlayerState) -> Element {
 			let is_unburned = unburned(&husks, entry);
 			let seed = seed_for(&entry.nft.id());
 			let rarity = entry.nft.rarity();
-			let mut title_col = View()
-				.class("flex-1 min-w-0 gap-1")
-				.child(body(entry.nft.title(), Step::S4.size(), PAPER))
-				.child(
-					View()
-						.class("flex-row items-center gap-2")
-						.child(pips(rarity_pips(rarity), seed))
-						.child(label(rarity_name(&*words, rarity), Step::S1.size(), ASH)),
-				);
-			if is_unburned {
-				title_col = title_col.child(wound_words(
-					label(words.codex_unburned(), Step::S1.size(), PAPER),
-					Step::S1.size(),
-				));
-			}
 			let feeding_row = if entry.feeding == Feeding::Feast {
 				View()
 					.class("flex-row items-center gap-1")
@@ -244,6 +351,33 @@ fn codex_page(player: &PlayerState) -> Element {
 			} else {
 				label(feeding_name(&*words, entry.feeding), Step::S1.size(), ASH)
 			};
+			let mut title_col = View()
+				.class("flex-1 min-w-0 gap-1")
+				.child(body(entry.nft.title(), Step::S4.size(), PAPER))
+				.child(
+					View()
+						.class(
+							"w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1",
+						)
+						.child(
+							View()
+								.class("flex-row items-center gap-2")
+								.child(pips(rarity_pips(rarity), seed))
+								.child(label(rarity_name(&*words, rarity), Step::S1.size(), ASH)),
+						)
+						.child(label(
+							grade_name(&*words, entry.grade),
+							Step::S1.size(),
+							ASH,
+						))
+						.child(feeding_row),
+				);
+			if is_unburned {
+				title_col = title_col.child(wound_words(
+					label(words.codex_unburned(), Step::S1.size(), PAPER),
+					Step::S1.size(),
+				));
+			}
 			entries.push(
 				View()
 					.class("relative w-full flex-row items-center gap-3 py-2")
@@ -257,16 +391,6 @@ fn codex_page(player: &PlayerState) -> Element {
 							})),
 					)
 					.child(title_col)
-					.child(
-						View()
-							.class("items-end gap-1 shrink-0")
-							.child(label(
-								grade_name(&*words, entry.grade),
-								Step::S1.size(),
-								ASH,
-							))
-							.child(feeding_row),
-					)
 					.child(
 						View()
 							.class("absolute left-0 right-0 bottom-[-2px]")

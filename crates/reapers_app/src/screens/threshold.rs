@@ -4,6 +4,8 @@
 
 use leptoskit::prelude::*;
 
+use super::home::spread;
+use super::home::wide;
 use super::open;
 use crate::brand::reapers_mark;
 use crate::l10n::use_l10n;
@@ -17,7 +19,7 @@ use crate::theme::class;
 use crate::theme::seed_for;
 use crate::theme::space;
 use crate::theme::stroke;
-use crate::ui::aside;
+use crate::ui::body;
 use crate::ui::fitted_title;
 use crate::ui::ink::Mark;
 use crate::ui::ink::Plate;
@@ -49,13 +51,22 @@ fn arc(p0: (f32, f32), p1: (f32, f32), p2: (f32, f32)) -> Vec<(f32, f32)> {
 /// a viewport-proportioned band so stroke weight holds true at 1:1.
 fn blade() -> Element {
 	let (vw, vh) = platform::viewport();
-	let w = (vw as f32).clamp(300.0, 900.0).round();
-	let h = (vh as f32 * 0.44).clamp(160.0, 380.0).round();
+	let span = space::COLUMN_OUTER as f32;
+	let w = (vw as f32 - if wide() { span } else { 0.0 })
+		.min(span)
+		.round();
+	let h = (vh as f32 * 0.4).clamp(112.0, 380.0).round();
 	let tip = (-14.0, h * 0.90);
 	let spine = arc((w + 16.0, h * 0.12), (w * 0.44, h * 0.08), tip);
 	let edge = arc((w + 16.0, h * 0.28), (w * 0.46, h * 0.24), tip);
 	let seed = seed_for("threshold-blade");
+	let bevel: Vec<_> = spine.iter().chain(edge.iter().rev()).copied().collect();
 	let plate = Plate::new(w, h)
+		.stroke(
+			&Recipe::once(Mark::hatch(&bevel, 6.0, 60), seed.wrapping_add(2)),
+			RAISED,
+			stroke::DIVIDER,
+		)
 		.stroke(
 			&Recipe::once(Mark::path(&spine, false), seed),
 			RAISED,
@@ -73,12 +84,13 @@ fn blade() -> Element {
 	};
 	View()
 		.class(format!(
-			"absolute top-0 left-0 right-0 h-[{}px] overflow-hidden {motion}",
+			"relative self-center shrink-0 w-[{w}px] h-[{}px] overflow-hidden items-end justify-end pr-10 pb-2 {motion}",
 			h as u32
 		))
 		.enabled(false)
 		.aria_hidden(true)
 		.child(plate.over())
+		.child(reapers_mark(if vh < 640.0 { 64 } else { 104 }, false))
 }
 
 /// The secondary way in: "Walk as a shade" paired with "A practice hunt" inside
@@ -108,36 +120,41 @@ pub fn page() -> Element {
 			class::VIGIL_BG
 		))
 		.test_id("threshold")
-		.child(blade())
 		.child(
 			ScrollView().class("relative flex-1 w-full").child(
 				View()
 					.class(format!(
-						"flex-1 min-h-screen w-full max-w-[{}px] self-center justify-end px-[{}px] pt-safe-offset-6 pb-safe-offset-8 gap-6 {content_motion}",
-						space::COLUMN_OUTER,
-						space::MARGIN
+						"min-h-screen w-full justify-center pt-safe-offset-4 pb-safe-offset-4 {content_motion}"
 					))
-					.child(reapers_mark(88, false))
-					.child(
+					.child(spread(
+						blade(),
 						View()
-							.class("w-full gap-3")
+							.class(format!(
+								"w-full max-w-[{}px] self-center shrink-0 px-[{}px] gap-6 pt-4",
+								space::COLUMN_OUTER,
+								space::MARGIN
+							))
 							.child(
-								fitted_title(words.app_title(), measure(), Step::S7, PAPER)
-									.test_id("threshold-title"),
+								View()
+									.class("w-full gap-3")
+									.child(
+										fitted_title(words.app_title(), measure(), Step::S7, PAPER)
+											.test_id("threshold-title"),
+									)
+									.child(body(words.threshold_tagline(), Step::S4.size(), PAPER)),
 							)
-							.child(aside(words.threshold_tagline())),
-					)
-					.child(
-						View()
-							.class("w-full gap-2 pt-2")
 							.child(
-								Primary::new(words.threshold_oath(), UNBOUND)
-									.detail(words.threshold_oath_detail())
-									.test_id("threshold-oath")
-									.on_press(|| open(Route::Oath)),
-							)
-							.child(walk_as_shade()),
-					),
+								View()
+									.class("w-full gap-2 pt-2")
+									.child(
+										Primary::new(words.threshold_oath(), UNBOUND)
+											.detail(words.threshold_oath_detail())
+											.test_id("threshold-oath")
+											.on_press(|| open(Route::Oath)),
+									)
+									.child(walk_as_shade()),
+							),
+					)),
 			),
 		)
 }

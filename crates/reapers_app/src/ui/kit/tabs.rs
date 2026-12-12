@@ -18,6 +18,7 @@ use crate::theme::KEY;
 use crate::theme::PAPER;
 use crate::theme::RAISED;
 use crate::theme::Rgb;
+use crate::theme::SCRIM;
 use crate::theme::Step;
 use crate::theme::seed_for;
 use crate::theme::space;
@@ -31,6 +32,17 @@ use crate::ui::text::label;
 /// The icon box: icons are drawn round its centre, in the 24-point box the
 /// bible gives them with room for their overshoot.
 const ICON: f32 = 32.0;
+
+/// A well behind the selected label and a deeper impression under the
+/// finger. The underline still distinguishes selection from hover.
+fn tab_ground(surface: Surface, active: bool) -> String {
+	let (well, pressed) = match surface {
+		Surface::Vigil => (SCRIM.hex(), KEY.hex()),
+		Surface::Paper => (KEY.hex_alpha(0.08), KEY.hex_alpha(0.14)),
+	};
+	let hover = if active { "" } else { "hover:" };
+	format!("{hover}bg-[{well}] active:bg-[{pressed}]")
+}
 
 /// The five icons, one stroke family: rough seeded paths, two passes, round
 /// caps, 1.7 points, no fill but the active hachure (§8).
@@ -191,10 +203,11 @@ fn tab(tab: Tab, spot: Rgb, seed: u32) -> Element {
 	};
 	let mut cell = Pressable(text.clone())
 		.class(format!(
-			"relative flex-1 min-w-[{}px] max-w-[{}px] h-[{}px] items-center justify-start pt-1 {hachure_ink}",
+			"relative flex-1 min-w-[{}px] max-w-[{}px] h-[{}px] items-center justify-start pt-1 {hachure_ink} {}",
 			space::TARGET,
 			space::TAB_WIDTH,
-			space::TAB_HEIGHT
+			space::TAB_HEIGHT,
+			tab_ground(Surface::Vigil, active)
 		))
 		.test_id(test_id)
 		.child(plate.sized())
@@ -234,13 +247,15 @@ fn tab(tab: Tab, spot: Rgb, seed: u32) -> Element {
 /// bound reaper's light, padded clear of the home indicator.
 pub fn tab_bar(tabs: Vec<Tab>, spot: Rgb) -> Element {
 	let words = use_l10n();
-	let width = space::TAB_WIDTH as f32 * 5.0;
+	// Keep the five targets contiguous on phones. On wider screens their
+	// centres divide the same measure as the ledger above them.
+	let width = space::COLUMN as f32;
 	let rule = Plate::new(width, 4.0).stroke(
-		&Recipe::once(Mark::line(10.0, 2.0, width - 10.0, 2.4), 7701),
+		&Recipe::once(Mark::line(0.0, 2.0, width, 2.4), 7701),
 		RAISED,
 		stroke::TAB_RULE,
 	);
-	let mut row = View().class(format!("w-full max-w-[{width}px] flex-row justify-center"));
+	let mut row = View().class(format!("w-full max-w-[{width}px] flex-row justify-around"));
 	for (index, entry) in tabs.into_iter().enumerate() {
 		row = row.child(tab(entry, spot, 7710 + index as u32 * 101));
 	}
@@ -369,14 +384,15 @@ pub fn sub_tabs(tabs: Vec<SubTab>, spot: Rgb, surface: Surface, accessible_label
 		};
 		let mut button = Pressable(entry.label.clone())
 			.class(format!(
-				"relative flex-1 min-w-[68px] min-h-[{target}px] items-center justify-center px-2 py-2",
+				"relative flex-auto min-w-[68px] max-w-full min-h-[{target}px] items-center justify-center px-1 py-2 {}",
+				tab_ground(surface, entry.active),
 				target = space::TARGET
 			))
 			.role(Role::Tab)
 			.aria_selected(entry.active)
 			.test_id(entry.test_id)
 			.on_press(with_tap(entry.open))
-			.child(label(&entry.label, Step::S2.size(), ink));
+			.child(label(&entry.label, Step::S2.size(), ink).class("text-center"));
 		if entry.active {
 			button = button.child(
 				View()

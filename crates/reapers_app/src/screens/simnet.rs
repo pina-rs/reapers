@@ -34,6 +34,7 @@ use crate::theme::seed_for;
 use crate::theme::short_address;
 use crate::theme::sol_amount;
 use crate::theme::space;
+use crate::ui::alert_body;
 use crate::ui::aside;
 use crate::ui::body;
 use crate::ui::figure;
@@ -50,7 +51,9 @@ use crate::ui::kit::Slip;
 use crate::ui::kit::StatRow;
 use crate::ui::kit::State;
 use crate::ui::kit::Surface;
+use crate::ui::kit::divider;
 use crate::ui::kit::measure;
+use crate::ui::kit::tally;
 use crate::ui::label;
 use crate::ui::light;
 use crate::ui::section_label;
@@ -86,7 +89,40 @@ fn simnet_page(player: &reapers_rules::PlayerState) -> Element {
 		.count();
 	let wallet = chain.wallet();
 
-	let mut entries = vec![aside(words.simnet_intro())];
+	let wide = platform::viewport().0 >= f64::from(2 * space::COLUMN_OUTER);
+	let column = if wide {
+		"flex-1 min-w-0 gap-3"
+	} else {
+		"w-full gap-3"
+	};
+	let pair = if wide {
+		format!(
+			"w-full flex-row items-stretch gap-[{}px] pt-4",
+			2 * space::MARGIN
+		)
+	} else {
+		"w-full gap-3".to_owned()
+	};
+	let heading = View()
+		.class(pair.clone())
+		.child(
+			View()
+				.class(column)
+				.child(label(words.simnet_overline(), Step::S2.size(), ASH))
+				.child(fitted_title(
+					words.simnet_title(),
+					measure(),
+					if wide { Step::S7 } else { Step::S6 },
+					PAPER,
+				)),
+		)
+		.child(View().class(column).child(if wide {
+			body(words.simnet_intro(), Step::S4.size(), PAPER)
+		} else {
+			body(words.simnet_intro(), Step::S3.size(), PAPER)
+		}));
+
+	let mut entries = Vec::new();
 	if let Some(rpc) = game.surfpool() {
 		entries.push(surfpool_panel(game, &rpc, &wallet));
 	} else if let Some(problem) = game.surfpool_problem.get() {
@@ -115,27 +151,62 @@ fn simnet_page(player: &reapers_rules::PlayerState) -> Element {
 			SimnetChain::keeper().to_string(),
 			Surface::Vigil,
 		),
+	]);
+	let addresses = View().class(column).children(entries);
+	let count = transactions.len();
+	let mut entries = vec![if wide {
+		let seed = seed_for(words.simnet_transactions());
+		View()
+			.class("w-full pt-3 gap-2")
+			.child(
+				View()
+					.class("w-full flex-row items-center gap-3")
+					.child(section_label(
+						words.simnet_transactions(),
+						Step::S3.size(),
+						PAPER,
+					))
+					.child(
+						View()
+							.class("flex-1 min-w-0 overflow-hidden")
+							.aria_hidden(true)
+							.child(tally(
+								u32::try_from(count).unwrap_or(u32::MAX),
+								6,
+								light(),
+								seed,
+							)),
+					)
+					.child(figure(count.to_string(), Step::S4.size(), PAPER)),
+			)
+			.child(divider(seed))
+	} else {
 		View().class("w-full pt-4").child(
 			SectionHeading::new(words.simnet_transactions())
-				.detail(transactions.len().to_string())
+				.detail(count.to_string())
 				.view(),
-		),
-	]);
+		)
+	}];
 	if transactions.is_empty() {
 		entries.push(aside(words.simnet_empty()));
 	}
 	for transaction in transactions.iter().rev() {
 		entries.push(transaction_row(game, transaction));
 	}
-	entries.push(
-		View().class("w-full pt-6").child(
-			Secondary::new(words.simnet_reset())
-				.detail(words.simnet_reset_detail())
-				.destructive()
-				.test_id("simnet-reset")
-				.on_press(move || game.overlay.set(Some(Overlay::ConfirmReset))),
-		),
-	);
+	let history = View().class("w-full gap-3").children(entries);
+	let activity = View()
+		.class(column)
+		.class("justify-between")
+		.child(history)
+		.child(
+			View().class("w-full pt-6").child(
+				Secondary::new(words.simnet_reset())
+					.detail(words.simnet_reset_detail())
+					.destructive()
+					.test_id("simnet-reset")
+					.on_press(move || game.overlay.set(Some(Overlay::ConfirmReset))),
+			),
+		);
 
 	View()
 		.class(format!("flex-1 min-h-screen w-full {}", class::VIGIL_BG))
@@ -145,27 +216,27 @@ fn simnet_page(player: &reapers_rules::PlayerState) -> Element {
 				View()
 					.class(format!(
 						"w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-2 pb-safe-offset-8 gap-3",
-						space::COLUMN_OUTER,
+						if wide {
+							2 * space::COLUMN_OUTER
+						} else {
+							space::COLUMN_OUTER
+						},
 						space::MARGIN
 					))
 					.child(
 						View()
-							.class("w-full flex-row items-center justify-between gap-3")
+							.class(
+								"w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1",
+							)
 							.child(BackButton::new().back_or_home())
 							.child(figure(
 								words.common_sol(&sol_amount(player.lamports())),
-								Step::S3.size(),
+								if wide { Step::S4 } else { Step::S3 }.size(),
 								PAPER,
 							)),
 					)
-					.child(label(words.simnet_overline(), Step::S2.size(), ASH))
-					.child(fitted_title(
-						words.simnet_title(),
-						measure(),
-						Step::S6,
-						PAPER,
-					))
-					.children(entries),
+					.child(heading)
+					.child(View().class(pair).child(addresses).child(activity)),
 			),
 		)
 }
@@ -345,7 +416,7 @@ pub fn transaction_sheet(game: Game, signature: &str) -> Element {
 			}
 			Some(SendState::Done(ref key, Err(ref reason))) if key == &transaction.signature => {
 				entries.push(wound_words(
-					body(
+					alert_body(
 						words.simnet_local_rpc_failure(reason),
 						Step::S3.size(),
 						WOUND,

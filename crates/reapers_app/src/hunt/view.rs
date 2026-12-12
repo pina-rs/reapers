@@ -2322,6 +2322,8 @@ fn practice_chooser(
 	choose: &Arc<dyn Fn(Option<GuestProject>) + Send + Sync>,
 ) -> Element {
 	let current = brief.guest;
+	// On phones the stray takes the first row and the guests share the
+	// second. At desktop width all three can sit at their natural widths.
 	let stray = Chip::new(words.hunt_practice_choice_stray(), current.is_none(), spot)
 		.test_id("hunt-practice-stray")
 		.on_press({
@@ -2332,7 +2334,8 @@ fn practice_chooser(
 					choose(None);
 				}
 			}
-		});
+		})
+		.class("max-sm:w-full sm:grow");
 
 	let mut choices = View().class("w-full flex-row flex-wrap gap-2").child(stray);
 	for (project, id) in [
@@ -2360,7 +2363,8 @@ fn practice_chooser(
 						choose(Some(project));
 					}
 				}
-			}),
+			})
+			.class("max-sm:flex-1 sm:grow text-center"),
 		);
 	}
 	let note = match current {
@@ -2373,7 +2377,11 @@ fn practice_chooser(
 		.test_id("hunt-practice-chooser")
 		.child(label(words.hunt_practice_choose(), Step::S2.size(), ASH))
 		.child(choices)
-		.child(crate::ui::aside(note).test_id("hunt-practice-simulation"))
+		.child(
+			crate::ui::aside(note)
+				.class("max-w-[424px]")
+				.test_id("hunt-practice-simulation"),
+		)
 }
 
 /// What stands between the player and the hunt: opaque vigil page with the
@@ -2458,12 +2466,15 @@ fn briefing(state: &HuntState, props: &HuntViewProps) -> Element {
 	// A practice always opens on a random stray, so the chooser is an
 	// optional turn rather than a step before the blade. A sighted hunt has
 	// no such choice and never receives one.
-	if brief.is_practice()
-		&& let Some(choose) = props.on_practice.clone()
-	{
-		column = column.child(practice_chooser(&*words, brief, spot, &choose));
+	if brief.is_practice() {
+		column = column.child(crate::ui::prose(words.hunt_safety()).class("max-w-[424px]"));
+		if let Some(choose) = &props.on_practice {
+			column = column.child(practice_chooser(&*words, brief, spot, choose));
+		}
+	} else {
+		column = column.child(crate::ui::aside(words.hunt_safety()));
 	}
-	column = column.child(crate::ui::aside(words.hunt_safety())).child(
+	column = column.child(
 		View()
 			.class("w-full gap-1 pt-1")
 			.child(

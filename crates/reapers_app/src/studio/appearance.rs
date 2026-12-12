@@ -125,6 +125,7 @@ pub fn appearance(specimen: &Specimen) -> Element {
 							format!("studio-class-{}", calling.name()),
 							Some(Box::new(move || act(move |s| s.choose_class(calling)))),
 						)
+						.class("w-[128px] grow")
 					})
 					.collect(),
 			),

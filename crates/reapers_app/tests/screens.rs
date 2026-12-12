@@ -519,6 +519,55 @@ fn a_refusal_is_explained_and_dismissed() {
 }
 
 #[test]
+fn the_primary_tabs_stay_visible_and_tappable_across_main_screens() {
+	let mut harness = Harness::sworn(15);
+	let tabs = [
+		("sanctum-tab", Route::Index),
+		("sanctum-vault", Route::Vault),
+		("sanctum-armory", Route::Armory),
+		("sanctum-codex", Route::Codex),
+		("sanctum-rifts", Route::Rifts),
+	];
+	// Resize the layout surface. The headless app's platform::viewport()
+	// still reports PHONE, so this exercises layout rather than host sizing.
+	for (width, height) in [
+		(320.0, 568.0),
+		(390.0, 844.0),
+		(869.0, 359.0),
+		(1280.0, 800.0),
+	] {
+		harness.tester.resize(width, height).unwrap();
+		harness.settle();
+		for (index, (_, route)) in tabs.iter().enumerate() {
+			assert_eq!(&harness.navigation.current(), route);
+			let mut previous_right = 0.0;
+			for (id, _) in &tabs {
+				let frame = harness
+					.tester
+					.find(&Finder::test_id(*id))
+					.unwrap_or_else(|error| panic!("{route:?} at {width}×{height}: {id}: {error}"))
+					.frame;
+				let right = frame.x + frame.width;
+				assert!(
+					frame.x >= previous_right - 0.5
+						&& right <= width + 0.5
+						&& frame.y >= -0.5
+						&& frame.y + frame.height <= height + 0.5,
+					"{route:?} at {width}×{height}: {id} overlaps or overflows: {frame:?}"
+				);
+				assert!(
+					frame.width >= 44.0 && frame.height >= 56.0,
+					"{route:?} at {width}×{height}: {id} has a small target: {frame:?}"
+				);
+				previous_right = right;
+			}
+			harness.tap(tabs[(index + 1) % tabs.len()].0);
+		}
+		assert_eq!(harness.navigation.current(), Route::Index);
+	}
+}
+
+#[test]
 fn every_screen_renders_for_a_bound_player() {
 	let mut harness = Harness::offline();
 	harness.take_oath();

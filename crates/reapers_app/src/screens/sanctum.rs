@@ -2,10 +2,8 @@
 //! far it has come, what it has taken and what is loose, and one way out
 //! into the hunt (the art bible, §9, `ui-sanctum.png`).
 //!
-//! The stage keeps the top of the screen and the reaper keeps the stage: no
-//! word is printed over the model. Below the floor stroke the page scrolls
-//! when it must (a short or turned phone); the primary and the tab bar stay
-//! where the hand finds them.
+//! The ledger sits below the stage or beside it when there is room. Both
+//! scroll together while the primary and the tab bar stay within reach.
 
 use leptoskit::prelude::*;
 use reapers_rules::PlayerState;
@@ -13,6 +11,8 @@ use reapers_rules::Progression;
 use reapers_rules::Sighting;
 use reapers_rules::Timestamp;
 
+use super::home::spread;
+use super::home::wide;
 use super::open;
 use crate::backend::KeeperKind;
 use crate::l10n::use_l10n;
@@ -73,15 +73,6 @@ const STAGE_HEIGHT_COMPACT: &str = "h-[44vh]";
 /// above the primary button.
 const STAGE_HEIGHT_CROWDED: &str = "h-[43vh]";
 
-/// The least the page under the stage keeps when nothing is loose on a
-/// portrait phone: enough for identity, Taken, and the empty-veil prompt
-/// with its `+` slot.
-const PAGE_LEAST: &str = "min-h-[224px]";
-
-/// The least the page keeps with several husks loose: room for them and the
-/// sentence naming them, which takes three lines for three long names.
-const PAGE_LEAST_CROWDED: &str = "min-h-[39vh]";
-
 /// A husk ghost's side (48 pt on the 4 pt grid, ≥ 44 pt touch target).
 const GHOST: u32 = 48;
 
@@ -105,9 +96,16 @@ pub fn page(player: &PlayerState) -> Element {
 		return View();
 	};
 
-	let (_, vh) = platform::viewport();
+	let (vw, vh) = platform::viewport();
+	// A short stage needs only 240 pt beside the full-width ledger. Keep
+	// the reaper at the top, level with the name, even on a long ledger.
+	let short_row = !wide() && vh < 560.0 && vw >= f64::from(space::COLUMN_OUTER + 240);
 	let crowded = !player.sightings().is_empty();
-	let stage_class = if vh < 560.0 {
+	let stage_class = if short_row {
+		"relative flex-1 min-w-0 self-start h-[180px] overflow-hidden".to_owned()
+	} else if wide() {
+		"relative flex-1 min-w-0 h-[64vh] max-h-[560px] overflow-hidden".to_owned()
+	} else if vh < 560.0 {
 		"relative w-full h-[180px] min-h-[180px] shrink-0 overflow-hidden".to_owned()
 	} else if crowded {
 		format!("relative w-full {STAGE_HEIGHT_CROWDED} min-h-[220px] shrink-0 overflow-hidden")
@@ -115,13 +113,6 @@ pub fn page(player: &PlayerState) -> Element {
 		format!("relative w-full {STAGE_HEIGHT_TALL} min-h-[240px] shrink-0 overflow-hidden")
 	} else {
 		format!("relative w-full {STAGE_HEIGHT_COMPACT} min-h-[220px] shrink-0 overflow-hidden")
-	};
-	let page_least = if vh < 560.0 {
-		"min-h-[128px]"
-	} else if !crowded {
-		PAGE_LEAST
-	} else {
-		PAGE_LEAST_CROWDED
 	};
 
 	let stage = View()
@@ -137,7 +128,7 @@ pub fn page(player: &PlayerState) -> Element {
 
 	let column = View()
 		.class(format!(
-			"w-full max-w-[{}px] self-center px-[{}px] pt-1 pb-4",
+			"w-full max-w-[{}px] self-center shrink-0 px-[{}px] pt-1 pb-4",
 			space::COLUMN_OUTER,
 			space::MARGIN
 		))
@@ -146,6 +137,12 @@ pub fn page(player: &PlayerState) -> Element {
 		.child(taken(player, light))
 		.child(loose(player, now))
 		.child(elsewhere(player));
+
+	let content = if short_row {
+		View().class("w-full flex-row").child(stage).child(column)
+	} else {
+		spread(stage, column)
+	};
 
 	// Keep the 3D stage inside one stable ScrollView across portrait and
 	// landscape so rotating the viewport never unmounts the WebGL2 canvas.
@@ -157,14 +154,14 @@ pub fn page(player: &PlayerState) -> Element {
 		.test_id("sanctum")
 		.child(
 			ScrollView()
-				.class(format!("flex-1 w-full {page_least}"))
+				.class("flex-1 min-h-0 w-full")
 				// The page opens at its top. The browser can hand this view the
 				// scroll the screen before it left (the oath, scrolled to its
 				// last button at a large text size); the offset is set once, so
 				// the player's own scrolling is left alone after.
 				.scroll_offset(leptoskit::native::ScrollOffset::new(0.0, 0.0))
 				.test_id("sanctum-menu")
-				.child(View().class("w-full").child(stage).child(column)),
+				.child(content),
 		);
 
 	screen = screen
@@ -211,7 +208,9 @@ pub fn page(player: &PlayerState) -> Element {
 /// 390-point phone). Waxing with the experience to the next level.
 fn lamp_behind(player: &PlayerState, light: Rgb) -> Element {
 	let (width, height) = platform::viewport();
-	let stage_height = if height >= 820.0 {
+	let stage_height = if wide() {
+		height as f32 * 0.64
+	} else if height >= 820.0 {
 		height as f32 * 0.46
 	} else if height >= 560.0 {
 		height as f32 * 0.44

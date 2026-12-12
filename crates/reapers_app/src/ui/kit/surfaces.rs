@@ -153,12 +153,12 @@ impl SectionHeading {
 	pub fn view(self) -> Element {
 		let seed = seed_for(&self.title);
 		let (title_ink, detail_ink) = match self.surface {
-			Surface::Vigil => (ASH, PAPER),
-			Surface::Paper => (RAISED, KEY),
+			Surface::Vigil => (PAPER, ASH),
+			Surface::Paper => (KEY, RAISED),
 		};
 		let mut header = View()
 			.class("w-full flex-row flex-wrap items-end justify-between gap-x-3 gap-y-1")
-			.child(section_label(&self.title, Step::S2.size(), title_ink));
+			.child(section_label(&self.title, Step::S3.size(), title_ink));
 		if let Some(detail) = self.detail {
 			header = header.child(figure(detail, Step::S2.size(), detail_ink));
 		}
@@ -222,15 +222,18 @@ impl StatRow {
 			Surface::Vigil => (ASH, PAPER),
 			Surface::Paper => (RAISED, KEY),
 		};
-		let mut val = figure(self.value, Step::S3.size(), value_ink);
-		if self.break_anywhere {
-			val = val.class("min-w-0");
-		}
+		// Give an address the whole measure, keeping every wrapped line
+		// flush with its label on both the ledger and a transaction sheet.
+		let layout = if self.break_anywhere {
+			"w-full gap-1"
+		} else {
+			"w-full flex-row flex-wrap items-end justify-between gap-x-4 gap-y-1"
+		};
 		let mut row = View().class("w-full gap-2 py-2").child(
 			View()
-				.class("w-full flex-row flex-wrap items-end justify-between gap-x-4 gap-y-1")
+				.class(layout)
 				.child(label(&self.name, Step::S2.size(), name_ink))
-				.child(val),
+				.child(figure(self.value, Step::S3.size(), value_ink).class("min-w-0")),
 		);
 		if self.ruled {
 			row = row.child(divider_on(self.surface, seed));
