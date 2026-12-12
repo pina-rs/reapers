@@ -32,6 +32,16 @@ use reapers_world::RoomSurvey;
 use super::headset;
 use super::pose::LivePose;
 
+/// The most pose samples a second a session asks the runtime for: the top of
+/// the pinned `leptoskit_xr`'s `SessionConfig::FRAME_RATES` (1 to 120). The
+/// hunt draws and aims from every frame it can; the rules still tick at
+/// their own fixed rate, and depth is read on its own slower schedule.
+#[cfg(any(
+	test,
+	all(target_arch = "wasm32", any(feature = "web", feature = "native"))
+))]
+const POSE_FRAME_RATE: u32 = 120;
+
 /// The supported XR sessions to try, in order, before falling back to drag.
 ///
 /// A solo hunt on a native headset prefers passthrough AR, which reads the
@@ -106,9 +116,11 @@ fn session_configs(
 		));
 	}
 
-	plans
-		.into_iter()
-		.map(|(mode, features)| SessionConfig::new(mode).prefer(features).frame_rate(30))
+	plans.into_iter().map(|(mode, features)| {
+		SessionConfig::new(mode)
+			.prefer(features)
+			.frame_rate(POSE_FRAME_RATE)
+	})
 }
 
 /// The trigger and squeeze levels across every tracked controller, and
@@ -453,7 +465,10 @@ mod platform {
 			return;
 		}
 		if let Ok(info) = session.configure(config).await {
-			shared.live.borrow_mut().camera = info.features.contains(Features::CAMERA_IMAGE);
+			let features = info.features;
+			let mut live = shared.live.borrow_mut();
+			live.camera = features.contains(Features::CAMERA_IMAGE);
+			live.can_read_depth = features.contains(Features::DEPTH);
 		}
 	}
 
@@ -490,7 +505,15 @@ mod platform {
 		// A headset draws the hunt's scene itself; a phone's session shows
 		// it in the hunt's own view and ignores this.
 		let _ = session.present(shared.scene).await;
-		shared.live.borrow_mut().camera = session.info().features.contains(Features::CAMERA_IMAGE);
+		{
+			let features = session.info().features;
+			let mut live = shared.live.borrow_mut();
+			live.camera = features.contains(Features::CAMERA_IMAGE);
+			// The runtime reports depth as a session feature when the phone
+			// measures it or when the depth model fills it in, so a practice
+			// knows to wait for a room before its first depth frame.
+			live.can_read_depth = features.contains(Features::DEPTH);
+		}
 		shared.active.set(true);
 		let mut planes = Vec::new();
 		let mut planes_revision = u64::MAX;
@@ -792,6 +815,7 @@ mod tests {
 	use leptoskit_xr::SessionConfig;
 
 	use super::FrameWait;
+	use super::POSE_FRAME_RATE;
 	use super::Shared;
 	use super::frame_or_wait;
 	use super::session_configs;
@@ -963,12 +987,37 @@ mod tests {
 
 		assert_eq!(
 			session_configs(true, false, offered, false).collect::<Vec<_>>(),
-			modes.map(|mode| SessionConfig::new(mode).prefer(features))
+			modes.map(|mode| {
+				SessionConfig::new(mode)
+					.prefer(features)
+					.frame_rate(POSE_FRAME_RATE)
+			})
 		);
 		assert_eq!(
 			session_configs(false, false, offered, false).collect::<Vec<_>>(),
-			[SessionConfig::new(Mode::Orientation).prefer(features)]
+			[SessionConfig::new(Mode::Orientation)
+				.prefer(features)
+				.frame_rate(POSE_FRAME_RATE)]
 		);
+	}
+
+	#[test]
+	fn sessions_ask_for_every_pose_the_runtime_can_offer() {
+		assert!(
+			SessionConfig::FRAME_RATES.contains(&POSE_FRAME_RATE),
+			"{POSE_FRAME_RATE} is in the pinned runtime's range"
+		);
+		assert_eq!(
+			POSE_FRAME_RATE,
+			*SessionConfig::FRAME_RATES.end(),
+			"the hunt asks for the fastest pose the runtime offers"
+		);
+		let offered = Capabilities::NONE.with(Mode::Orientation, Features::ALL);
+		let config = session_configs(false, false, offered, false)
+			.next()
+			.expect("rotation is supported");
+
+		assert_eq!(config.frame_rate, POSE_FRAME_RATE);
 	}
 
 	#[test]
@@ -988,10 +1037,10 @@ mod tests {
 							| Features::DEPTH
 							| Features::HIT_TEST
 					)
-					.frame_rate(30),
+					.frame_rate(POSE_FRAME_RATE),
 				SessionConfig::new(Mode::ImmersiveVr)
 					.prefer(Features::CONTROLLERS)
-					.frame_rate(30),
+					.frame_rate(POSE_FRAME_RATE),
 			]
 		);
 	}

@@ -747,16 +747,40 @@ pub trait Messages: Send + Sync {
 	fn hunt_practice_again(&self) -> &'static str;
 	/// `Longest run of hits`
 	fn hunt_practice_cadence(&self) -> &'static str;
+	/// `Ordinary stray`
+	fn hunt_practice_choice_stray(&self) -> &'static str;
+	/// `Practice opponent`
+	fn hunt_practice_choose(&self) -> &'static str;
 	/// `A stray, so nothing was gained and nothing was owed.`
 	fn hunt_practice_done(&self) -> &'static str;
+	/// `Practice against {project} on {chain}: a simulated {kind}, with no wallet`
+	fn hunt_practice_guest_action(&self, project: &str, chain: &str, kind: &str) -> String;
+	/// `Hunt {project} on {chain} again`
+	fn hunt_practice_guest_again(&self, project: &str, chain: &str) -> String;
+	/// `The stand-in was dispersed. Nothing was gained, and no wallet was used.`
+	fn hunt_practice_guest_done(&self) -> &'static str;
+	/// `{project} on {chain} · simulated {kind}`
+	fn hunt_practice_guest_identity(&self, project: &str, chain: &str, kind: &str) -> String;
+	/// `A guest, for practice`
+	fn hunt_practice_guest_label(&self) -> &'static str;
+	/// `{project} · {chain}`
+	fn hunt_practice_guest_name(&self, project: &str, chain: &str) -> String;
+	/// `A simulated {kind}. No wallet, no rewards.`
+	fn hunt_practice_guest_note(&self, kind: &str) -> String;
 	/// `Unbroken holds`
 	fn hunt_practice_holds(&self) -> &'static str;
 	/// `A stray is close. Rest the ring on the light and the stray will show itself.`
 	fn hunt_practice_how(&self) -> &'static str;
+	/// `aerial bird`
+	fn hunt_practice_kind_air(&self) -> &'static str;
+	/// `ground robot`
+	fn hunt_practice_kind_ground(&self) -> &'static str;
 	/// `A stray, for practice`
 	fn hunt_practice_label(&self) -> &'static str;
 	/// `Charges turned aside`
 	fn hunt_practice_parries(&self) -> &'static str;
+	/// `MekaVerse is the ground robot; Chikn is the aerial bird. Both are simulated, with no wallet and no rewards.`
+	fn hunt_practice_stray_note(&self) -> &'static str;
 	/// `It is down. Throw an orb.`
 	fn hunt_prompt_broken(&self) -> &'static str;
 	/// `The orb holds it. Wait.`
@@ -1415,6 +1439,8 @@ pub trait Messages: Send + Sync {
 	fn practice_scan_aim(&self) -> &'static str;
 	/// `Hold still. It is coming.`
 	fn practice_scan_hold(&self) -> &'static str;
+	/// `Frame a clear table edge and the floor, tilt down slightly, and hold still.`
+	fn practice_scan_room(&self) -> &'static str;
 	/// `Finding where you face. Point the phone at the room ahead.`
 	fn practice_scan_starting(&self) -> &'static str;
 	/// `The stray is close.`
@@ -3584,8 +3610,44 @@ impl Messages for En {
 		"Longest run of hits"
 	}
 
+	fn hunt_practice_choice_stray(&self) -> &'static str {
+		"Ordinary stray"
+	}
+
+	fn hunt_practice_choose(&self) -> &'static str {
+		"Practice opponent"
+	}
+
 	fn hunt_practice_done(&self) -> &'static str {
 		"A stray, so nothing was gained and nothing was owed."
+	}
+
+	fn hunt_practice_guest_action(&self, project: &str, chain: &str, kind: &str) -> String {
+		format!("Practice against {project} on {chain}: a simulated {kind}, with no wallet")
+	}
+
+	fn hunt_practice_guest_again(&self, project: &str, chain: &str) -> String {
+		format!("Hunt {project} on {chain} again")
+	}
+
+	fn hunt_practice_guest_done(&self) -> &'static str {
+		"The stand-in was dispersed. Nothing was gained, and no wallet was used."
+	}
+
+	fn hunt_practice_guest_identity(&self, project: &str, chain: &str, kind: &str) -> String {
+		format!("{project} on {chain} · simulated {kind}")
+	}
+
+	fn hunt_practice_guest_label(&self) -> &'static str {
+		"A guest, for practice"
+	}
+
+	fn hunt_practice_guest_name(&self, project: &str, chain: &str) -> String {
+		format!("{project} · {chain}")
+	}
+
+	fn hunt_practice_guest_note(&self, kind: &str) -> String {
+		format!("A simulated {kind}. No wallet, no rewards.")
 	}
 
 	fn hunt_practice_holds(&self) -> &'static str {
@@ -3596,12 +3658,24 @@ impl Messages for En {
 		"A stray is close. Rest the ring on the light and the stray will show itself."
 	}
 
+	fn hunt_practice_kind_air(&self) -> &'static str {
+		"aerial bird"
+	}
+
+	fn hunt_practice_kind_ground(&self) -> &'static str {
+		"ground robot"
+	}
+
 	fn hunt_practice_label(&self) -> &'static str {
 		"A stray, for practice"
 	}
 
 	fn hunt_practice_parries(&self) -> &'static str {
 		"Charges turned aside"
+	}
+
+	fn hunt_practice_stray_note(&self) -> &'static str {
+		"MekaVerse is the ground robot; Chikn is the aerial bird. Both are simulated, with no wallet and no rewards."
 	}
 
 	fn hunt_prompt_broken(&self) -> &'static str {
@@ -4879,6 +4953,10 @@ impl Messages for En {
 
 	fn practice_scan_hold(&self) -> &'static str {
 		"Hold still. It is coming."
+	}
+
+	fn practice_scan_room(&self) -> &'static str {
+		"Frame a clear table edge and the floor, tilt down slightly, and hold still."
 	}
 
 	fn practice_scan_starting(&self) -> &'static str {

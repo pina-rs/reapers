@@ -27,11 +27,22 @@ What that means, and does not:
 - **Nothing is licensed.** The research found no collection under an open licence. Naming a collection in an open prototype is one thing; shipping a game with it needs the agreement of whoever holds the rights, and for several of these that is a holders' DAO. The vault screen says in words that this is a simulation.
 - **Avoid list.** The research flags collections not to touch: copies of other people's work, ones tied to brands or real people, and ones that ended in fraud. Catalina Whale Mixer and Galactic Geckos were first choices here and were dropped on that evidence.
 
+## Guest projects are practice only
+
+Two projects from other chains sit in a typed practice catalogue beside the five Solana collections, MekaVerse on Ethereum and Chikn on Avalanche. Each entry is a name and a chain. The game calls no guest contract, reads no guest wallet and holds no real guest asset.
+
+The catalogue keeps every guest project out of the vault, wallet, market and rewards. It stores no price, mint or metadata from the real collection. A guest hunt borrows an existing Reapers creature. MekaVerse wears the Solarians robot and Chikn wears the Thugbirdz bird. `GuestProject::skin(seed)` picks one of that host collection's common or uncommon items deterministically from the seed, so the game and the server choose the same skin.
+
+The guest name never becomes an NFT id. `GuestProject` is separate from `NftCollection`, and `Nft::parse` knows neither guest name. No guest item is added to `market_listings`. The creatures are our own original artwork stand-ins and carry none of the guest project's art, traits or token data.
+
+A market snapshot presumes nothing. A zero-volume, near-floor market is evidence of quiet and grants no rights. Real integration would need the rights holder's agreement and verified ownership read from that project's own chain, with an explicit opt-in per chain. See [research/cross-chain-collections.md](research/cross-chain-collections.md) for the 2026-12-12 snapshots and every project screened and deferred.
+
 ## What is a stand-in
 
 | In the game | What it is today | Where it lives |
 | --- | --- | --- |
 | Collections | The five above, eight invented items each. | `NftCollection` in `crates/reapers_rules/src/nft_catalogue.rs` |
+| Guest practice | Two off-market projects, each wearing an existing Reapers creature, a Solarians robot or a Thugbirdz bird. No wallet, listing, reward or guest art. | `GuestProject` in `crates/reapers_rules/src/nft_catalogue.rs` |
 | An NFT's look | Three colours, an eye colour and one worn thing, drawn from a palette for its collection. | `NftLook` in `crates/reapers_rules/src/nft_look.rs` |
 | NFT pictures | 40 portraits rendered by Blender from our own models. | `art/blender/husks.py`, `assets/nfts/` |
 | Mint addresses | A string with the shape of a Solana address, derived from the item's id. It belongs to no account. | `Nft::mock_mint` |

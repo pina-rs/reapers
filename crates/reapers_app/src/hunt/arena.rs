@@ -123,8 +123,15 @@ pub struct Arena {
 	world_origin: Option<[f64; 3]>,
 	/// Where the platform last said the phone's eye is, in its space.
 	platform_eye: Option<[f64; 3]>,
-	/// Whether the scene is drawn over the camera's picture, from the
-	/// platform's own view of the room.
+	/// Whether the host draws the scene from the platform's own eye: a
+	/// phone's camera picture, a headset's tracked room, or a world-tracking
+	/// session. Anchors, the eye and the room's frame are read in the
+	/// platform's space then, and the scene's own camera no longer dives or
+	/// shakes.
+	platform_view: bool,
+	/// Whether the scene is drawn over the platform's camera picture. Only
+	/// an actual picture asks for [`Backdrop::Camera`]; a tracked headset or
+	/// a flat view keeps the scene's own transparent backdrop.
 	camera_picture: bool,
 }
 
@@ -142,8 +149,12 @@ impl Arena {
 	}
 
 	/// An arena under `key` for a husk of `vessel` dressed as `nft`, in a
-	/// fresh scene.
-	pub fn new(key: Key, vessel: Vessel, nft: &Nft, aspect: f64, camera_picture: bool) -> Self {
+	/// fresh scene. `platform_view` starts it drawn from the platform's own
+	/// eye, over its camera picture. A hunt starts without one, because no
+	/// session has opened yet; [`Self::set_platform_view`] and
+	/// [`Self::set_camera_picture`] follow the session once it reports where
+	/// the scene is and whether it has a picture.
+	pub fn new(key: Key, vessel: Vessel, nft: &Nft, aspect: f64, platform_view: bool) -> Self {
 		let audio = reactive_graph::owner::use_context::<crate::state::Game>();
 		if let Some(game) = audio {
 			game.prepare_effects();
@@ -152,7 +163,7 @@ impl Arena {
 		forget(key);
 		let scene = scene(key);
 		let ops = scene.ops();
-		light_hunt(ops, camera_picture);
+		light_hunt(ops, platform_view);
 		let rig = HuskRig::spawn(ops, vessel, nft);
 		scene.flush();
 		Self {
@@ -182,8 +193,65 @@ impl Arena {
 			room_anchor: None,
 			world_origin: None,
 			platform_eye: None,
-			camera_picture,
+			platform_view,
+			camera_picture: platform_view,
 		}
+	}
+
+	/// Reads the scene from the platform's own eye, or stops. A phone's
+	/// camera picture, a headset's passthrough or virtual room and a
+	/// world-tracking session all draw from where the player stands; a flat
+	/// view, a drag and a phone with only its rotation sensors do not.
+	///
+	/// Turning it off puts the fight back in the frame the scene's own
+	/// camera stands at, so a place the platform reported while it was
+	/// trusted is never left behind as a stale origin.
+	pub fn set_platform_view(&mut self, view: bool) {
+		if self.platform_view == view {
+			return;
+		}
+		self.platform_view = view;
+		if view {
+			return;
+		}
+		self.set_camera_picture(false);
+		self.fov = HUNT_FOV;
+		self.room_frame = None;
+		self.room_anchor = None;
+		self.world_origin = None;
+		self.platform_eye = None;
+		self.rig.set_origin([0.0; 3]);
+	}
+
+	/// Draws over the platform's camera picture, or stops. Only a session
+	/// that actually has the picture may ask for it: a native host treats a
+	/// scene asking for the camera as a camera view even when no frame
+	/// arrives, and draws it behind the page instead of compositing it with
+	/// the dome the hunt draws. A tracked headset keeps the transparent
+	/// backdrop.
+	pub fn set_camera_picture(&mut self, camera: bool) {
+		if camera {
+			self.set_platform_view(true);
+		}
+		if self.camera_picture == camera {
+			return;
+		}
+		self.camera_picture = camera;
+		self.scene.ops().push(Op::SetBackdrop(if camera {
+			Backdrop::Camera
+		} else {
+			Backdrop::Transparent
+		}));
+	}
+
+	/// Whether the scene is drawn over a camera's picture now.
+	pub const fn uses_camera_picture(&self) -> bool {
+		self.camera_picture
+	}
+
+	/// Whether the host draws the scene from the platform's own eye now.
+	pub const fn follows_platform_view(&self) -> bool {
+		self.platform_view
 	}
 
 	/// Where the phone points: the fight's (which may play itself), or the
@@ -236,14 +304,14 @@ impl Arena {
 	/// not follow the phone.
 	pub fn anchor(&mut self, position: [f64; 3]) {
 		self.platform_eye = Some(position);
-		if self.camera_picture && self.room_frame.is_none() && self.world_origin.is_none() {
+		if self.platform_view && self.room_frame.is_none() && self.world_origin.is_none() {
 			self.rig.set_origin(position.map(|value| value as f32));
 		}
 	}
 
 	/// Fixes an origin for positional tracking before a chart exists.
 	pub fn anchor_world(&mut self, position: [f64; 3]) {
-		if self.camera_picture && self.world_origin.is_none() && self.room_anchor.is_none() {
+		if self.platform_view && self.world_origin.is_none() && self.room_anchor.is_none() {
 			self.world_origin = Some(position);
 			self.rig.set_origin(position.map(|value| value as f32));
 		}
@@ -252,6 +320,7 @@ impl Arena {
 
 	/// Draws from the scene's own camera when practice leaves the room view.
 	pub(super) fn draw_without_room(&mut self) {
+		self.platform_view = false;
 		self.camera_picture = false;
 		self.fov = HUNT_FOV;
 		self.room_frame = None;
@@ -270,19 +339,15 @@ impl Arena {
 	/// scene's space. The husk then stands where the plan puts it in the room,
 	/// however the player moves, and the room's occlusion is measured from the
 	/// same place. A scene the game draws itself stands at the hunt's origin,
-	/// so only a camera's picture needs the phone's own.
+	/// so only a platform view needs the phone's own.
 	pub fn ground_in_room(&mut self, origin: [f64; 3]) {
 		let anchor = origin;
-		let origin = if self.camera_picture {
+		let origin = if self.platform_view {
 			origin.map(|value| value as f32)
 		} else {
 			[0.0; 3]
 		};
-		self.room_anchor = Some(if self.camera_picture {
-			anchor
-		} else {
-			[0.0; 3]
-		});
+		self.room_anchor = Some(if self.platform_view { anchor } else { [0.0; 3] });
 		self.room_frame = Some(origin);
 		self.rig.set_origin(origin);
 	}
@@ -309,7 +374,7 @@ impl Arena {
 
 	/// Projects a proposed practice room from the current camera eye.
 	pub(super) fn eye_in_room(&self, anchor: [f64; 3]) -> Vec3 {
-		let Some(eye) = self.platform_eye.filter(|_| self.camera_picture) else {
+		let Some(eye) = self.platform_eye.filter(|_| self.platform_view) else {
 			return Vec3::ZERO;
 		};
 
@@ -352,11 +417,11 @@ impl Arena {
 	}
 
 	/// Whether the arena draws its own picture of the world, so the dive
-	/// lens and the shake may move it: not over a camera's picture, which
+	/// lens and the shake may move it: not in a platform's own view, which
 	/// cannot zoom or shake with it, and not for a player who asks for less
 	/// motion.
 	fn moves_its_picture(&self) -> bool {
-		!self.camera_picture && !crate::platform::reduced_motion()
+		!self.platform_view && !crate::platform::reduced_motion()
 	}
 
 	/// The vertical field of view the world is drawn with now: narrowed by
@@ -697,6 +762,20 @@ mod tests {
 			.expect("a penguin on the market")
 	}
 
+	fn backdrops(arena: &Arena) -> Vec<Backdrop> {
+		arena
+			.scene
+			.sent()
+			.into_iter()
+			.filter_map(|op| {
+				match op {
+					Op::SetBackdrop(backdrop) => Some(backdrop),
+					_ => None,
+				}
+			})
+			.collect()
+	}
+
 	#[test]
 	fn a_moved_camera_eye_is_recorded_by_the_fight() {
 		let nft = penguin();
@@ -956,6 +1035,96 @@ mod tests {
 			Vec3::ZERO,
 			"and its marks are read from there, wherever the phone is"
 		);
+	}
+
+	#[test]
+	fn a_scene_without_a_camera_draws_its_own_transparent_picture() {
+		let nft = penguin();
+		let mut arena = Arena::new(HUNT, nft.collection.vessel(), &nft, 0.5, false);
+		arena.scene.flush();
+
+		assert!(!arena.uses_camera_picture());
+		assert_eq!(
+			backdrops(&arena),
+			[Backdrop::Transparent],
+			"a native host is never asked for a camera it has not opened"
+		);
+
+		// A place the platform reports before its picture arrives is not
+		// where the scene's own camera stands.
+		arena.anchor([1.4, 1.5, -2.0]);
+		arena.ground_in_room([1.0, 1.5, -2.0]);
+		assert_eq!(arena.rig.origin(), [0.0; 3]);
+		assert_eq!(arena.eye(), Vec3::ZERO);
+		assert_eq!(backdrops(&arena), [Backdrop::Transparent]);
+	}
+
+	#[test]
+	fn a_live_camera_feed_swaps_the_backdrop_and_a_lost_one_restores_the_origin() {
+		let nft = penguin();
+		let mut arena = Arena::new(HUNT, nft.collection.vessel(), &nft, 0.5, false);
+		arena.scene.flush();
+
+		arena.set_camera_picture(true);
+		arena.scene.flush();
+		assert!(arena.uses_camera_picture());
+		assert!(arena.follows_platform_view());
+		assert_eq!(backdrops(&arena), [Backdrop::Transparent, Backdrop::Camera]);
+
+		// The real AR hunt still places the husk around the phone.
+		arena.ground_in_room([1.0, 1.5, -2.0]);
+		arena.anchor([1.4, 1.5, -2.0]);
+		assert_eq!(arena.rig.origin(), [1.0, 1.5, -2.0]);
+		assert!(arena.eye().length() > 0.0);
+
+		arena.set_camera_picture(false);
+		arena.set_platform_view(false);
+		arena.scene.flush();
+		assert!(!arena.uses_camera_picture());
+		assert!(!arena.follows_platform_view());
+		assert_eq!(
+			backdrops(&arena),
+			[
+				Backdrop::Transparent,
+				Backdrop::Camera,
+				Backdrop::Transparent
+			]
+		);
+		assert_eq!(
+			arena.rig.origin(),
+			[0.0; 3],
+			"the fight is back at the scene's own camera"
+		);
+		assert_eq!(arena.eye(), Vec3::ZERO);
+
+		// A session that says the same thing again sends nothing.
+		let sent = arena.scene.sent().len();
+		arena.set_camera_picture(false);
+		arena.set_platform_view(false);
+		arena.scene.flush();
+		assert_eq!(arena.scene.sent().len(), sent);
+	}
+
+	#[test]
+	fn a_tracked_headset_draws_from_the_platform_without_a_camera_picture() {
+		let nft = penguin();
+		let mut arena = Arena::new(HUNT, nft.collection.vessel(), &nft, 0.5, false);
+		arena.scene.flush();
+
+		arena.set_platform_view(true);
+		arena.scene.flush();
+		assert!(arena.follows_platform_view());
+		assert!(!arena.uses_camera_picture());
+		assert_eq!(
+			backdrops(&arena),
+			[Backdrop::Transparent],
+			"passthrough and a virtual room never ask for a camera backdrop"
+		);
+
+		arena.ground_in_room([1.0, 1.5, -2.0]);
+		arena.anchor([1.4, 1.5, -2.0]);
+		assert_eq!(arena.rig.origin(), [1.0, 1.5, -2.0]);
+		assert!(arena.eye().length() > 0.0);
 	}
 
 	#[test]

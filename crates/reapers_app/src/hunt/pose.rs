@@ -66,6 +66,10 @@ enum WorldSource {
 }
 
 /// The phone's pose, wherever it comes from.
+#[allow(
+	clippy::struct_excessive_bools,
+	reason = "each is one independent fact the platform reported"
+)]
 #[derive(Clone, Debug, Default)]
 pub struct LivePose {
 	drag: DragPose,
@@ -91,6 +95,10 @@ pub struct LivePose {
 	pub eye_height: Option<f64>,
 	/// Whether the platform measures the room's depth.
 	pub depth: bool,
+	/// Whether the running session can give the room's depth, measured or
+	/// estimated. It is known when the session starts, before its first
+	/// depth frame arrives; a session with only a picture cannot.
+	pub can_read_depth: bool,
 	/// Where the platform says the phone is, in its own space, in metres.
 	pub position: Option<[f64; 3]>,
 	/// Whether the platform draws its camera's picture behind the hunt.
@@ -344,6 +352,7 @@ impl LivePose {
 		self.no_sensor();
 		self.fov = None;
 		self.depth = false;
+		self.can_read_depth = false;
 		if self.world == WorldSource::None {
 			self.position = None;
 		}
@@ -507,6 +516,7 @@ mod tests {
 		let mut live = LivePose {
 			fov: Some(1.05),
 			camera: true,
+			can_read_depth: true,
 			..LivePose::default()
 		};
 
@@ -515,6 +525,10 @@ mod tests {
 		assert_eq!(live.sensor(), Sensor::Missing);
 		assert_eq!(live.fov, Some(1.05), "the session may still start");
 		assert!(live.camera, "the camera picture is the session's");
+		assert!(
+			live.can_read_depth,
+			"the session may still read the room's depth"
+		);
 	}
 
 	#[test]
@@ -536,12 +550,14 @@ mod tests {
 		assert!(live.is_headset());
 		assert!(!live.sees_real_room(), "a virtual room is drawn, not seen");
 		live.camera = true;
+		live.can_read_depth = true;
 		assert!(live.sees_real_room());
 
 		live.lose_device();
 		assert_eq!(live.presentation(), Presentation::Flat);
 		assert!(!live.is_headset());
 		assert!(!live.camera);
+		assert!(!live.can_read_depth);
 	}
 
 	#[test]

@@ -99,6 +99,7 @@ pub use hunt::sigil::SigilEvent;
 pub use hunt::sigil::SigilLight;
 pub use hunt::sigil::SigilShape;
 pub use hunt::sigil::SigilTrace;
+pub use nft_catalogue::GuestProject;
 pub use nft_catalogue::LAMPORTS_PER_SOL;
 pub use nft_catalogue::Nft;
 pub use nft_catalogue::NftCollection;

@@ -11,6 +11,7 @@ use leptoskit::native::Live;
 use leptoskit::prelude::*;
 use reapers_rules::Art;
 use reapers_rules::EscapeCause;
+use reapers_rules::GuestProject;
 use reapers_rules::HuntEnd;
 use reapers_rules::HuntLoadout;
 use reapers_rules::HuntLog;
@@ -124,13 +125,15 @@ pub fn page(sighting_id: i64) -> Element {
 		seed: sighting.seed,
 		loadout: player.loadout(),
 		sighting_id: Some(sighting.id),
+		guest: None,
 	};
 	stage.set(Some(Stage::Fighting(brief)));
 	show(game, &Stage::Fighting(brief))
 }
 
 /// A practice hunt: a stray husk, the reaper's own strength, and nothing
-/// gained or lost.
+/// gained or lost. A guest project is the same hunt wearing an existing
+/// Reapers creature, with the guest's own name.
 pub fn practice() -> Element {
 	let game = Game::get();
 	let stage = stage();
@@ -140,44 +143,84 @@ pub fn practice() -> Element {
 	{
 		return show(game, &current);
 	}
-	let brief = stray(game.player().as_ref());
+	let brief = stray(game.player().as_ref(), None);
 	stage.set(Some(Stage::Fighting(brief)));
 	show(game, &Stage::Fighting(brief))
 }
 
+/// A practice seed: a practice decides nothing, so it needs no secure dice.
+fn practice_seed() -> i64 {
+	reapers_rules::mix_seed(&[platform::now().micros(), 0x5EED]) & 0xFFFF_FFFF
+}
+
+/// The reaper's own strength in a practice, or the borrowed loadout before
+/// the oath.
+fn practice_loadout(player: Option<&PlayerState>) -> HuntLoadout {
+	player
+		.filter(|player| player.oath_taken())
+		.map_or(HuntLoadout::BORROWED, PlayerState::loadout)
+}
+
 /// A stray for a practice hunt, drawn from the time: a practice decides
-/// nothing, so it needs no secure dice.
-fn stray(player: Option<&PlayerState>) -> HuntBrief {
-	let strays: Vec<_> = market_listings()
-		.into_iter()
-		.filter(|nft| nft.rarity() <= Rarity::Uncommon)
-		.collect();
-	let draw = reapers_rules::mix_seed(&[platform::now().micros(), 0x5EED]);
+/// nothing, so it needs no secure dice. `guest` chooses a cross-chain
+/// stand-in instead of a random stray, and never changes the books.
+fn stray(player: Option<&PlayerState>, guest: Option<GuestProject>) -> HuntBrief {
+	let seed = practice_seed();
+	let nft = if let Some(project) = guest {
+		project.skin(seed)
+	} else {
+		let strays: Vec<_> = market_listings()
+			.into_iter()
+			.filter(|nft| nft.rarity() <= Rarity::Uncommon)
+			.collect();
+		strays[(seed.unsigned_abs() as usize) % strays.len()]
+	};
 	HuntBrief {
-		nft: strays[(draw.unsigned_abs() as usize) % strays.len()],
-		seed: draw & 0xFFFF_FFFF,
-		loadout: player
-			.as_ref()
-			.filter(|player| player.oath_taken())
-			.map_or(HuntLoadout::BORROWED, |player| player.loadout()),
+		nft,
+		seed,
+		loadout: practice_loadout(player),
 		sighting_id: None,
+		guest,
 	}
 }
 
-fn show(game: Game, stage: &Stage) -> Element {
+/// The next round of the same practice: the same opponent and appearance,
+/// with a fresh seed. A practice never names a sighting, so nothing it does
+/// reaches the keeper.
+fn again(player: Option<&PlayerState>, previous: HuntBrief) -> HuntBrief {
+	HuntBrief {
+		nft: previous.nft,
+		seed: practice_seed(),
+		loadout: practice_loadout(player),
+		sighting_id: None,
+		guest: previous.guest,
+	}
+}
+
+fn show(game: Game, current: &Stage) -> Element {
 	game.play(Score::Hunt);
-	match *stage {
+	match *current {
 		Stage::Fighting(brief) => {
 			let on_difficulty = game
 				.flags
 				.testing_difficulty()
 				.then(|| Arc::new(move || game.cycle_difficulty()) as Arc<dyn Fn() + Send + Sync>);
+			// A practice may change opponent at its threshold. The new brief
+			// makes the hunt view start a fresh practice state; no camera is
+			// opened until the player raises the blade.
+			let on_practice = brief.is_practice().then(|| {
+				Arc::new(move |guest: Option<GuestProject>| {
+					let next = stray(game.player().as_ref(), guest);
+					self::stage().set(Some(Stage::Fighting(next)));
+				}) as Arc<dyn Fn(Option<GuestProject>) + Send + Sync>
+			});
 			let props = HuntViewProps {
 				brief,
 				difficulty: game.difficulty.get(),
 				autoplay: game.flags.autoplay,
 				on_finished: Arc::new(move |log, outcome| settle(game, brief, log, outcome)),
 				on_difficulty,
+				on_practice,
 			};
 			// With REAPERS_AUTOPLAY the rules' simulated player fights
 			// through the same view, and it reports as a player would.
@@ -315,10 +358,12 @@ fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 		HuntEnd::Absorbed(grade) => {
 			(
 				grade_name(&*words, grade).to_owned(),
-				if brief.is_practice() {
+				if brief.is_guest() {
+					words.hunt_practice_guest_done().to_owned()
+				} else if brief.is_practice() {
 					words.hunt_practice_done().to_owned()
 				} else {
-					words.hunt_absorbed(&brief.nft.title())
+					words.hunt_absorbed(&brief.title(&*words))
 				},
 			)
 		}
@@ -341,12 +386,13 @@ fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 		space::COLUMN_OUTER,
 		space::MARGIN
 	));
-	if absorbed && !brief.is_practice() {
+	if (absorbed && !brief.is_practice()) || brief.is_guest() {
+		let spent = absorbed && !brief.is_practice();
 		column = column.child(View().class("pb-2").aria_hidden(true).child(husk_portrait(
 			HuskPortraitProps {
 				nft: brief.nft,
 				size: 160,
-				spent: true,
+				spent,
 			},
 		)));
 	}
@@ -379,6 +425,16 @@ fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 		));
 	}
 	column = column.child(header).child(aside(detail));
+	if let Some(project) = brief.guest {
+		column = column.child(
+			aside(words.hunt_practice_guest_identity(
+				project.title(),
+				project.chain(),
+				brief.kind(&*words).unwrap_or_default(),
+			))
+			.test_id("hunt-practice-identity"),
+		);
+	}
 
 	if brief.is_practice() {
 		column = column.child(
@@ -487,7 +543,11 @@ fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 		}
 	}
 
-	let stray_nft = brief.nft;
+	let previous = *brief;
+	let again_label = match brief.guest {
+		Some(project) => words.hunt_practice_guest_again(project.title(), project.chain()),
+		None => words.hunt_practice_again().to_owned(),
+	};
 	let footer = if brief.is_practice() {
 		View()
 			.class(format!(
@@ -496,14 +556,11 @@ fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 				space::MARGIN
 			))
 			.child(
-				Primary::new(words.hunt_practice_again(), spot)
+				Primary::new(again_label, spot)
 					.test_id("hunt-practice-again")
 					.on_press(move || {
-						let again = HuntBrief {
-							nft: stray_nft,
-							..stray(game.player().as_ref())
-						};
-						stage().set(Some(Stage::Fighting(again)));
+						let next = again(game.player().as_ref(), previous);
+						stage().set(Some(Stage::Fighting(next)));
 					}),
 			)
 			.child(
@@ -529,4 +586,78 @@ fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 		.class(format!("flex-1 min-h-screen w-full {}", class::VIGIL_BG))
 		.child(ScrollView().class("flex-1 w-full").child(column))
 		.child(footer)
+}
+
+#[cfg(test)]
+mod tests {
+	use reapers_rules::Gait;
+	use reapers_rules::NftCollection;
+
+	use super::*;
+
+	#[test]
+	fn an_ordinary_practice_keeps_the_random_stray_default() {
+		let brief = stray(None, None);
+
+		assert!(brief.is_practice());
+		assert!(!brief.is_guest());
+		assert_eq!(brief.guest, None);
+		assert_eq!(brief.sighting_id, None);
+		assert!(brief.nft.rarity() <= Rarity::Uncommon);
+		assert_eq!(brief.loadout, HuntLoadout::BORROWED);
+	}
+
+	#[test]
+	fn a_guest_practice_names_its_project_and_wears_its_host_creature() {
+		for project in GuestProject::ALL {
+			let brief = stray(None, Some(project));
+			let collection = match project {
+				GuestProject::MekaVerse => NftCollection::Solarians,
+				GuestProject::Chikn => NftCollection::Thugbirdz,
+			};
+
+			assert_eq!(brief.guest, Some(project));
+			assert!(brief.is_practice());
+			assert!(brief.is_guest());
+			assert_eq!(
+				brief.sighting_id, None,
+				"a guest practice never reaches the keeper"
+			);
+			assert_eq!(brief.nft.collection, collection);
+			assert!(
+				matches!(
+					brief.nft.collection.vessel().gait(),
+					Gait::Ground | Gait::Air
+				),
+				"a guest fights a real ground or air husk"
+			);
+			assert_eq!(
+				brief.loadout,
+				HuntLoadout::BORROWED,
+				"before the oath a practice is fought with the borrowed loadout"
+			);
+		}
+	}
+
+	#[test]
+	fn a_guest_rematch_keeps_the_project_and_the_appearance_it_faces() {
+		for project in GuestProject::ALL {
+			let first = stray(None, Some(project));
+			let next = again(None, first);
+
+			assert_eq!(next.guest, Some(project));
+			assert_eq!(next.nft, first.nft, "the same stand-in comes back");
+			assert_eq!(next.sighting_id, None);
+			assert_eq!(next.loadout, first.loadout);
+		}
+	}
+
+	#[test]
+	fn the_ground_and_air_guests_keep_their_own_gait() {
+		let ground = stray(None, Some(GuestProject::MekaVerse));
+		let air = stray(None, Some(GuestProject::Chikn));
+
+		assert_eq!(ground.nft.collection.vessel().gait(), Gait::Ground);
+		assert_eq!(air.nft.collection.vessel().gait(), Gait::Air);
+	}
 }

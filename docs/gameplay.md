@@ -540,6 +540,12 @@ one idle reaper + 3 shades: sealed 0/8
 
 Why these five, and the hundred or so they were chosen from, is in [research/solana-collections.md](research/solana-collections.md).
 
+### Guest practice projects
+
+Two off-market guests can be practised against, MekaVerse (Ethereum) with the Solarians robot and Chikn (Avalanche) with the Thugbirdz bird. Each guest is a name and a chain. Its skin is one of the host collection's existing common or uncommon items, chosen deterministically from the seed, so the same seed always wears the same skin and both practice tiers can appear.
+
+Guest practice changes nothing else. No wallet, purchase, listing, codex entry or reward is added, and the guest name never becomes an NFT id. The five collections' market and rewards stay untouched. The creatures are our own original artwork stand-ins and carry no real guest asset. A zero-volume market is evidence of quiet and grants no rights. Real support would need the rights holder's agreement and verified ownership on that chain, opted in per chain. See [nfts.md](nfts.md#guest-projects-are-practice-only).
+
 ## Rifts
 
 A rift is a whole dead collection piled into one body. It takes a circle of four.
@@ -639,7 +645,7 @@ What it still does not know anywhere:
 
 ## What is simulated, and what is not built
 
-- **The NFTs.** The five collections are real ones from Solana's first wave. Nothing else about them is: no wallet, no mint, no chain, and the creatures are our own models. See [nfts.md](nfts.md).
+- **The NFTs.** The five collections are real ones from Solana's first wave. Nothing else about them is: no wallet, no mint, no chain, and the creatures are our own models. The two guest practice projects (MekaVerse and Chikn) are names only and add no wallet, listing, reward or real guest asset. See [nfts.md](nfts.md).
 - **Rifts are not fenced.** A rift knows where it stands and points everyone at it, but nothing stops a reaper in another city from joining the same circle, and nothing checks that a phone is where it says. Sharing one place to within centimetres needs a positioning service (ARCore's Geospatial API, or ARKit's), which the Seeker does not have.
 - **Rift reports are trusted.** A lone hunt is replayed on the server before it pays. A rift takes each reaper's word for the damage they dealt.
 - **Rifts have no cost and no cooldown.** That is why they pay like one epic husk and no better. Before launch they need a key, a cooldown or both.

@@ -2841,6 +2841,115 @@ mod tests {
 		shown
 	}
 
+	/// A husk the rules move sixty times a second, drawn at 120 Hz: every
+	/// rules tick is shown halfway as well as at its end, rising and falling
+	/// through a leap, and the leap lands where a 60 Hz display lands it.
+	#[test]
+	fn a_husk_at_120_hz_is_drawn_between_the_ticks_of_a_60_hz_leap() {
+		use reapers_rules::HuskMotionState;
+
+		const TICKS: u32 = 24;
+		const SUPPORT: f64 = -1.45;
+		const HEIGHT: f64 = 0.9;
+		// A parabola: up over the first half of the leap, down over the
+		// second, and back on the surface it left at both ends.
+		let leap = |tick: u32| {
+			let progress = f64::from(tick) / f64::from(TICKS);
+			let height = HEIGHT * 4.0 * progress * (1.0 - progress);
+			walker(HuskMotionState::Air, progress, SUPPORT + height, SUPPORT)
+		};
+		let scene = Scene::new(leptoskit::scene3d::SceneId(66));
+		let mut rig = rig_of(&scene, Vessel::Penguin);
+		rig.place(&leap(0));
+		rig.animate(&scene, 0.0, HuskMood::default(), HuskPlight::default());
+		scene.take_ops();
+		let sent_root = |scene: &Scene, rig: &HuskRig| {
+			scene
+				.take_ops()
+				.into_iter()
+				.find_map(|op| {
+					match op {
+						Op::SetTransform { node, transform } if node == rig.root => {
+							Some(transform.translation)
+						}
+						_ => None,
+					}
+				})
+				.expect("the root is sent every frame the husk moves")
+		};
+		let (mut rose, mut fell) = (false, false);
+		for tick in 1..=TICKS {
+			// The rules put it here once this tick; the display draws twice.
+			rig.place(&leap(tick));
+			let before = rig.drawn_place().0;
+			rig.animate(
+				&scene,
+				1.0 / 120.0,
+				HuskMood::default(),
+				HuskPlight::default(),
+			);
+			let halfway = rig.drawn_place().0;
+			assert_eq!(
+				sent_root(&scene, &rig),
+				halfway,
+				"the halfway frame is sent"
+			);
+			rig.animate(
+				&scene,
+				1.0 / 120.0,
+				HuskMood::default(),
+				HuskPlight::default(),
+			);
+			let endpoint = rig.drawn_place().0;
+			assert_eq!(sent_root(&scene, &rig), endpoint, "the tick's end is sent");
+			let movement = endpoint[1] - before[1];
+			assert!(movement.abs() > 1e-3, "tick {tick} did not move the husk");
+			rose |= movement > 0.0;
+			fell |= movement < 0.0;
+			let (low, high) = (before[1].min(endpoint[1]), before[1].max(endpoint[1]));
+			assert!(
+				(halfway[1] - before[1].midpoint(endpoint[1])).abs() < 1e-6,
+				"tick {tick}: {} is not halfway between {} and {}",
+				halfway[1],
+				before[1],
+				endpoint[1]
+			);
+			assert!(
+				halfway[1] > low && halfway[1] < high,
+				"tick {tick}: {} is not between {} and {}",
+				halfway[1],
+				before[1],
+				endpoint[1]
+			);
+		}
+		assert!(rose, "the leap rises");
+		assert!(fell, "the leap falls");
+		// The same leap drawn once a rules tick lands in the same place.
+		let mut sixty = rig_of(&scene, Vessel::Penguin);
+		sixty.place(&leap(0));
+		sixty.animate(&scene, 0.0, HuskMood::default(), HuskPlight::default());
+		for tick in 1..=TICKS {
+			sixty.place(&leap(tick));
+			sixty.animate(
+				&scene,
+				1.0 / 60.0,
+				HuskMood::default(),
+				HuskPlight::default(),
+			);
+		}
+		let landed = |rig: &HuskRig| rig.sent.expect("the husk was placed").0.translation;
+		assert_eq!(
+			landed(&rig),
+			landed(&sixty),
+			"120 Hz lands where 60 Hz does"
+		);
+		assert!(
+			(landed(&rig)[1] - SUPPORT as f32).abs() < 1e-6,
+			"the leap ends on its support: {}",
+			landed(&rig)[1]
+		);
+	}
+
 	#[cfg(not(target_arch = "wasm32"))]
 	#[test]
 	fn a_husk_moves_the_same_at_any_frame_rate() {

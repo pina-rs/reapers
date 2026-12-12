@@ -755,10 +755,11 @@ fn a_practice_hunt_fought_by_the_rules_own_player_ends_in_a_verdict() {
 }
 
 #[test]
-fn a_hunt_draws_its_overlay_no_more_than_thirty_times_a_second() {
+fn a_hunt_draws_its_overlay_at_most_once_a_frame() {
 	// The 3D moves on every frame the display draws; the 2D overlay, whose
-	// every drawing rebuilds the screen, is held to thirty a second however
-	// fast the frames come.
+	// every drawing rebuilds the screen, is drawn again whenever it changes
+	// and no more than once a frame. These frames come at the rules' sixty a
+	// second, so that is the most it may draw.
 	let mut harness = Harness::autoplay();
 	harness.open(Route::Practice);
 	harness.tap("hunt-begin");
@@ -772,7 +773,7 @@ fn a_hunt_draws_its_overlay_no_more_than_thirty_times_a_second() {
 	}
 	let drawn = reapers_app::hunt::view::drawn_count() - before;
 	assert!(drawn > 10, "the fight is drawn as it changes: {drawn}");
-	assert!(drawn <= 4 * 30 + 1, "{drawn} drawings in four seconds");
+	assert!(drawn <= 4 * 60 + 1, "{drawn} drawings in four seconds");
 }
 
 #[test]

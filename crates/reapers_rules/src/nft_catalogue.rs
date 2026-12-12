@@ -292,6 +292,68 @@ impl<'de> Deserialize<'de> for Nft {
 	}
 }
 
+/// The serials a guest practice skin may wear: the common and uncommon
+/// items of its host collection, and nothing rarer.
+const PRACTICE_SERIALS: [usize; 6] = [1, 2, 3, 4, 5, 6];
+
+/// A project from another chain that can be practised against, and never
+/// owned.
+///
+/// A guest project is an off-market label, not a collection: it has no
+/// wallet entry, listing, price, metadata or reward, and its name is never
+/// an [`Nft`] id. [`skin`](Self::skin) dresses a practice hunt in an existing
+/// Reapers creature instead, so the guest's identity stays separate from the
+/// item that fights. See docs/nfts.md and
+/// docs/research/cross-chain-collections.md.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[allow(missing_docs)]
+pub enum GuestProject {
+	MekaVerse,
+	Chikn,
+}
+
+named_enum!(GuestProject {
+	MekaVerse => "mekaVerse",
+	Chikn => "chikn",
+});
+
+impl GuestProject {
+	/// The project's name as its makers write it.
+	pub const fn title(self) -> &'static str {
+		match self {
+			Self::MekaVerse => "MekaVerse",
+			Self::Chikn => "Chikn",
+		}
+	}
+
+	/// The chain the real project lives on.
+	///
+	/// Practice itself touches no chain.
+	pub const fn chain(self) -> &'static str {
+		match self {
+			Self::MekaVerse => "Ethereum",
+			Self::Chikn => "Avalanche",
+		}
+	}
+
+	/// A deterministic practice skin: a common or uncommon item of the
+	/// existing Reapers collection whose creature stands in for the guest.
+	///
+	/// `MekaVerse` borrows the Solarians robot and `Chikn` the Thugbirdz
+	/// bird.
+	/// The same seed always chooses the same item, and the result is an
+	/// ordinary market item of its host collection, not a guest token.
+	pub fn skin(self, seed: i64) -> Nft {
+		let collection = match self {
+			Self::MekaVerse => NftCollection::Solarians,
+			Self::Chikn => NftCollection::Thugbirdz,
+		};
+		let mut random = SeededRandom::new(seed);
+
+		Nft::new(collection, random.pick(&PRACTICE_SERIALS))
+	}
+}
+
 /// Every NFT the stand-in market lists.
 pub fn market_listings() -> Vec<Nft> {
 	NftCollection::ALL

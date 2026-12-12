@@ -41,3 +41,39 @@ pub mod turn;
 pub mod viewmodel;
 #[cfg(test)]
 mod viewmodel_budget;
+
+/// The factor an Android hunt's scene is drawn smaller by, then scaled back
+/// up by its native view.
+pub const ANDROID_SCENE_SCALE: f64 = 1.5;
+
+/// The class of a 3D scene that covers its parent exactly.
+pub const FULL_SCENE_CLASS: &str = "absolute inset-0 w-full h-full";
+
+/// The class of a 3D scene drawn into a texture two thirds of the screen in
+/// each direction and scaled back over it. Android scales a view about its
+/// centre, so the inset and the scale cancel out.
+pub const ANDROID_SCENE_CLASS: &str =
+	"absolute left-[16.6667%] top-[16.6667%] w-[66.6667%] h-[66.6667%] scale-[1.5]";
+
+/// The class a hunt's 3D scene and the arms over it are drawn in: full screen
+/// everywhere but Android, where the GPU fills four ninths of the pixels and
+/// the native view scales the picture back up. The HUD beside them stays
+/// sharp.
+pub const fn scene_class() -> &'static str {
+	if cfg!(feature = "android") {
+		ANDROID_SCENE_CLASS
+	} else {
+		FULL_SCENE_CLASS
+	}
+}
+
+/// How much a scene's drag must be magnified to turn the view as the same
+/// finger would on screen: on Android the scene's own layout units are two
+/// thirds of the screen's, so a drag arrives 1.5 times shorter.
+pub const fn scene_drag_scale() -> f64 {
+	if cfg!(feature = "android") {
+		ANDROID_SCENE_SCALE
+	} else {
+		1.0
+	}
+}

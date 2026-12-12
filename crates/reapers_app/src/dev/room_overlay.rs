@@ -6,13 +6,18 @@
 //! checked to have become a surface on the phone.
 //!
 //! It is worked out once, when the fight begins, from the same
-//! [`RoomNav`] the hunt's husk walks; each render only places its points
-//! on the screen, as a handful of paths: one for every pen and colour, so
-//! that a room of a thousand spots costs a frame no more than a few lines.
-//! Like the drawn room, it has no words.
+//! [`RoomNav`] the hunt's husk walks; each render only places the points
+//! the view can see on the screen, as a handful of paths: one for every pen
+//! and colour, so that a room of a thousand spots costs a frame no more
+//! than a few lines. What is drawn is split into layers small enough for
+//! one native node, since the guest refuses props over 64 KiB. Like the
+//! drawn room, it has no words.
 
 use std::collections::BTreeMap;
 
+use leptoskit::native::vector::PathCommand;
+use leptoskit::native::vector::Point;
+use leptoskit::prelude::Color;
 use reapers_rules::HuntRules;
 use reapers_rules::RoomGrid;
 use reapers_rules::RoomNav;
@@ -162,25 +167,289 @@ impl RoomOverlay {
 		&mut self.strokes[index].points
 	}
 
-	/// Draws the overlay where it falls on the screen, as the eye that
-	/// draws the scene sees it.
-	pub fn draw(&self, sketch: &mut Sketch, lens: &Lens) {
+	/// The overlay as the layers it is drawn in, each a `Sketch` whose
+	/// paths stay inside one native node's property budget: only the marks
+	/// the view can see are kept, and they are cut into as many drawings as
+	/// their size needs.
+	pub fn layers(&self, lens: &Lens) -> Vec<Sketch> {
+		let mut layers = Layers::new(lens);
 		for stroke in &self.strokes {
-			let points: Vec<_> = stroke
-				.points
-				.iter()
-				.map(|point| point.and_then(|point| lens.place_point(point)))
-				.collect();
-			sketch.line_through(&points, stroke.tint, stroke.pen.alpha(), stroke.pen.width());
+			layers.stroke(
+				&stroke.points,
+				lens,
+				colour(stroke.tint, stroke.pen.alpha()),
+				stroke.pen.width(),
+			);
 		}
 		for (tint, points) in &self.spots {
-			sketch.dots(
+			layers.circles(
 				points.iter().filter_map(|&point| lens.place_point(point)),
-				2.5,
+				DOT_RADIUS,
 				colour(*tint, 0.9),
 			);
 		}
+		layers.finish()
 	}
+}
+
+/// The native guest refuses a node whose serialized props pass 64 KiB. A
+/// layer keeps this much of its drawing, leaving the drawing's own
+/// envelope and the node's classes room under the limit.
+const LAYER_BYTES: usize = 48 * 1024;
+/// What a path costs beyond its geometry: its data's quotes, its fill or
+/// stroke, and the braces around them.
+const PATH_BYTES: usize = 192;
+/// How far past the view a mark is kept before it is clipped away, so a
+/// line leaving the frame ends on a short coordinate rather than a far
+/// one.
+const CLIP_MARGIN: f64 = 16.0;
+/// How wide a spot is drawn.
+const DOT_RADIUS: f64 = 2.5;
+
+/// The view's screen rectangle, with [`CLIP_MARGIN`] round it, and how many
+/// bytes a coordinate clipped to it can take in a path's text.
+#[derive(Clone, Copy, Debug)]
+struct Bounds {
+	left: f64,
+	top: f64,
+	right: f64,
+	bottom: f64,
+	/// A space, a sign and the digits a rounded coordinate may need.
+	scalar: usize,
+}
+
+impl Bounds {
+	/// The bounds of `lens`, wide enough for every mark the view can show.
+	fn around(lens: &Lens) -> Self {
+		let left = -CLIP_MARGIN;
+		let top = -CLIP_MARGIN;
+		let right = lens.width.max(1.0) + CLIP_MARGIN;
+		let bottom = lens.height.max(1.0) + CLIP_MARGIN;
+		let far = right.max(bottom).max(-left).max(-top);
+		let mut digits = 1;
+		let mut limit = 10.0;
+		while far >= limit && digits < 9 {
+			digits += 1;
+			limit *= 10.0;
+		}
+		Self {
+			left,
+			top,
+			right,
+			bottom,
+			scalar: digits + 2,
+		}
+	}
+
+	/// Whether a dot of `radius` at `at` can show any part of itself in the
+	/// view. The clip bounds stand [`CLIP_MARGIN`] outside it.
+	fn shows(&self, at: (f64, f64), radius: f64) -> bool {
+		at.0 + radius >= self.left + CLIP_MARGIN
+			&& at.0 - radius <= self.right - CLIP_MARGIN
+			&& at.1 + radius >= self.top + CLIP_MARGIN
+			&& at.1 - radius <= self.bottom - CLIP_MARGIN
+	}
+}
+
+/// The layers of one overlay, begun when their size says so.
+struct Layers {
+	done: Vec<Sketch>,
+	current: Sketch,
+	/// The geometry and paths `current` holds, by the estimate below.
+	used: usize,
+	bounds: Bounds,
+}
+
+impl Layers {
+	fn new(lens: &Lens) -> Self {
+		Self {
+			done: Vec::new(),
+			current: Sketch::default(),
+			used: 0,
+			bounds: Bounds::around(lens),
+		}
+	}
+
+	fn finish(mut self) -> Vec<Sketch> {
+		self.flush();
+		self.done
+	}
+
+	fn flush(&mut self) {
+		if !self.current.is_empty() {
+			self.done.push(std::mem::take(&mut self.current));
+		}
+		self.used = 0;
+	}
+
+	/// The bytes a command with `points` coordinate pairs takes: its letter,
+	/// each pair with a space and a sign, and the space before the next.
+	fn geometry(&self, points: usize) -> usize {
+		1 + points * 2 * self.bounds.scalar + usize::from(points > 0)
+	}
+
+	/// Draws one stroke's run, split wherever the next layer has to begin.
+	/// The join point is repeated as the next run's move, so no gap shows.
+	fn polyline(&mut self, points: &[(f64, f64)], paint: Color, width: f64) {
+		if points.len() < 2 {
+			return;
+		}
+		let mut start = 0;
+		while start + 1 < points.len() {
+			let line = self.geometry(1);
+			let mut bytes = self.geometry(1) + line;
+			let mut end = start + 1;
+			while end + 1 < points.len() {
+				if bytes + line + PATH_BYTES > LAYER_BYTES {
+					break;
+				}
+				bytes += line;
+				end += 1;
+			}
+			if self.used > 0 && self.used + bytes + PATH_BYTES > LAYER_BYTES {
+				self.flush();
+			}
+			let mut commands = Vec::with_capacity(end - start + 1);
+			commands.push(PathCommand::MoveTo(screen_point(points[start])));
+			commands.extend(
+				points[start + 1..=end]
+					.iter()
+					.map(|&point| PathCommand::LineTo(screen_point(point))),
+			);
+			self.push(commands, bytes, None, Some((paint, width)));
+			start = end;
+		}
+	}
+
+	/// Draws circles at `centres`, in paths of as many as one layer holds.
+	fn circles(&mut self, centres: impl Iterator<Item = (f64, f64)>, radius: f64, paint: Color) {
+		let circle = self.geometry(1) + 4 * self.geometry(3) + self.geometry(0);
+		let mut commands = Vec::new();
+		let mut bytes = 0;
+		for at in centres {
+			if !self.bounds.shows(at, radius) {
+				continue;
+			}
+			if !commands.is_empty() && self.used + bytes + circle + PATH_BYTES > LAYER_BYTES {
+				self.push(std::mem::take(&mut commands), bytes, Some(paint), None);
+				bytes = 0;
+			}
+			Sketch::append_circle(&mut commands, at.0, at.1, radius);
+			bytes += circle;
+		}
+		self.push(commands, bytes, Some(paint), None);
+	}
+
+	fn push(
+		&mut self,
+		commands: Vec<PathCommand>,
+		bytes: usize,
+		fill: Option<Color>,
+		stroke: Option<(Color, f64)>,
+	) {
+		if commands.is_empty() {
+			return;
+		}
+		let bytes = bytes + PATH_BYTES;
+		if self.used > 0 && self.used + bytes > LAYER_BYTES {
+			self.flush();
+		}
+		self.used += bytes;
+		self.current.push_commands(commands, fill, stroke);
+	}
+
+	/// Draws a stroke's points, keeping the marks the view shows and the
+	/// runs between them, and starting a new run where the line leaves the
+	/// frame.
+	fn stroke(&mut self, points: &[Option<Vec3>], lens: &Lens, paint: Color, width: f64) {
+		let mut run: Vec<(f64, f64)> = Vec::new();
+		let mut previous: Option<(f64, f64)> = None;
+		for point in points {
+			let Some(at) = point.and_then(|point| lens.place_point(point)) else {
+				self.flush_run(&mut run, paint, width);
+				previous = None;
+				continue;
+			};
+			if let Some(from) = previous {
+				match clip_line(&self.bounds, from, at) {
+					Some((from, to)) => {
+						push_screen(&mut run, from);
+						push_screen(&mut run, to);
+					}
+					None => self.flush_run(&mut run, paint, width),
+				}
+			}
+			previous = Some(at);
+		}
+		self.flush_run(&mut run, paint, width);
+	}
+
+	fn flush_run(&mut self, run: &mut Vec<(f64, f64)>, paint: Color, width: f64) {
+		if run.len() >= 2 {
+			self.polyline(run, paint, width);
+		}
+		run.clear();
+	}
+}
+
+/// A projected point rounded to the whole screen unit a path is written in.
+fn screen_point((x, y): (f64, f64)) -> Point {
+	Point::new(pixel(x), pixel(y))
+}
+
+fn pixel(value: f64) -> f32 {
+	value.round() as f32
+}
+
+/// Adds `at` to `run` unless it rounds to the point already there.
+#[allow(
+	clippy::float_cmp,
+	reason = "both coordinates are rounded to whole units first"
+)]
+fn push_screen(run: &mut Vec<(f64, f64)>, at: (f64, f64)) {
+	let same = run
+		.last()
+		.is_some_and(|last| pixel(last.0) == pixel(at.0) && pixel(last.1) == pixel(at.1));
+	if !same {
+		run.push(at);
+	}
+}
+
+/// The part of the screen-space line from `from` to `to` inside `bounds`,
+/// or `None` when it lies wholly outside them.
+fn clip_line(
+	bounds: &Bounds,
+	from: (f64, f64),
+	to: (f64, f64),
+) -> Option<((f64, f64), (f64, f64))> {
+	let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+	let (mut low, mut high) = (0.0_f64, 1.0_f64);
+	for (direction, distance) in [
+		(-dx, from.0 - bounds.left),
+		(dx, bounds.right - from.0),
+		(-dy, from.1 - bounds.top),
+		(dy, bounds.bottom - from.1),
+	] {
+		if direction == 0.0 {
+			if distance < 0.0 {
+				return None;
+			}
+		} else {
+			let share = distance / direction;
+			if direction < 0.0 {
+				low = low.max(share);
+			} else {
+				high = high.min(share);
+			}
+			if low > high {
+				return None;
+			}
+		}
+	}
+	Some((
+		(from.0 + dx * low, from.1 + dy * low),
+		(from.0 + dx * high, from.1 + dy * high),
+	))
 }
 
 /// Outlines the cells of `cells` at `height` into `stroke`: every side of
@@ -259,6 +528,8 @@ fn runs(values: &mut [i64]) -> Vec<(i64, i64)> {
 
 #[cfg(test)]
 mod tests {
+	use leptoskit::prelude::Vector;
+	use leptoskit::prelude::ViewBox;
 	use reapers_world::ArPose;
 
 	use super::*;
@@ -268,6 +539,138 @@ mod tests {
 		let room = crate::dev::drawn_room::kitchen();
 		crate::dev::drawn_room::read_grid(&room, &mut grid);
 		grid.finish()
+	}
+
+	/// The lens of a phone held upright in a fight, seeing the room ahead.
+	fn phone() -> Lens {
+		Lens {
+			width: 390.0,
+			height: 844.0,
+			pose: ArPose::AHEAD,
+			fov: crate::hunt::arena::HUNT_FOV,
+			eye: Vec3::ZERO,
+		}
+	}
+
+	/// Every point a path command draws.
+	fn command_points(command: &PathCommand) -> Vec<Point> {
+		match *command {
+			PathCommand::MoveTo(point) | PathCommand::LineTo(point) => vec![point],
+			PathCommand::QuadTo { control, to } => vec![control, to],
+			PathCommand::CubicTo {
+				control1,
+				control2,
+				to,
+			} => vec![control1, control2, to],
+			PathCommand::Close => Vec::new(),
+		}
+	}
+
+	/// The props a native `Vector` sends for `paths`: what the guest holds
+	/// to its per-node property limit.
+	fn props_bytes(paths: Vec<leptoskit::native::vector::VectorPath>, lens: &Lens) -> usize {
+		let view_box =
+			ViewBox::new(0.0, 0.0, lens.width as f32, lens.height as f32).expect("the view's box");
+		let element = Vector(view_box).paths(paths);
+		serde_json::to_vec(&element.props)
+			.expect("props serialize")
+			.len()
+	}
+
+	/// The most a layer's props may take: the native guest's 64 KiB node
+	/// limit, with room for the node's own style and classes.
+	const NODE_BUDGET: usize = 60 * 1024;
+
+	/// A real Seeker crashed on this overlay in a virtual graveyard: the
+	/// whole room was one `Vector`, and its props passed the 64 KiB a
+	/// native node takes. Every layer now sent must stay under it, keep
+	/// its points on the phone, and still show the room's lines and culled
+	/// spots.
+	#[test]
+	fn every_layer_of_a_phones_overlay_fits_one_native_node() {
+		let plan = reapers_rules::HuntPlan::between(
+			-reapers_rules::radians(60.0),
+			reapers_rules::radians(60.0),
+		);
+		let graveyard = crate::hunt::virtual_room::VirtualRoom::for_plan(&plan);
+		let mut graveyard_lens = phone();
+		graveyard_lens.pose = ArPose::from_angles(plan.centre(), -0.25, 0.0);
+		let mut floor_lens = phone();
+		floor_lens.pose = ArPose::from_angles(plan.centre(), -0.9, 0.0);
+		let graveyard_grid = graveyard.grid().clone();
+		for (name, grid, lens) in [
+			("the drawn kitchen", grid(), phone()),
+			(
+				"the virtual graveyard",
+				graveyard_grid.clone(),
+				graveyard_lens,
+			),
+			("the virtual graveyard floor", graveyard_grid, floor_lens),
+		] {
+			let overlay = RoomOverlay::new(grid, Vessel::Penguin);
+			let spots: usize = overlay.spots.iter().map(|(_, points)| points.len()).sum();
+			let layers = overlay.layers(&lens);
+			assert!(!layers.is_empty(), "{name}: nothing is drawn");
+			let mut dots = 0;
+			let mut lines = false;
+			for layer in layers {
+				let paths = layer.into_paths();
+				dots += paths
+					.iter()
+					.filter(|path| path.fill_color().is_some() && path.stroke_style().is_none())
+					.map(|path| path.data().commands().len() / 6)
+					.sum::<usize>();
+				lines |= paths.iter().any(|path| path.stroke_style().is_some());
+				for path in &paths {
+					for command in path.data().commands() {
+						for point in command_points(command) {
+							assert!(
+								f64::from(point.x) >= -CLIP_MARGIN - DOT_RADIUS - 1.0
+									&& f64::from(point.x)
+										<= lens.width + CLIP_MARGIN + DOT_RADIUS + 1.0
+									&& f64::from(point.y) >= -CLIP_MARGIN - DOT_RADIUS - 1.0
+									&& f64::from(point.y)
+										<= lens.height + CLIP_MARGIN + DOT_RADIUS + 1.0,
+								"{name}: {point:?} is outside the phone"
+							);
+						}
+					}
+				}
+				let bytes = props_bytes(paths, &lens);
+				assert!(
+					bytes < NODE_BUDGET,
+					"{name}: a layer's props are {bytes} bytes, over the 60 KiB this leaves under the node limit"
+				);
+			}
+			assert!(lines, "{name}: the surfaces and leaps are not drawn");
+			assert!(dots > 0, "{name}: no spot is drawn");
+			assert!(dots < spots, "{name}: nothing is culled from {spots} spots");
+		}
+	}
+
+	/// A draw denser than a phone's own room still leaves every node under
+	/// the limit: the layers split where their bytes say, and every piece
+	/// holds its own props.
+	#[test]
+	fn a_dense_draw_is_split_at_the_node_limit() {
+		let lens = phone();
+		let mut drawing = Layers::new(&lens);
+		let points: Vec<(f64, f64)> = (0..6_000)
+			.map(|index| {
+				let step = f64::from(index);
+				((step * 37.0) % lens.width, (step * 61.0) % lens.height)
+			})
+			.collect();
+		drawing.polyline(&points, colour(ASH, 1.0), 1.0);
+		let layers = drawing.finish();
+		assert!(layers.len() > 1, "a dense draw is not split");
+		for layer in layers {
+			let bytes = props_bytes(layer.into_paths(), &lens);
+			assert!(
+				bytes < NODE_BUDGET,
+				"a layer's props are {bytes} bytes, over the 60 KiB this leaves under the node limit"
+			);
+		}
 	}
 
 	#[test]

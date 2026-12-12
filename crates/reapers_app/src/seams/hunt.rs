@@ -6,6 +6,7 @@ use leptoskit::prelude::*;
 use reapers_rules::Art;
 use reapers_rules::Difficulty;
 use reapers_rules::Feeding;
+use reapers_rules::GuestProject;
 use reapers_rules::HuntBot;
 use reapers_rules::HuntLoadout;
 use reapers_rules::HuntLog;
@@ -15,6 +16,8 @@ use reapers_rules::HuntSim;
 use reapers_rules::HuntStats;
 use reapers_rules::Nft;
 use reapers_rules::ReaperGift;
+
+use crate::l10n::Messages;
 
 /// What a hunt is played from: the Flutter `HuntBrief`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,11 +32,46 @@ pub struct HuntBrief {
 	/// The loose husk being hunted, or `None` for a practice hunt that leaves
 	/// the books alone.
 	pub sighting_id: Option<i64>,
+	/// The off-market project a guest practice wears: its name and chain
+	/// are the hunt's, and its [`skin`](GuestProject::skin) is only the
+	/// existing Reapers creature that fights. `None` for an ordinary stray
+	/// and for every sighted husk, which keeps its collection's name.
+	pub guest: Option<GuestProject>,
 }
 
 impl HuntBrief {
 	pub const fn is_practice(&self) -> bool {
 		self.sighting_id.is_none()
+	}
+
+	/// Whether this practice is named for a guest project rather than for
+	/// the Reapers collection whose creature stands in for it.
+	pub const fn is_guest(&self) -> bool {
+		self.guest.is_some()
+	}
+
+	/// The name the hunt shows: a guest's own project and chain, never the
+	/// Solana collection whose creature dresses it. Every other hunt keeps
+	/// the husk's title.
+	pub fn title(&self, words: &dyn Messages) -> String {
+		self.guest.map_or_else(
+			|| self.nft.title(),
+			|project| words.hunt_practice_guest_name(project.title(), project.chain()),
+		)
+	}
+
+	/// What a guest's borrowed creature is, in the player's words: a ground
+	/// robot or an aerial bird, never the host collection's name.
+	pub fn kind(&self, words: &dyn Messages) -> Option<&'static str> {
+		self.guest.map(|project| Self::kind_of(words, project))
+	}
+
+	/// What `project`'s borrowed creature is, in the player's words.
+	pub fn kind_of(words: &dyn Messages, project: GuestProject) -> &'static str {
+		match project {
+			GuestProject::MekaVerse => words.hunt_practice_kind_ground(),
+			GuestProject::Chikn => words.hunt_practice_kind_air(),
+		}
 	}
 }
 
@@ -106,6 +144,9 @@ pub struct HuntViewProps {
 	pub on_finished: Arc<dyn Fn(HuntLog, HuntOutcome) + Send + Sync>,
 	/// Moves on to the next testing difficulty, in a build that has one.
 	pub on_difficulty: Option<Arc<dyn Fn() + Send + Sync>>,
+	/// Chooses a practice's opponent: a guest project's stand-in, or an
+	/// ordinary stray. `None` for a sighted hunt, which has no such choice.
+	pub on_practice: Option<Arc<dyn Fn(Option<GuestProject>) + Send + Sync>>,
 }
 
 /// The rules' own careful player, fighting `brief` in the open at
@@ -145,4 +186,73 @@ pub fn autoplay_log(brief: &HuntBrief, difficulty: Difficulty) -> Option<(HuntLo
 /// has come apart, with the log the keeper replays.
 pub fn hunt_view(props: &HuntViewProps) -> Element {
 	crate::hunt::view::hunt_view(props)
+}
+
+#[cfg(test)]
+mod tests {
+	use reapers_rules::Gait;
+	use reapers_rules::GuestProject;
+	use reapers_rules::HuntLoadout;
+	use reapers_rules::market_listings;
+
+	use super::HuntBrief;
+	use crate::l10n::En;
+
+	fn guest(project: GuestProject) -> HuntBrief {
+		HuntBrief {
+			nft: project.skin(11),
+			seed: 11,
+			loadout: HuntLoadout::BORROWED,
+			sighting_id: None,
+			guest: Some(project),
+		}
+	}
+
+	#[test]
+	fn a_guest_practice_is_named_for_its_project_and_chain_not_its_skin() {
+		for project in GuestProject::ALL {
+			let brief = guest(project);
+			let title = brief.title(&En);
+
+			assert_eq!(
+				title,
+				format!("{} · {}", project.title(), project.chain()),
+				"the guest's own name carries its chain"
+			);
+			assert!(
+				!title.contains(brief.nft.collection.title()),
+				"the borrowed Solana skin is never named to the player: {title}"
+			);
+			assert!(brief.is_practice());
+			assert!(brief.is_guest());
+			assert_eq!(brief.sighting_id, None);
+		}
+	}
+
+	#[test]
+	fn a_guest_practice_keeps_the_borrowed_creatures_gait_and_kind() {
+		let ground = guest(GuestProject::MekaVerse);
+		let air = guest(GuestProject::Chikn);
+
+		assert_eq!(ground.nft.collection.vessel().gait(), Gait::Ground);
+		assert_eq!(air.nft.collection.vessel().gait(), Gait::Air);
+		assert_eq!(ground.kind(&En), Some("ground robot"));
+		assert_eq!(air.kind(&En), Some("aerial bird"));
+	}
+
+	#[test]
+	fn an_ordinary_practice_still_faces_a_stray_with_no_guest_identity() {
+		let stray = HuntBrief {
+			nft: market_listings()[0],
+			seed: 3,
+			loadout: HuntLoadout::BORROWED,
+			sighting_id: None,
+			guest: None,
+		};
+
+		assert!(stray.is_practice());
+		assert!(!stray.is_guest());
+		assert_eq!(stray.title(&En), stray.nft.title());
+		assert_eq!(stray.kind(&En), None);
+	}
 }

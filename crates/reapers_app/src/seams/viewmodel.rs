@@ -988,7 +988,7 @@ pub fn viewmodel_view(props: &ViewmodelProps) -> Element {
 		// screen around them says what is happening.
 		.child(
 			Scene3d(id)
-				.class("absolute inset-0 w-full h-full")
+				.class(crate::render::scene_class())
 				.aria_hidden(true),
 		)
 }

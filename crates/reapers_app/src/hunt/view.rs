@@ -15,6 +15,7 @@ use leptoskit::prelude::*;
 use reapers_rules::ClassPerk;
 use reapers_rules::Difficulty;
 use reapers_rules::Gait;
+use reapers_rules::GuestProject;
 use reapers_rules::HuntLog;
 use reapers_rules::HuntOutcome;
 use reapers_rules::HuntPlan;
@@ -88,6 +89,7 @@ use crate::theme::Step;
 use crate::theme::roman_numeral;
 use crate::ui::body;
 use crate::ui::figure;
+use crate::ui::kit::Chip;
 use crate::ui::kit::Slip;
 use crate::ui::label;
 
@@ -106,6 +108,16 @@ const PRACTICE_WAIT_SECONDS: f64 = 1.5;
 /// enough that a player who does not know the ritual sees the stray almost
 /// at once, long enough that a still phone fills it rather than flickering.
 const PRACTICE_HOLD_SECONDS: f64 = 0.35;
+/// How long a practice on a phone whose camera is reading the room waits
+/// for the first charted picture before it places the stray in the open
+/// room instead. The platform's orientation and its depth arrive far
+/// apart on a cold Seeker: after the app was stopped, four seconds passed
+/// with no depth at all, then the first look answered all 336 of its rays
+/// from estimated depth by about five seconds, at 200 to 312 ms a look.
+/// Seven seconds leaves that cold camera room to be charted without
+/// making a phone that reads no depth wait long, and a charted room ends
+/// the wait at once.
+const PRACTICE_GRID_WAIT_SECONDS: f64 = 7.0;
 /// A cold device can correct its heading after the first light starts filling.
 const PRACTICE_REHANG_SECONDS: f64 = 0.6;
 /// Ignore ordinary aiming corrections during the startup window.
@@ -145,13 +157,16 @@ const AUTOPLAY_ARC: f64 = reapers_rules::radians(80.0);
 /// How long a finished hunt waits, at most, for its husk to come apart
 /// before it is handed to the books.
 const LINGER_SECONDS: f64 = 2.4;
-/// The least time between two drawings of the screen's 2D overlay and HUD,
-/// in seconds. The 3D moves on every frame the display draws, but drawing
-/// the overlay again rebuilds the screen's whole tree: at a display's 60 to
-/// 120 frames a second that cost frames the 3D needed, so the overlay is
-/// drawn at most thirty times a second, as often as it was when the whole
-/// hunt ticked at that rate.
-const REDRAW_SECONDS: f64 = 1.0 / 30.0;
+/// The fastest the screen's 2D overlay and HUD are drawn: once a frame on a
+/// display of up to 120 frames a second. The 3D moves on every frame the
+/// display draws, but drawing the overlay again rebuilds the screen's whole
+/// tree, so it is kept to the display's own cadence and never more than
+/// this. A frame that comes sooner than this after the last drawing is not
+/// lost: the time it saved is kept toward the next one, so a display whose
+/// frames jitter either side of 120 Hz still draws every one rather than
+/// every other one. A change made while no drawing is due is drawn on the
+/// first frame that is, because its fingerprint still differs.
+const REDRAW_SECONDS: f64 = 1.0 / 120.0;
 
 /// Where a hunt has got to.
 #[derive(Clone, Debug, PartialEq)]
@@ -214,6 +229,9 @@ pub struct HuntState {
 	seconds: f64,
 	/// Seconds spent finding a pose to hang the sigil or tracing in practice.
 	acquiring_for: f64,
+	/// Seconds a camera-read practice has spent waiting for the first
+	/// picture of the room before it admits a cue in the open room.
+	acquiring_grid_for: f64,
 	/// Whether the sigil was hung from the drag because the platform had
 	/// not answered. If it answers before a light has begun to fill, the
 	/// first light is hung again where the player now faces.
@@ -235,13 +253,19 @@ pub struct HuntState {
 	drawn: RwSignal<u64>,
 	/// What was last drawn, so a still screen is not drawn again.
 	fingerprint: u64,
-	/// When the screen was last drawn, in the view's seconds.
-	redrawn_at: f64,
+	/// Display seconds saved toward the next drawing, at most two
+	/// [`REDRAW_SECONDS`]: enough to keep a display's jitter around 120 Hz
+	/// from halving the overlay's cadence, and no more, so a stall cannot
+	/// burst a run of drawings.
+	redraw_credit: f64,
 	/// The view's size in layout units.
 	pub size: (f64, f64),
 	/// The room drawn by hand the hunt is played in, with
 	/// `REAPERS_DRAWN_ROOM`.
 	room: Option<reapers_world::DrawnRoom>,
+	/// The drawn room's pictures still to read, one a tick, so that
+	/// opening a hunt never reads all ten in the one callback.
+	drawn_scan: Option<crate::dev::drawn_room::Scan>,
 	/// The graveyard's own stone, when no camera is reading a room: the
 	/// altar and step a walker crosses, and the same stone drawn over the
 	/// printed graveyard.
@@ -353,14 +377,17 @@ impl HuntState {
 	fn new(props: &HuntViewProps) -> Self {
 		let size = platform::viewport();
 		let game = reactive_graph::owner::use_context::<crate::state::Game>();
-		// The native apps ask for the camera's picture behind the hunt; with
-		// no session to give it, it draws as the browser's does.
+		// The hunt draws its own transparent picture until a live session
+		// reports the camera's. A native build must not ask for the camera's
+		// backdrop before there is a frame: the host then treats the scene as
+		// a camera view and draws it behind the page, husk and all, while the
+		// HUD and the drawn room still show.
 		let mut arena = Arena::new(
 			HUNT,
 			props.brief.nft.collection.vessel(),
 			&props.brief.nft,
 			size.0 / size.1,
-			cfg!(feature = "native"),
+			false,
 		);
 		arena.height = size.1;
 		arena.spot = if game.is_some() {
@@ -407,6 +434,7 @@ impl HuntState {
 			banner: None,
 			seconds: 0.0,
 			acquiring_for: 0.0,
+			acquiring_grid_for: 0.0,
 			sigil_on_drag: false,
 			practice: None,
 			practice_rehung: false,
@@ -418,9 +446,10 @@ impl HuntState {
 			ticking: false,
 			drawn: crate::ui::lasting(|| RwSignal::new(0)),
 			fingerprint: 0,
-			redrawn_at: f64::NEG_INFINITY,
+			redraw_credit: 0.0,
 			size,
 			room: crate::dev::drawn_room::room(),
+			drawn_scan: None,
 			terrain: None,
 			headset_ground: None,
 			headset_cues: None,
@@ -441,6 +470,7 @@ impl HuntState {
 		self.shared.done.set(true);
 		self.shared.controls.borrow_mut().release();
 		self.camera.abandon();
+		self.drawn_scan = None;
 	}
 
 	/// Keeps what this practice has taught, unless it played itself.
@@ -511,6 +541,42 @@ impl HuntState {
 				.borrow()
 				.as_ref()
 				.is_some_and(|grid| grid.frames() > 0)
+	}
+
+	/// Whether this practice is on a phone whose camera is on, whose session
+	/// can read the room's depth, and whose first picture has not arrived
+	/// yet. Only a ground husk walks the grid, and only a camera reads one:
+	/// a room drawn by hand, a headset's virtual room, a drag, the browser
+	/// and a phone with only a picture place their stray at once. The
+	/// session's depth is known when it opens, before its first depth frame
+	/// arrives, so the wait starts with the orientation it races.
+	fn practice_waits_for_grid(&self) -> bool {
+		let live = self.shared.live.borrow();
+		self.brief.is_practice()
+			&& !self.autoplay
+			&& self.started
+			&& self.room.is_none()
+			&& self.brief.nft.collection.vessel().gait() == Gait::Ground
+			&& self.shared.active.get()
+			&& live.camera
+			&& live.can_read_depth
+			&& !self.has_real_room()
+	}
+
+	/// Whether a waiting practice has waited long enough for a picture that
+	/// never came. A frame's share of a second is not exact, so a wait that
+	/// is a rounding short of its bound has ended.
+	fn practice_grid_wait_over(&self) -> bool {
+		self.acquiring_grid_for + 1e-6 >= PRACTICE_GRID_WAIT_SECONDS
+	}
+
+	/// Whether a camera practice is still inside its wait for the room's
+	/// first charted picture. A charted room, or the wait running out, ends
+	/// it at once.
+	fn waiting_for_camera_room(&self) -> bool {
+		self.stage == Stage::Aligning
+			&& self.practice_waits_for_grid()
+			&& !self.practice_grid_wait_over()
 	}
 
 	/// The stone to draw now: nothing over a camera's picture or a headset's
@@ -584,35 +650,22 @@ impl HuntState {
 		// A new reading starts its own frame: the first picture it accepts
 		// places the room.
 		self.shared.room_frame.set(None);
-		// A room drawn by hand is read whole at once, as if the platform had
-		// seen all of it.
-		*self.shared.survey.borrow_mut() = Some(
-			self.room
-				.as_ref()
-				.map_or_else(|| RoomSurvey::new(vessel), |room| room.survey(vessel)),
-		);
+		// A room drawn by hand is read a picture at a time in `tick`, through
+		// the same survey pass the camera's own pictures take. Reading all ten
+		// here exhausted the Wasm guest's fuel on a phone, so opening a hunt
+		// only starts the scan.
+		let survey = RoomSurvey::new(vessel);
+		let grid = (vessel.gait() == Gait::Ground).then(RoomGridBuilder::new);
+		self.drawn_scan = self.room.as_ref().map(crate::dev::drawn_room::scan);
+		*self.shared.survey.borrow_mut() = Some(survey);
 		// A husk that walks reads the room cell by cell as well, to walk
 		// across its furniture. One that flies keeps to its own air.
-		*self.shared.grid.borrow_mut() = (vessel.gait() == Gait::Ground).then(|| {
-			let mut grid = RoomGridBuilder::new();
-			if let Some(room) = &self.room {
-				crate::dev::drawn_room::read_grid(room, &mut grid);
-			}
-			grid
-		});
-		if self.autoplay {
-			// A hunt that plays itself has no sigil to trace. A drawn room
-			// has its furniture straight ahead, so that is where its hunt is;
-			// a walker in the graveyard keeps to the lane ahead too.
-			let plan = if self.room.is_some() {
-				self.shared
-					.survey
-					.borrow()
-					.as_ref()
-					.map_or(HuntPlan::OPEN, |survey| {
-						survey.plan_within(0.0, AUTOPLAY_ARC)
-					})
-			} else if vessel.gait() == Gait::Ground && self.graveyard_allowed() {
+		*self.shared.grid.borrow_mut() = grid;
+		if self.autoplay && self.drawn_scan.is_none() {
+			// A hunt that plays itself has no sigil to trace. A walker in
+			// the graveyard keeps to the lane ahead. A drawn room is fought
+			// in once its ten pictures have been read, a tick at a time.
+			let plan = if vessel.gait() == Gait::Ground && self.graveyard_allowed() {
 				HuntPlan::between(-AUTOPLAY_ARC, AUTOPLAY_ARC)
 			} else {
 				HuntPlan::OPEN
@@ -622,6 +675,33 @@ impl HuntState {
 		}
 		self.stage = Stage::Aligning;
 		self.acquiring_for = 0.0;
+		self.acquiring_grid_for = 0.0;
+	}
+
+	/// Reads the drawn room's next picture into the survey and walking grid,
+	/// the way the camera's own pictures arrive. Answers whether it took one;
+	/// the tick after the tenth lets the hunt past, to fight in what they
+	/// charted or to hang its sigil there.
+	fn read_drawn_picture(&mut self) -> bool {
+		if self.stage != Stage::Aligning {
+			return false;
+		}
+		let Some(scan) = self.drawn_scan.as_mut() else {
+			return false;
+		};
+		let Some(picture) = scan.next() else {
+			self.drawn_scan = None;
+			return false;
+		};
+		if scan.is_done() {
+			self.drawn_scan = None;
+		}
+		let mut survey = self.shared.survey.borrow_mut();
+		if let Some(survey) = survey.as_mut() {
+			let mut grid = self.shared.grid.borrow_mut();
+			survey.add_with_grid(&picture, grid.as_mut());
+		}
+		true
 	}
 
 	/// Records the question for dispatch after releasing the hunt's borrow.
@@ -917,6 +997,16 @@ impl HuntState {
 			return false;
 		}
 
+		// Orientation can arrive before the camera's first picture. Freezing
+		// the cue on the unscanned plan would keep the stray out of the room
+		// the phone is about to read, so a ground practice on a live camera
+		// waits a bounded moment for that first picture. Once a cue is
+		// admitted, it stays where it was put.
+		if self.waiting_for_camera_room() {
+			self.practice = Some(cue);
+			return false;
+		}
+
 		self.admit_practice(cue, follows);
 		true
 	}
@@ -968,6 +1058,7 @@ impl HuntState {
 		// Nothing pressed while the sigil was traced may fire the first shot
 		// or hold ORB into the fight.
 		self.shared.controls.borrow_mut().release();
+		self.drawn_scan = None;
 		// Read before the room is taken: a practice's plan may already
 		// carry a grid the camera read.
 		let graveyard = self.graveyard_allowed();
@@ -1072,6 +1163,12 @@ impl HuntState {
 	}
 
 	fn can_skip(&self) -> bool {
+		// The camera may take seconds to chart its first room, so the way in
+		// is offered from the first frame of that wait rather than after
+		// ten seconds of pointing at a light that is not there yet.
+		if self.waiting_for_camera_room() {
+			return true;
+		}
 		match &self.stage {
 			Stage::Aligning | Stage::Tracing(_) if self.brief.is_practice() => {
 				self.acquiring_for > SKIP_AFTER
@@ -1128,6 +1225,51 @@ impl HuntState {
 		self.engage(sim.plan().clone());
 	}
 
+	/// Follows the session's own view. A camera's backdrop is only wanted
+	/// while a session actually has its picture: a native host draws a scene
+	/// that asks for one behind the page when no frame arrives, which hides
+	/// the husk while the HUD and the drawn room stay visible. A headset's
+	/// own tracked room still draws from the platform's eye without asking
+	/// for a camera picture. A practice that left the room for a drag keeps
+	/// its own picture too.
+	fn follow_platform_view(&mut self) {
+		let active = self.shared.active.get();
+		let camera_picture =
+			active && self.practice_drag.is_none() && self.shared.live.borrow().camera;
+		let platform_view = {
+			let live = self.shared.live.borrow();
+			active
+				&& self.practice_drag.is_none()
+				&& (live.camera
+					|| live.presentation().is_headset()
+					|| live.world_tracking().is_some())
+		};
+		self.arena.set_platform_view(platform_view);
+		self.arena.set_camera_picture(camera_picture);
+	}
+
+	/// Moves the view on by `delta`: the platform's pose, the arena's lens
+	/// and eye, and a practice's own drag.
+	fn advance_view(&mut self, delta: f64) {
+		let mut live = self.shared.live.borrow_mut();
+		live.advance(delta);
+
+		if let Some(drag) = &mut self.practice_drag {
+			drag.advance(delta);
+		} else {
+			if let Some(fov) = live.fov {
+				self.arena.fov = fov;
+			}
+			if let Some(position) = live.position {
+				if live.world_tracking() == Some(true) {
+					self.arena.anchor_world(position);
+				} else {
+					self.arena.anchor(position);
+				}
+			}
+		}
+	}
+
 	fn tick(&mut self, delta: f64) -> Option<camera::Query> {
 		#[cfg(test)]
 		let size = self.size_override.unwrap_or_else(platform::viewport);
@@ -1138,29 +1280,38 @@ impl HuntState {
 		self.arena.height = self.size.1;
 		self.seconds += delta;
 		let camera_query = self.poll_camera();
-		{
-			let mut live = self.shared.live.borrow_mut();
-			live.advance(delta);
-
-			if let Some(drag) = &mut self.practice_drag {
-				drag.advance(delta);
-			} else {
-				if let Some(fov) = live.fov {
-					self.arena.fov = fov;
-				}
-				if let Some(position) = live.position {
-					if live.world_tracking() == Some(true) {
-						self.arena.anchor_world(position);
-					} else {
-						self.arena.anchor(position);
-					}
-				}
-			}
-		}
+		self.follow_platform_view();
+		self.advance_view(delta);
 		let live_pose = self.view_pose();
+		// A hand-drawn room is read one picture a frame, through the same
+		// survey pass the camera's own pictures take. Reading the ten at once
+		// in `start_hunt` exhausted the Wasm guest's fuel on a phone. The
+		// tick that takes the tenth only reads; the next fights in the room
+		// it charted when the hunt plays itself, or hangs the sigil there as
+		// any other hunt does.
+		if self.read_drawn_picture() {
+			return camera_query;
+		}
+		if self.autoplay && self.stage == Stage::Aligning && self.room.is_some() {
+			let plan = self
+				.shared
+				.survey
+				.borrow()
+				.as_ref()
+				.map_or(HuntPlan::OPEN, |survey| {
+					survey.plan_within(0.0, AUTOPLAY_ARC)
+				});
+
+			self.engage(plan);
+			self.redraw_if_changed(delta);
+			return camera_query;
+		}
 		let practice = self.brief.is_practice();
 		if self.stage == Stage::Aligning || practice && matches!(self.stage, Stage::Tracing(_)) {
 			self.acquiring_for += delta;
+		}
+		if self.waiting_for_camera_room() {
+			self.acquiring_grid_for += delta;
 		}
 		let mut hung = false;
 		if self.stage == Stage::Aligning {
@@ -1232,24 +1383,29 @@ impl HuntState {
 			self.banner = None;
 		}
 		self.update_headset(live_pose);
-		self.redraw_if_changed();
+		self.redraw_if_changed(delta);
 		camera_query
 	}
 
-	/// Draws the screen again when something changed, but never sooner than
-	/// [`REDRAW_SECONDS`]: a change that comes too soon after the last
-	/// drawing is drawn on the first frame after the wait, because its
-	/// fingerprint still differs. A frame that falls a rounding short of the
-	/// wait counts as waited.
-	fn redraw_if_changed(&mut self) {
-		let fingerprint = self.fingerprint();
-		if fingerprint != self.fingerprint
-			&& self.seconds - self.redrawn_at >= REDRAW_SECONDS - 1e-6
-		{
-			self.fingerprint = fingerprint;
-			self.redrawn_at = self.seconds;
-			self.drawn.update(|drawn| *drawn += 1);
+	/// Draws the screen again when something changed, once a display frame up
+	/// to [`REDRAW_SECONDS`]. The fingerprint is not computed until a drawing
+	/// is due. A drawing spends one interval of credit, and a frame that took
+	/// longer leaves the rest toward the next one, so jitter around 120 Hz
+	/// does not halve the drawings. A change made while nothing is due is
+	/// drawn on the first frame that is, because its fingerprint still
+	/// differs.
+	fn redraw_if_changed(&mut self, delta: f64) {
+		self.redraw_credit = (self.redraw_credit + delta.max(0.0)).min(REDRAW_SECONDS * 2.0);
+		if self.redraw_credit + 1e-6 < REDRAW_SECONDS {
+			return;
 		}
+		let fingerprint = self.fingerprint();
+		if fingerprint == self.fingerprint {
+			return;
+		}
+		self.fingerprint = fingerprint;
+		self.redraw_credit = (self.redraw_credit - REDRAW_SECONDS).min(REDRAW_SECONDS);
+		self.drawn.update(|drawn| *drawn += 1);
 	}
 
 	/// Puts the headset's marks and virtual stone in the scene. A panel's
@@ -1444,6 +1600,7 @@ impl HuntState {
 		});
 		practice_direction.hash(&mut hasher);
 		self.can_skip().hash(&mut hasher);
+		self.waiting_for_camera_room().hash(&mut hasher);
 		self.unseen_practice_place().is_some().hash(&mut hasher);
 		if let Stage::Tracing(trace) = &self.stage {
 			(trace.caught(), quantum(trace.fill())).hash(&mut hasher);
@@ -1528,8 +1685,10 @@ impl HuntState {
 
 	fn gesture(&mut self, gesture: Gesture) {
 		// Three view-heights of drag turn the view through its own field of
-		// view: the Flutter `_LookAround`.
-		let per_unit = self.arena.fov / self.size.1 * 3.0;
+		// view: the Flutter `_LookAround`. On Android the scene's own layout
+		// units are two thirds of the screen's, so its drag arrives that much
+		// shorter and is scaled back before it turns the view.
+		let per_unit = self.arena.fov / self.size.1 * 3.0 * crate::render::scene_drag_scale();
 		let mut live = self.shared.live.borrow_mut();
 		let look = self.practice_drag.as_mut().unwrap_or(&mut live);
 		super::controls::steer(gesture, look, per_unit, self.arena.controller.as_mut());
@@ -1607,7 +1766,10 @@ fn hunt_for(props: &HuntViewProps) -> Rc<RefCell<HuntState>> {
 }
 
 /// The room behind a hunt's marks. A real room the platform shows or reads
-/// is never drawn over; only a drawn room by hand prints on top of it.
+/// is never drawn over; only a drawn room by hand prints on top of it. The
+/// developer's grid is not part of it: it is drawn in its own layers, so a
+/// room of a thousand marks never grows the room's props past the native
+/// guest's per-node limit.
 fn room_sketch(state: &HuntState, lens: &Lens, real_room: bool) -> Sketch {
 	let mut sketch = Sketch::default();
 	if !real_room {
@@ -1618,11 +1780,6 @@ fn room_sketch(state: &HuntState, lens: &Lens, real_room: bool) -> Sketch {
 	}
 	if let Some(room) = &state.room {
 		crate::dev::drawn_room::draw(&mut sketch, lens, room);
-	}
-	if state.stage == Stage::Fighting
-		&& let Some(overlay) = &state.overlay
-	{
-		overlay.draw(&mut sketch, lens);
 	}
 	sketch
 }
@@ -1644,12 +1801,24 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 	let mut root = View()
 		.class(frame_class(real_room))
 		.test_id("hunt-view")
-		.child(sketch.into_view(state.size.0, state.size.1))
-		.child(
-			Scene3d(state.arena.scene.id())
-				.class("absolute inset-0 w-full h-full")
-				.aria_hidden(true),
+		.child(sketch.into_view(state.size.0, state.size.1));
+	// The developer's room overlay is drawn in its own layers, over the
+	// room and under the husk, so no one node carries a whole dense room.
+	if state.stage == Stage::Fighting
+		&& let Some(overlay) = &state.overlay
+	{
+		root = root.children(
+			overlay
+				.layers(&lens)
+				.into_iter()
+				.map(|layer| layer.into_view(state.size.0, state.size.1)),
 		);
+	}
+	root = root.child(
+		Scene3d(state.arena.scene.id())
+			.class(crate::render::scene_class())
+			.aria_hidden(true),
+	);
 	if state.stage == Stage::Fighting {
 		if let Some(controller) = &state.arena.controller {
 			root = root.child(husk_ring(&lens, controller.sim()));
@@ -1790,7 +1959,7 @@ fn fighting(state: &HuntState) -> Element {
 		.and_then(|teacher| teacher.prompt(controller.sim()));
 	let shown = status(
 		&*words,
-		&state.brief.nft.title(),
+		&state.brief.title(&*words),
 		controller.sim(),
 		&Telling {
 			turn_speed: pose.turn_speed,
@@ -2022,6 +2191,12 @@ fn aligning_line(words: &dyn Messages, state: &HuntState) -> &'static str {
 	if practice && drag && live.world_tracking().is_some() {
 		return words.hunt_tracking_pause();
 	}
+	// A camera practice's room is not read yet. Neither level nor a find
+	// direction is true while the phone waits for its first picture: the
+	// walker wants the floor and an edge in view, tilted down a little.
+	if practice && state.waiting_for_camera_room() {
+		return words.practice_scan_room();
+	}
 	if practice && !drag && !practice_heading_usable(lens.pose.forward) {
 		return words.practice_find_level();
 	}
@@ -2058,8 +2233,13 @@ fn place_trace(direction: Vec3) -> SigilTrace {
 impl HuntState {
 	/// What is drawn while the light is not yet hung: the ring that comes
 	/// into register as the phone comes level, and, once it is, the way to
-	/// where the light will hang.
+	/// where the light will hang. A camera practice waiting for its first
+	/// picture draws neither: its cue is a transient guess, and the panel
+	/// asks for the floor and an edge instead of a level hold.
 	fn guide(&self, marks: &mut Sketch, lens: &Lens) {
+		if self.waiting_for_camera_room() {
+			return;
+		}
 		level_guide(marks, lens, self.arena.spot);
 		if let Some(cue) = &self.practice
 			&& practice_heading_usable(lens.pose.forward)
@@ -2131,6 +2311,71 @@ const fn rarity_pips(rarity: reapers_rules::Rarity) -> u8 {
 	}
 }
 
+/// The compact opponent chooser inside a practice briefing: an ordinary
+/// stray, or one of the off-market guest projects, each named for its own
+/// chain and simulated creature. Choosing one starts a fresh practice
+/// state; the blade still has to be raised before a camera is asked for.
+fn practice_chooser(
+	words: &dyn Messages,
+	brief: HuntBrief,
+	spot: crate::theme::Rgb,
+	choose: &Arc<dyn Fn(Option<GuestProject>) + Send + Sync>,
+) -> Element {
+	let current = brief.guest;
+	let stray = Chip::new(words.hunt_practice_choice_stray(), current.is_none(), spot)
+		.test_id("hunt-practice-stray")
+		.on_press({
+			let choose = choose.clone();
+
+			move || {
+				if current.is_some() {
+					choose(None);
+				}
+			}
+		});
+
+	let mut choices = View().class("w-full flex-row flex-wrap gap-2").child(stray);
+	for (project, id) in [
+		(GuestProject::MekaVerse, "hunt-practice-mekaverse"),
+		(GuestProject::Chikn, "hunt-practice-chikn"),
+	] {
+		let selected = current == Some(project);
+		choices = choices.child(
+			Chip::new(
+				words.hunt_practice_guest_name(project.title(), project.chain()),
+				selected,
+				spot,
+			)
+			.accessibility_label(words.hunt_practice_guest_action(
+				project.title(),
+				project.chain(),
+				HuntBrief::kind_of(words, project),
+			))
+			.test_id(id)
+			.on_press({
+				let choose = choose.clone();
+
+				move || {
+					if !selected {
+						choose(Some(project));
+					}
+				}
+			}),
+		);
+	}
+	let note = match current {
+		Some(project) => words.hunt_practice_guest_note(HuntBrief::kind_of(words, project)),
+		None => words.hunt_practice_stray_note().to_owned(),
+	};
+
+	View()
+		.class("w-full gap-2")
+		.test_id("hunt-practice-chooser")
+		.child(label(words.hunt_practice_choose(), Step::S2.size(), ASH))
+		.child(choices)
+		.child(crate::ui::aside(note).test_id("hunt-practice-simulation"))
+}
+
 /// What stands between the player and the hunt: opaque vigil page with the
 /// husk's portrait and rarity pips, tactical summary rows, a collapsible
 /// step-by-step guide so the primary button is never buried, and a pinned
@@ -2155,6 +2400,41 @@ fn briefing(state: &HuntState, props: &HuntViewProps) -> Element {
 	};
 	let title_room = (crate::ui::kit::measure() - 80.0).max(160.0);
 
+	let mut names = View()
+		.class("flex-1 min-w-0 gap-1")
+		.child(label(
+			if brief.is_guest() {
+				words.hunt_practice_guest_label()
+			} else if brief.is_practice() {
+				words.hunt_practice_label()
+			} else {
+				words.hunt_sighted_label()
+			},
+			Step::S2.size(),
+			ASH,
+		))
+		.child(
+			crate::ui::fitted_title(
+				brief.title(&*words),
+				title_room,
+				Step::S7,
+				crate::theme::PAPER,
+			)
+			.test_id("hunt-briefing-title"),
+		);
+	let mut detail = View()
+		.class("flex-row items-center gap-2")
+		.child(crate::ui::kit::pips(rarity_pips(brief.nft.rarity()), seed))
+		.child(label(
+			crate::lookups::rarity_name(&*words, brief.nft.rarity()),
+			Step::S1.size(),
+			ASH,
+		));
+	if let Some(kind) = brief.kind(&*words) {
+		detail = detail.child(label(kind, Step::S1.size(), ASH));
+	}
+	names = names.child(detail);
+
 	let mut column = View()
 		.class(format!(
 			"w-full max-w-[{}px] self-center px-[{}px] pt-safe-offset-2 pb-6 gap-4",
@@ -2172,55 +2452,35 @@ fn briefing(state: &HuntState, props: &HuntViewProps) -> Element {
 						spent: false,
 					},
 				)))
-				.child(
-					View()
-						.class("flex-1 min-w-0 gap-1")
-						.child(label(
-							if brief.is_practice() {
-								words.hunt_practice_label()
-							} else {
-								words.hunt_sighted_label()
-							},
-							Step::S2.size(),
-							ASH,
-						))
-						.child(crate::ui::fitted_title(
-							brief.nft.title(),
-							title_room,
-							Step::S7,
-							crate::theme::PAPER,
-						))
-						.child(
-							View()
-								.class("flex-row items-center gap-2")
-								.child(crate::ui::kit::pips(rarity_pips(brief.nft.rarity()), seed))
-								.child(label(
-									crate::lookups::rarity_name(&*words, brief.nft.rarity()),
-									Step::S1.size(),
-									ASH,
-								)),
-						),
-				),
-		)
-		.child(crate::ui::aside(words.hunt_safety()))
-		.child(
-			View()
-				.class("w-full gap-1 pt-1")
-				.child(
-					crate::ui::kit::StatRow::new(
-						words.vault_ward(),
-						brief.nft.rarity().ward().to_string(),
-					)
-					.view(),
-				)
-				.child(
-					crate::ui::kit::StatRow::new(
-						words.oath_weapon(),
-						crate::lookups::weapon_name(&*words, brief.loadout.weapon.kind),
-					)
-					.view(),
-				),
+				.child(names),
 		);
+
+	// A practice always opens on a random stray, so the chooser is an
+	// optional turn rather than a step before the blade. A sighted hunt has
+	// no such choice and never receives one.
+	if brief.is_practice()
+		&& let Some(choose) = props.on_practice.clone()
+	{
+		column = column.child(practice_chooser(&*words, brief, spot, &choose));
+	}
+	column = column.child(crate::ui::aside(words.hunt_safety())).child(
+		View()
+			.class("w-full gap-1 pt-1")
+			.child(
+				crate::ui::kit::StatRow::new(
+					words.vault_ward(),
+					brief.nft.rarity().ward().to_string(),
+				)
+				.view(),
+			)
+			.child(
+				crate::ui::kit::StatRow::new(
+					words.oath_weapon(),
+					crate::lookups::weapon_name(&*words, brief.loadout.weapon.kind),
+				)
+				.view(),
+			),
+	);
 
 	let mut guide_section = View().class("w-full").child(
 		crate::ui::kit::Row::new(words.hunt_how_title())
@@ -2308,6 +2568,8 @@ fn briefing(state: &HuntState, props: &HuntViewProps) -> Element {
 
 #[cfg(test)]
 mod tests {
+	use leptoskit::scene3d::Backdrop;
+	use leptoskit::scene3d::Op;
 	use reactive_graph::owner::Owner;
 	use reapers_rules::Vec3;
 	use reapers_world::ArPose;
@@ -2349,11 +2611,13 @@ mod tests {
 				seed: 7,
 				loadout: HuntLoadout::BORROWED,
 				sighting_id: Some(1),
+				guest: None,
 			},
 			difficulty: Difficulty::default(),
 			autoplay: false,
 			on_finished: Arc::new(|_, _| {}),
 			on_difficulty: None,
+			on_practice: None,
 		})
 	}
 
@@ -2365,11 +2629,13 @@ mod tests {
 				seed,
 				loadout: HuntLoadout::BORROWED,
 				sighting_id: None,
+				guest: None,
 			},
 			difficulty: Difficulty::default(),
 			autoplay: false,
 			on_finished: Arc::new(|_, _| {}),
 			on_difficulty: None,
+			on_practice: None,
 		})
 	}
 
@@ -2381,6 +2647,20 @@ mod tests {
 			state.camera = Gate::new(true);
 		}
 		hunt
+	}
+
+	fn backdrops(hunt: &HuntState) -> Vec<Backdrop> {
+		hunt.arena
+			.scene
+			.sent()
+			.into_iter()
+			.filter_map(|op| {
+				match op {
+					Op::SetBackdrop(backdrop) => Some(backdrop),
+					_ => None,
+				}
+			})
+			.collect()
 	}
 
 	#[test]
@@ -2413,6 +2693,7 @@ mod tests {
 						autoplay: false,
 						on_finished: Arc::new(|_, _| {}),
 						on_difficulty: None,
+						on_practice: None,
 					})
 				})
 			},
@@ -2719,6 +3000,7 @@ mod tests {
 			autoplay: false,
 			on_finished: Arc::new(|_, _| {}),
 			on_difficulty: None,
+			on_practice: None,
 		};
 
 		let second = hunt_for(&props);
@@ -2748,6 +3030,242 @@ mod tests {
 	}
 
 	#[test]
+	fn a_practice_briefing_offers_both_guests_the_stray_and_a_way_to_choose() {
+		use leptoskit_testing::Finder;
+		use leptoskit_testing::WidgetTester;
+
+		let project = GuestProject::Chikn;
+		let brief = HuntBrief {
+			nft: project.skin(7),
+			seed: 7,
+			loadout: HuntLoadout::BORROWED,
+			sighting_id: None,
+			guest: Some(project),
+		};
+		let picks = Arc::new(std::sync::Mutex::new(Vec::new()));
+		let recorded = picks.clone();
+		let on_practice: Arc<dyn Fn(Option<GuestProject>) + Send + Sync> =
+			Arc::new(move |project| {
+				recorded.lock().expect("the picks").push(project);
+			});
+		let offered = on_practice.clone();
+		let owner = Owner::new();
+		let mut tester = WidgetTester::new(
+			move || {
+				owner.with(|| {
+					crate::l10n::L10n::new(&[]).provide();
+					hunt_view(&HuntViewProps {
+						brief,
+						difficulty: Difficulty::default(),
+						autoplay: false,
+						on_finished: Arc::new(|_, _| {}),
+						on_difficulty: None,
+						on_practice: Some(offered.clone()),
+					})
+				})
+			},
+			390.0,
+			844.0,
+		)
+		.expect("the practice mounts");
+
+		assert!(
+			tester
+				.find(&Finder::test_id("hunt-practice-chooser"))
+				.is_ok()
+		);
+		assert!(tester.find(&Finder::test_id("hunt-practice-stray")).is_ok());
+		assert!(
+			tester
+				.find(&Finder::test_id("hunt-practice-mekaverse"))
+				.is_ok()
+		);
+		assert!(tester.find(&Finder::test_id("hunt-practice-chikn")).is_ok());
+		assert!(
+			tester
+				.find(&Finder::test_id("hunt-practice-simulation"))
+				.is_ok(),
+			"the chooser says the guests are simulated stand-ins"
+		);
+		assert!(
+			tester
+				.find(&Finder::text(
+					"A simulated aerial bird. No wallet, no rewards.",
+				))
+				.is_ok(),
+			"the selected guest's note says what it is and that nothing is owed"
+		);
+		assert!(
+			tester.find(&Finder::text("Chikn · Avalanche")).is_ok(),
+			"the selected guest keeps its project and chain in the briefing"
+		);
+		assert!(
+			tester.find(&Finder::text(brief.nft.title())).is_err(),
+			"the borrowed Solana skin is never printed to the player\n{}",
+			tester.tree()
+		);
+
+		// The selected guest is already the practice; choosing it changes
+		// nothing. The other choices are one press away.
+		tester
+			.tap(&Finder::test_id("hunt-practice-chikn"))
+			.expect("the selected guest is pressable");
+		tester.pump();
+		assert!(picks.lock().expect("the picks").is_empty());
+		tester
+			.tap(&Finder::test_id("hunt-practice-stray"))
+			.expect("the stray is offered");
+		tester
+			.tap(&Finder::test_id("hunt-practice-mekaverse"))
+			.expect("MekaVerse is offered");
+		tester.pump();
+		assert_eq!(
+			*picks.lock().expect("the picks"),
+			[None, Some(GuestProject::MekaVerse)]
+		);
+	}
+
+	#[test]
+	fn a_stray_practice_briefing_names_both_guest_gaits_before_any_is_chosen() {
+		use leptoskit_testing::Finder;
+		use leptoskit_testing::WidgetTester;
+
+		let brief = HuntBrief {
+			nft: market_listings()[0],
+			seed: 7,
+			loadout: HuntLoadout::BORROWED,
+			sighting_id: None,
+			guest: None,
+		};
+		let on_practice: Arc<dyn Fn(Option<GuestProject>) + Send + Sync> = Arc::new(|_| {});
+		let owner = Owner::new();
+		let tester = WidgetTester::new(
+			move || {
+				owner.with(|| {
+					crate::l10n::L10n::new(&[]).provide();
+					hunt_view(&HuntViewProps {
+						brief,
+						difficulty: Difficulty::default(),
+						autoplay: false,
+						on_finished: Arc::new(|_, _| {}),
+						on_difficulty: None,
+						on_practice: Some(on_practice.clone()),
+					})
+				})
+			},
+			390.0,
+			844.0,
+		)
+		.expect("the stray practice mounts");
+
+		assert!(tester.find(&Finder::text("MEKAVERSE · ETHEREUM")).is_ok());
+		assert!(tester.find(&Finder::text("CHIKN · AVALANCHE")).is_ok());
+		assert!(
+			tester
+				.find(&Finder::text(
+					"MekaVerse is the ground robot; Chikn is the aerial bird. Both are simulated, with no wallet and no rewards.",
+				))
+				.is_ok(),
+			"the chooser names each guest's gait and that nothing is at stake"
+		);
+	}
+
+	#[test]
+	fn choosing_a_guest_starts_the_practice_afresh_at_the_briefing_without_asking_the_camera() {
+		let first = Rc::new(RefCell::new({
+			let mut hunt = practice_hunt(GuestProject::MekaVerse.skin(7), 7);
+			hunt.brief.guest = Some(GuestProject::MekaVerse);
+			hunt
+		}));
+		CURRENT.with_borrow_mut(|current| *current = Some(Rc::clone(&first)));
+
+		let project = GuestProject::Chikn;
+		let props = HuntViewProps {
+			brief: HuntBrief {
+				nft: project.skin(9),
+				seed: 9,
+				loadout: HuntLoadout::BORROWED,
+				sighting_id: None,
+				guest: Some(project),
+			},
+			difficulty: Difficulty::default(),
+			autoplay: false,
+			on_finished: Arc::new(|_, _| {}),
+			on_difficulty: None,
+			on_practice: Some(Arc::new(|_| {})),
+		};
+
+		let second = hunt_for(&props);
+		assert!(
+			!Rc::ptr_eq(&first, &second),
+			"a changed guest is not the hunt that was on screen"
+		);
+		assert!(
+			first.borrow().shared.done.get(),
+			"the old practice is retired"
+		);
+		let state = second.borrow();
+		assert_eq!(state.stage, Stage::Briefing);
+		assert_eq!(state.brief.guest, Some(project));
+		assert_eq!(state.brief.nft, project.skin(9));
+		assert!(!state.started);
+		assert_eq!(
+			state.camera.asked(),
+			0,
+			"changing the practice asks nothing of the camera"
+		);
+	}
+
+	#[test]
+	fn a_sighted_hunt_never_offers_a_guest_project() {
+		use leptoskit_testing::Finder;
+		use leptoskit_testing::WidgetTester;
+
+		let brief = HuntBrief {
+			nft: market_listings()[0],
+			seed: 7,
+			loadout: HuntLoadout::BORROWED,
+			sighting_id: Some(1),
+			guest: None,
+		};
+		let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+		let called = calls.clone();
+		let on_practice: Arc<dyn Fn(Option<GuestProject>) + Send + Sync> = Arc::new(move |_| {
+			called.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+		});
+		let owner = Owner::new();
+		let tester = WidgetTester::new(
+			move || {
+				owner.with(|| {
+					crate::l10n::L10n::new(&[]).provide();
+					hunt_view(&HuntViewProps {
+						brief,
+						difficulty: Difficulty::default(),
+						autoplay: false,
+						on_finished: Arc::new(|_, _| {}),
+						on_difficulty: None,
+						on_practice: Some(on_practice.clone()),
+					})
+				})
+			},
+			390.0,
+			844.0,
+		)
+		.expect("the sighted hunt mounts");
+
+		assert!(
+			tester
+				.find(&Finder::test_id("hunt-practice-chooser"))
+				.is_err()
+		);
+		assert_eq!(
+			calls.load(std::sync::atomic::Ordering::Relaxed),
+			0,
+			"a sighted hunt is never switched to a guest"
+		);
+	}
+
+	#[test]
 	fn the_camera_and_its_question_change_what_the_hunt_draws_at_rest() {
 		let mut hunt = hunt();
 		let before = hunt.fingerprint();
@@ -2762,6 +3280,80 @@ mod tests {
 		hunt.begin();
 		let asking = hunt.fingerprint();
 		assert_ne!(picture, asking, "the question is a panel of its own");
+	}
+
+	/// The drawings the hunt has asked for, without subscribing a render.
+	fn drawings(hunt: &HuntState) -> u64 {
+		use reactive_graph::traits::GetUntracked;
+
+		hunt.drawn.get_untracked()
+	}
+
+	#[test]
+	fn a_changing_hunt_draws_each_display_frame_up_to_a_hundred_and_twenty() {
+		let owner = Owner::new();
+		owner.with(|| {
+			// 144 Hz is here to hold the cap: no phone draws the overlay more
+			// than a hundred and twenty times in a second, however fast its
+			// frames come.
+			for rate in [60_u32, 90, 120, 144] {
+				let mut hunt = hunt();
+				let interval = 1.0 / f64::from(rate);
+				let mut seconds = 0.0;
+				let mut frames = 0_u64;
+				// One second of a display's frames, each a little early or
+				// late. The phone is turning the whole time, so every frame
+				// has something new to draw.
+				for frame in 0..rate {
+					let delta = interval * if frame % 2 == 0 { 0.9 } else { 1.1 };
+					seconds += delta;
+					frames += 1;
+					turn(
+						&hunt,
+						tilted(-0.2 - 0.01 * f64::from(frame + 1), 0.0, 0.0),
+						seconds,
+					);
+					hunt.tick(delta);
+				}
+				let expected = u64::from(rate.min(120));
+				let drawn = drawings(&hunt);
+				assert!(
+					drawn + 1 >= expected,
+					"{rate} Hz drew {drawn} of {frames} frames in a second"
+				);
+				assert!(
+					drawn <= expected,
+					"{rate} Hz drew {drawn} times in one second of frames"
+				);
+			}
+		});
+	}
+
+	#[test]
+	fn a_still_phone_does_not_draw_the_overlay_again() {
+		let owner = Owner::new();
+		owner.with(|| {
+			let mut hunt = hunt();
+			let pose = tilted(0.4, -0.05, 0.0);
+			hold(&hunt, pose, 0.0);
+			hunt.tick(1.0 / 60.0);
+			let drawn = drawings(&hunt);
+			let fingerprint = hunt.fingerprint();
+			assert!(drawn > 0, "the first frame is drawn");
+
+			let mut at = 1.0 / 60.0;
+			for _ in 0..120 {
+				at += 1.0 / 120.0;
+				hold(&hunt, pose, at);
+				hunt.tick(1.0 / 120.0);
+			}
+			assert_eq!(
+				hunt.fingerprint(),
+				fingerprint,
+				"a still phone has nothing new to draw"
+			);
+			assert_eq!(drawings(&hunt), drawn, "a still phone is not drawn again");
+		});
 	}
 
 	/// The listings a practice draws from: the common and uncommon strays,
@@ -2789,11 +3381,13 @@ mod tests {
 						..HuntLoadout::BORROWED
 					},
 					sighting_id: None,
+					guest: None,
 				},
 				difficulty: Difficulty::default(),
 				autoplay: false,
 				on_finished: Arc::new(|_, _| {}),
 				on_difficulty: None,
+				on_practice: None,
 			});
 			assert_eq!(hunt.arena.spot, crate::ink::light(class), "{class:?}");
 		}
@@ -3014,6 +3608,392 @@ mod tests {
 			.track(rotation_of(pose), time, Tracking::Turning);
 	}
 
+	/// Takes a pair of pictures of `room` into the hunt's survey and walking
+	/// grid, as the camera's task does when depth arrives, and fixes the
+	/// room's frame from the first one that teaches anything.
+	fn read_room(hunt: &HuntState, room: &reapers_world::DrawnRoom) -> bool {
+		let mut learnt = false;
+		for (yaw, pitch) in [(0.0, -35.0), (25.0, -30.0)] {
+			let picture = room.picture(yaw, pitch);
+			let mut survey = hunt.shared.survey.borrow_mut();
+			let survey = survey.as_mut().expect("a practice reads a room");
+			let mut grid = hunt.shared.grid.borrow_mut();
+			learnt |= survey.add_with_grid(&picture, grid.as_mut());
+		}
+		if learnt && hunt.shared.room_frame.get().is_none() {
+			hunt.shared.room_frame.set(Some([0.0; 3]));
+		}
+		learnt
+	}
+
+	#[test]
+	fn a_camera_practice_waits_for_the_first_picture_before_admitting_its_stray() {
+		let owner = Owner::new();
+		owner.with(|| {
+			let nft = one_of_each_gait()
+				.into_iter()
+				.find(|nft| nft.collection.vessel().gait() == Gait::Ground)
+				.expect("a walker");
+			let mut hunt = practice_hunt(nft, 7);
+			hunt.size_override = Some(LANDSCAPE);
+			let aim = tilted(0.0, -0.02, 0.0);
+			hold(&hunt, aim, 0.0);
+			// The camera's session is open, but depth is a frame behind it:
+			// the flag the platform reports is still false when the first
+			// orientation arrives.
+			hunt.shared.active.set(true);
+			{
+				let mut live = hunt.shared.live.borrow_mut();
+				live.camera = true;
+				live.can_read_depth = true;
+			}
+			assert!(!hunt.shared.live.borrow().depth);
+			hunt.begin();
+
+			for _ in 0..5 {
+				hunt.tick(0.1);
+			}
+			assert_eq!(
+				hunt.stage,
+				Stage::Aligning,
+				"the cue waits for the room the camera is reading"
+			);
+			assert!(
+				hunt.practice
+					.as_ref()
+					.is_some_and(|cue| !cue.plan.is_surveyed()),
+				"the waiting cue has no room yet"
+			);
+
+			let mut room = crate::dev::drawn_room::kitchen();
+			room.eye_height = 1.45;
+			assert!(read_room(&hunt, &room), "the first picture is read");
+			hunt.tick(0.1);
+
+			let mut at = 0.5;
+			let mut tries = 0;
+			while hunt.stage == Stage::Aligning {
+				let place = hunt
+					.practice
+					.as_ref()
+					.expect("the cue knows its place")
+					.direction;
+				at += 0.1;
+				hold(&hunt, tilted(place.yaw(), place.pitch(), 0.0), at);
+				hunt.tick(0.1);
+				tries += 1;
+				assert!(tries < 5, "the surveyed place never came into view");
+			}
+			let Stage::Tracing(trace) = &hunt.stage else {
+				panic!("the surveyed cue is admitted: {:?}", hunt.stage);
+			};
+			let cue = hunt.practice.as_ref().expect("an admitted cue");
+			assert!(
+				cue.plan.is_surveyed(),
+				"the stray stands in the room the picture read"
+			);
+			assert!(
+				cue.plan.knows_room(),
+				"the walker walks the grid the same picture built"
+			);
+			let admitted = cue.plan.clone();
+			let direction = cue.direction;
+			let lights = trace.sigil.lights.clone();
+
+			// A later picture cannot move a cue that was already admitted.
+			assert!(read_room(&hunt, &reapers_world::DrawnRoom::walled(7.0)));
+			hunt.tick(0.1);
+			assert_eq!(
+				hunt.practice.as_ref().expect("the admitted cue").plan,
+				admitted,
+				"the cue's plan stays where it was admitted"
+			);
+			let Stage::Tracing(trace) = &hunt.stage else {
+				panic!("the cue keeps tracing: {:?}", hunt.stage);
+			};
+			assert_eq!(trace.sigil.lights, lights);
+
+			let mut frames = 0;
+			while hunt.stage != Stage::Fighting {
+				at += 0.1;
+				hold(&hunt, tilted(direction.yaw(), direction.pitch(), 0.0), at);
+				hunt.tick(0.1);
+				frames += 1;
+				assert!(frames < 40, "the stray never came out: {:?}", hunt.stage);
+			}
+			let controller = hunt.arena.controller.as_ref().expect("the fight");
+			assert_eq!(
+				controller.sim().plan(),
+				&admitted,
+				"the fight is the room the cue admitted"
+			);
+			assert!(controller.sim().plan().knows_room());
+		});
+	}
+
+	#[test]
+	fn a_camera_practice_starts_in_the_open_room_when_depth_never_arrives() {
+		let owner = Owner::new();
+		owner.with(|| {
+			let nft = one_of_each_gait()
+				.into_iter()
+				.find(|nft| nft.collection.vessel().gait() == Gait::Ground)
+				.expect("a walker");
+			let mut hunt = practice_hunt(nft, 7);
+			hunt.size_override = Some(LANDSCAPE);
+			let aim = tilted(0.0, -0.02, 0.0);
+			hold(&hunt, aim, 0.0);
+			hunt.shared.active.set(true);
+			{
+				let mut live = hunt.shared.live.borrow_mut();
+				live.camera = true;
+				live.can_read_depth = true;
+			}
+			assert!(!hunt.shared.live.borrow().depth);
+			hunt.begin();
+
+			// Hold the pose the whole wait, as a phone held still sends it,
+			// in steps small against the constant rather than a guessed
+			// count that outgrows it.
+			let step = PRACTICE_GRID_WAIT_SECONDS / 70.0;
+			let mut at = 0.0;
+			for _ in 1..70 {
+				at += step;
+				hold(&hunt, aim, at);
+				hunt.tick(step);
+			}
+			assert_eq!(
+				hunt.stage,
+				Stage::Aligning,
+				"the wait is still running before its bound"
+			);
+			assert!(
+				!hunt.practice_grid_wait_over(),
+				"the wait has not yet run out"
+			);
+			// A frame's share of a second is not exact: the bound, not a
+			// frame count, ends the wait.
+			for _ in 0..3 {
+				at += step;
+				hold(&hunt, aim, at);
+				hunt.tick(step);
+			}
+			assert!(
+				hunt.practice_grid_wait_over(),
+				"the acquisition window is bounded"
+			);
+			let place = hunt
+				.practice
+				.as_ref()
+				.expect("the cue knows its place")
+				.direction;
+			let mut tries = 0;
+			while hunt.stage == Stage::Aligning {
+				at += 0.1;
+				hold(&hunt, tilted(place.yaw(), place.pitch(), 0.0), at);
+				hunt.tick(0.1);
+				tries += 1;
+				assert!(
+					tries < 5,
+					"a picture that never arrives does not hold the hunt: {:?}",
+					hunt.stage
+				);
+			}
+			assert!(
+				matches!(hunt.stage, Stage::Tracing(_)),
+				"a picture that never arrives does not hold the hunt: {:?}",
+				hunt.stage
+			);
+			let cue = hunt.practice.as_ref().expect("the cue is admitted");
+			assert!(
+				!cue.plan.is_surveyed(),
+				"an empty room is what the practice has to stand on"
+			);
+			let direction = cue.direction;
+
+			let mut frames = 0;
+			while hunt.stage != Stage::Fighting {
+				at += 0.1;
+				hold(&hunt, tilted(direction.yaw(), direction.pitch(), 0.0), at);
+				hunt.tick(0.1);
+				frames += 1;
+				assert!(frames < 40, "the stray never came out: {:?}", hunt.stage);
+			}
+			let controller = hunt.arena.controller.as_ref().expect("the fight");
+			assert!(!controller.sim().plan().is_surveyed());
+			assert!(!controller.sim().plan().knows_room());
+		});
+	}
+
+	#[test]
+	#[allow(
+		clippy::too_many_lines,
+		reason = "one journey: the wait's skip, then a room that ends it"
+	)]
+	fn a_camera_practice_offers_its_skip_at_once_and_ends_its_wait_when_a_room_arrives() {
+		use reactive_graph::traits::GetUntracked;
+
+		let owner = Owner::new();
+		owner.with(|| {
+			let nft = one_of_each_gait()
+				.into_iter()
+				.find(|nft| nft.collection.vessel().gait() == Gait::Ground)
+				.expect("a walker");
+			let aim = tilted(0.0, -0.02, 0.0);
+
+			// The wait is a camera's, so the way out is offered at once and
+			// the panel asks for a floor and an edge, not for level or a
+			// stray that is only a guess until the room is charted.
+			let mut hunt = practice_hunt(nft, 7);
+			hunt.size_override = Some(LANDSCAPE);
+			hold(&hunt, aim, 0.0);
+			hunt.shared.active.set(true);
+			{
+				let mut live = hunt.shared.live.borrow_mut();
+				live.camera = true;
+				live.can_read_depth = true;
+			}
+			hunt.begin();
+			assert!(hunt.waiting_for_camera_room());
+			assert!(
+				hunt.can_skip(),
+				"the existing skip is offered from the first frame of the wait"
+			);
+			assert_eq!(
+				aligning_line(words(), &hunt),
+				words().practice_scan_room(),
+				"the wait asks for a floor and an edge, not a level hold"
+			);
+			let mut marks = crate::hunt::overlay::Sketch::default();
+			hunt.guide(&mut marks, &hunt.lens());
+			assert!(
+				marks.is_empty(),
+				"the wait points at no cue the first picture will move"
+			);
+			let drawn = hunt.drawn.get_untracked();
+			hunt.tick(0.1);
+			assert!(
+				hunt.drawn.get_untracked() > drawn,
+				"the skip is drawn on the wait's first frame"
+			);
+			hunt.skip();
+			assert_eq!(
+				hunt.stage,
+				Stage::Fighting,
+				"skipping leaves the wait at once"
+			);
+
+			// A room charted at about five seconds ends the wait before its
+			// seven, and the cue it admits stands in that room.
+			let mut hunt = practice_hunt(nft, 7);
+			hunt.size_override = Some(LANDSCAPE);
+			hold(&hunt, aim, 0.0);
+			hunt.shared.active.set(true);
+			{
+				let mut live = hunt.shared.live.borrow_mut();
+				live.camera = true;
+				live.can_read_depth = true;
+			}
+			hunt.begin();
+			let step = 0.1;
+			let mut at = 0.0;
+			for _ in 0..49 {
+				at += step;
+				hold(&hunt, aim, at);
+				hunt.tick(step);
+			}
+			assert!(
+				hunt.waiting_for_camera_room(),
+				"the wait is still running at five seconds"
+			);
+			assert_eq!(hunt.stage, Stage::Aligning);
+			let mut room = crate::dev::drawn_room::kitchen();
+			room.eye_height = 1.45;
+			assert!(
+				read_room(&hunt, &room),
+				"the cold camera charts its first picture"
+			);
+			assert!(
+				!hunt.waiting_for_camera_room(),
+				"a charted room ends the wait at once, with two seconds left"
+			);
+			let mut tries = 0;
+			while hunt.stage == Stage::Aligning {
+				let place = hunt
+					.practice
+					.as_ref()
+					.expect("the cue knows its place")
+					.direction;
+				at += step;
+				hold(&hunt, tilted(place.yaw(), place.pitch(), 0.0), at);
+				hunt.tick(step);
+				tries += 1;
+				assert!(tries < 5, "the charted place never came into view");
+			}
+			assert!(
+				hunt.acquiring_grid_for < PRACTICE_GRID_WAIT_SECONDS,
+				"the wait did not run to its bound: {} s",
+				hunt.acquiring_grid_for
+			);
+			let cue = hunt.practice.as_ref().expect("the admitted cue");
+			assert!(
+				cue.plan.is_surveyed(),
+				"the stray stands in the room that arrived"
+			);
+			assert!(matches!(hunt.stage, Stage::Tracing(_)));
+		});
+	}
+
+	#[test]
+	fn only_a_live_camera_reading_a_ground_room_waits_for_a_first_picture() {
+		let walker = one_of_each_gait()
+			.into_iter()
+			.find(|nft| nft.collection.vessel().gait() == Gait::Ground)
+			.expect("a walker");
+		let flier = one_of_each_gait()
+			.into_iter()
+			.find(|nft| nft.collection.vessel().gait() == Gait::Air)
+			.expect("a flier");
+		let mut hunt = practice_hunt(walker, 7);
+		hunt.started = true;
+		assert!(
+			!hunt.practice_waits_for_grid(),
+			"a practice with no session places its stray at once"
+		);
+		hunt.shared.active.set(true);
+		hunt.shared.live.borrow_mut().camera = true;
+		assert!(
+			!hunt.practice_waits_for_grid(),
+			"a camera with no depth reader does not wait for a room"
+		);
+		hunt.shared.live.borrow_mut().can_read_depth = true;
+		assert!(
+			hunt.practice_waits_for_grid(),
+			"a live depth-reading camera on a walker waits for its first picture"
+		);
+		hunt.shared.live.borrow_mut().camera = false;
+		assert!(
+			!hunt.practice_waits_for_grid(),
+			"a session without the picture reads no depth to wait for"
+		);
+		hunt.shared.live.borrow_mut().camera = true;
+		hunt.room = Some(crate::dev::drawn_room::kitchen());
+		assert!(
+			!hunt.practice_waits_for_grid(),
+			"a room drawn by hand is already read"
+		);
+
+		let mut air = practice_hunt(flier, 7);
+		air.started = true;
+		air.shared.active.set(true);
+		{
+			let mut live = air.shared.live.borrow_mut();
+			live.camera = true;
+			live.can_read_depth = true;
+		}
+		assert!(!air.practice_waits_for_grid(), "a flier keeps its own air");
+	}
+
 	#[test]
 	fn a_practice_re_hangs_a_corrected_first_heading_before_its_light() {
 		let owner = Owner::new();
@@ -3160,11 +4140,13 @@ mod tests {
 						seed: seed as i64,
 						loadout: HuntLoadout::BORROWED,
 						sighting_id: Some(seed as i64 + 1),
+						guest: None,
 					},
 					difficulty: Difficulty::default(),
 					autoplay: false,
 					on_finished: Arc::new(|_, _| {}),
 					on_difficulty: None,
+					on_practice: None,
 				};
 				let mut hunt = HuntState::new(&props);
 				point(&hunt, Vec3::from_angles(2.8, 0.0), 0.0);
@@ -3490,6 +4472,7 @@ mod tests {
 						autoplay: false,
 						on_finished: Arc::new(|_, _| {}),
 						on_difficulty: None,
+						on_practice: None,
 					})
 				})
 			},
@@ -3809,11 +4792,13 @@ mod tests {
 							seed,
 							loadout: HuntLoadout::BORROWED,
 							sighting_id: Some(1),
+							guest: None,
 						},
 						difficulty: Difficulty::default(),
 						autoplay: false,
 						on_finished: Arc::new(|_, _| {}),
 						on_difficulty: None,
+						on_practice: None,
 					});
 					level(&hunt, Vec3::from_angles(0.0, 0.0), 0.0);
 					hunt.begin();
@@ -3865,11 +4850,13 @@ mod tests {
 					seed: 7,
 					loadout: HuntLoadout::BORROWED,
 					sighting_id: Some(1),
+					guest: None,
 				},
 				difficulty: Difficulty::default(),
 				autoplay: false,
 				on_finished: Arc::new(|_, _| {}),
 				on_difficulty: None,
+				on_practice: None,
 			});
 			level(&hunt, Vec3::from_angles(0.0, radians(25.0)), 0.0);
 			hunt.begin();
@@ -4131,6 +5118,92 @@ mod tests {
 		});
 	}
 
+	/// A hunt in the drawn kitchen reads its ten pictures one a tick, so the
+	/// callback that opens it never exhausts the Wasm guest's fuel, and the
+	/// tick after the tenth fights in the room they charted.
+	#[test]
+	fn a_drawn_room_is_read_one_picture_a_tick_before_it_is_fought_in() {
+		let owner = Owner::new();
+		owner.with(|| {
+			let nft = one_of_each_gait()
+				.into_iter()
+				.find(|nft| nft.collection.vessel().gait() == Gait::Ground)
+				.expect("a walker");
+			let mut hunt = practice_hunt(nft, 7);
+			hunt.room = Some(crate::dev::drawn_room::kitchen());
+			hunt.autoplay = true;
+			hunt.begin();
+
+			assert_eq!(hunt.stage, Stage::Aligning);
+			assert_eq!(
+				hunt.shared
+					.survey
+					.borrow()
+					.as_ref()
+					.map(RoomSurvey::pictures),
+				Some(0),
+				"opening the hunt reads no picture"
+			);
+			assert!(
+				hunt.arena.controller.is_none(),
+				"the fight waits for the room"
+			);
+			assert!(
+				hunt.acquiring_for == 0.0 && hunt.acquiring_grid_for == 0.0,
+				"reading the room is no practice wait"
+			);
+
+			for taken in 1..=crate::dev::drawn_room::PICTURES {
+				hunt.tick(HuntController::TICK_SECONDS);
+				assert_eq!(
+					hunt.stage,
+					Stage::Aligning,
+					"the room is still being read after {taken}"
+				);
+				assert_eq!(
+					hunt.shared
+						.survey
+						.borrow()
+						.as_ref()
+						.map(RoomSurvey::pictures),
+					Some(taken),
+					"one picture each tick"
+				);
+				assert!(hunt.arena.controller.is_none());
+				assert!(
+					hunt.acquiring_for == 0.0 && hunt.acquiring_grid_for == 0.0,
+					"reading the room is no practice wait"
+				);
+			}
+			assert!(hunt.drawn_scan.is_none(), "ten pictures empty the scan");
+
+			hunt.tick(HuntController::TICK_SECONDS);
+			assert_eq!(
+				hunt.stage,
+				Stage::Fighting,
+				"the tick after the tenth fights in the room"
+			);
+			let plan = hunt
+				.arena
+				.controller
+				.as_ref()
+				.expect("the fight")
+				.sim()
+				.plan();
+			assert!(plan.is_surveyed(), "the fight is in the room read");
+			assert!(plan.knows_room(), "the walker walks the grid read with it");
+			assert_eq!(
+				hunt.shared
+					.survey
+					.borrow()
+					.as_ref()
+					.map(RoomSurvey::pictures),
+				None,
+				"the survey is handed to the fight"
+			);
+		});
+	}
+
 	/// A hunt that plays itself on foot has no camera and no sigil: it is
 	/// fought in the same graveyard the view draws.
 	#[test]
@@ -4147,16 +5220,34 @@ mod tests {
 					seed: 7,
 					loadout: HuntLoadout::BORROWED,
 					sighting_id: Some(1),
+					guest: None,
 				},
 				difficulty: Difficulty::default(),
 				autoplay: true,
 				on_finished: Arc::new(|_, _| {}),
 				on_difficulty: None,
+				on_practice: None,
 			});
 			hunt.begin();
+			// The session is running but its camera has no picture, as on a
+			// Seeker that opens orientation only.
+			hunt.shared.active.set(true);
 			hunt.tick(0.1);
 			let controller = hunt.arena.controller.as_ref().expect("the fight");
 			assert!(controller.plays_itself());
+			assert!(
+				!hunt.arena.uses_camera_picture(),
+				"with no camera feed the hunt draws its own scene"
+			);
+			assert_eq!(
+				backdrops(&hunt).last(),
+				Some(&Backdrop::Transparent),
+				"the native host is never asked for a camera that is not there"
+			);
+			assert!(
+				!controller.sim().husk_hidden(),
+				"the stray stands in the open at the start"
+			);
 			let plan = controller.sim().plan();
 			assert!(plan.knows_room(), "the walker crosses the stone");
 			assert!(!plan.is_whole_circle(), "it keeps to the lane ahead");
@@ -4167,6 +5258,19 @@ mod tests {
 				Some(grid),
 				"the autoplay's room is the drawn one"
 			);
+
+			// The same hunt on a phone that does deliver a picture draws over
+			// it, and losing the picture puts the scene back on its own
+			// camera rather than leaving a stale AR origin behind.
+			hunt.shared.live.borrow_mut().camera = true;
+			hunt.tick(0.1);
+			assert!(hunt.arena.uses_camera_picture());
+			assert_eq!(backdrops(&hunt).last(), Some(&Backdrop::Camera));
+			hunt.shared.live.borrow_mut().camera = false;
+			hunt.tick(0.1);
+			assert!(!hunt.arena.uses_camera_picture());
+			assert_eq!(backdrops(&hunt).last(), Some(&Backdrop::Transparent));
+			assert_eq!(hunt.arena.rig.origin(), [0.0; 3]);
 		});
 	}
 

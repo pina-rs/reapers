@@ -4,9 +4,13 @@
 //! picture would be.
 
 use reapers_rules::Vec3;
+use reapers_rules::Vessel;
 use reapers_world::Block;
+use reapers_world::DepthFrame;
 use reapers_world::DrawnRoom;
 use reapers_world::RoomGridBuilder;
+use reapers_world::RoomSurvey;
+use reapers_world::Shot;
 
 use crate::hunt::overlay::Lens;
 use crate::hunt::overlay::Sketch;
@@ -29,6 +33,64 @@ const STOOL: Block = Block {
 /// `reapers_world`'s own tests read their rooms from the same ten.
 const GRID_YAWS: [f64; 5] = [-60.0, -30.0, 0.0, 30.0, 60.0];
 const GRID_PITCHES: [f64; 2] = [-40.0, -15.0];
+/// How many pictures one pass over the arc takes.
+pub const PICTURES: usize = GRID_YAWS.len() * GRID_PITCHES.len();
+
+/// The size a drawn room's pictures are taken at: 180 by 360, a little over
+/// half the camera's 252 by 448 pixels, which finds the floor, the counter
+/// and the stool. A tenth of the camera's size lost the table. One picture
+/// this size is small enough to take in a single tick, so a hunt reads the
+/// ten across ten ticks rather than all at once in the callback that opens
+/// it, which exhausted the Wasm guest's fuel on a phone.
+fn scan_shot() -> Shot {
+	Shot {
+		width: 180,
+		height: 360,
+		..Shot::default()
+	}
+}
+
+/// The ten pictures the room is read from, one pass over the arc ahead,
+/// taken lazily from the scan's own copy of the room so a hunt can keep it
+/// between ticks and take one picture at a time.
+pub struct Scan {
+	room: DrawnRoom,
+	shot: Shot,
+	next: usize,
+}
+
+impl Scan {
+	/// Whether every picture has been taken.
+	pub const fn is_done(&self) -> bool {
+		self.next >= PICTURES
+	}
+}
+
+impl Iterator for Scan {
+	type Item = DepthFrame;
+
+	fn next(&mut self) -> Option<Self::Item> {
+		let index = self.next;
+
+		if index >= PICTURES {
+			return None;
+		}
+		self.next += 1;
+		let pitch = GRID_PITCHES[index / GRID_YAWS.len()];
+		let yaw = GRID_YAWS[index % GRID_YAWS.len()];
+
+		Some(self.room.picture_with(yaw, pitch, &self.shot))
+	}
+}
+
+/// The ten pictures the room is read from, one pass over the arc ahead.
+pub fn scan(room: &DrawnRoom) -> Scan {
+	Scan {
+		room: room.clone(),
+		shot: scan_shot(),
+		next: 0,
+	}
+}
 
 /// The room hunts are played in with `REAPERS_DRAWN_ROOM`.
 pub fn room() -> Option<DrawnRoom> {
@@ -47,11 +109,31 @@ pub fn kitchen() -> DrawnRoom {
 /// Reads `room` into `grid` cell by cell, as a phone tracing a sigil in it
 /// would.
 pub fn read_grid(room: &DrawnRoom, grid: &mut RoomGridBuilder) {
-	for pitch in GRID_PITCHES {
-		for yaw in GRID_YAWS {
-			grid.add_frame(&room.picture(yaw, pitch));
-		}
+	for picture in scan(room) {
+		grid.add_frame(&picture);
 	}
+}
+
+/// Reads `room` once into both `survey` and `grid` (when it has one): the
+/// whole pass at once, for the tests and benches that want the room in hand.
+pub fn read_room(
+	room: &DrawnRoom,
+	survey: &mut RoomSurvey,
+	mut grid: Option<&mut RoomGridBuilder>,
+) {
+	for picture in scan(room) {
+		survey.add_with_grid(&picture, grid.as_deref_mut());
+	}
+}
+
+/// The room read into a survey for `vessel` alone, one whole pass over its
+/// pictures.
+pub fn survey_room(room: &DrawnRoom, vessel: Vessel) -> RoomSurvey {
+	let mut survey = RoomSurvey::new(vessel);
+
+	read_room(room, &mut survey, None);
+
+	survey
 }
 
 /// The room's edges, where they fall on the screen: the floor's outline at
@@ -189,6 +271,40 @@ mod tests {
 	}
 
 	#[test]
+	fn the_drawn_room_is_read_in_one_pass_of_ten_small_pictures() {
+		let room = kitchen();
+		let mut survey = RoomSurvey::new(Vessel::Penguin);
+		let mut grid = RoomGridBuilder::new();
+
+		read_room(&room, &mut survey, Some(&mut grid));
+
+		let taken = GRID_YAWS.len() * GRID_PITCHES.len();
+		assert_eq!(survey.pictures(), taken, "the survey takes one pass");
+		assert_eq!(grid.frames(), taken, "the grid shares the same pictures");
+		assert!(
+			scan_shot().width < 252 && scan_shot().height < 448,
+			"a drawn room is read below the camera's own picture size"
+		);
+	}
+
+	#[test]
+	fn the_scan_is_lazy_and_carries_its_own_room() {
+		// The room is dropped before the first picture is asked for, as a
+		// hunt's state outlives the call that opened it.
+		let scan = {
+			let room = kitchen();
+			scan(&room)
+		};
+		let mut taken = 0;
+
+		for picture in scan {
+			assert_eq!((picture.width, picture.height), (180, 360));
+			taken += 1;
+		}
+		assert_eq!(taken, PICTURES, "one picture for each of the ten poses");
+	}
+
+	#[test]
 	fn the_kitchen_reads_into_a_floor_a_stool_and_a_counter() {
 		let grid = grid();
 		assert!(grid.is_well_formed());
@@ -233,7 +349,7 @@ mod tests {
 	#[test]
 	fn a_top_does_not_hide_the_husk_on_it_and_hides_the_one_behind_it() {
 		let room = kitchen();
-		let survey = room.survey(Vessel::Penguin);
+		let survey = survey_room(&room, Vessel::Penguin);
 		let occlusion = survey.occlusion();
 		assert!(!hidden_by(
 			occlusion,
@@ -272,7 +388,7 @@ mod tests {
 			far: 3.1,
 			height: 0.75,
 		}]);
-		let survey = room.survey(Vessel::Penguin);
+		let survey = survey_room(&room, Vessel::Penguin);
 		let occlusion = survey.occlusion();
 		let husk = HuskPose::new(
 			Vessel::Penguin,
@@ -296,9 +412,7 @@ mod tests {
 			.into_iter()
 			.find(|nft| nft.collection.vessel() == Vessel::Penguin)
 			.expect("a penguin on the market");
-		let mut plan = kitchen()
-			.survey(Vessel::Penguin)
-			.plan_within(0.0, radians(80.0));
+		let mut plan = survey_room(&kitchen(), Vessel::Penguin).plan_within(0.0, radians(80.0));
 		plan.room = Some(grid());
 		let mut sim = HuntSim::new(
 			7,

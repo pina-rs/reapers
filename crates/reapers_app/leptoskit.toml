@@ -72,10 +72,12 @@ origins = [
     "ws://10.0.2.2:8080",
 ]
 
-# The hunt reads the platform's frames at the rules' own rate: more would
-# only be skipped.
+# The hunt follows every pose the platform can give it: 120 Hz is the top
+# of the runtime's own 1 to 120 range, so a 120 Hz phone is sampled at its
+# display rate. The rules still tick at their fixed sixty, and depth is read
+# on its own slower schedule.
 [native.plugin-options.xr]
-max-frame-rate = 30
+max-frame-rate = 120
 # Phones without platform depth (the Seeker, ARCore phones without the
 # Depth API, iPhones without LiDAR) read the room from the camera's picture
 # with this model, under the app's assets/. `cargo xtask fetch-depth-model`
