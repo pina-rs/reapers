@@ -426,6 +426,13 @@
   "riftSeatEmptyDetail": "A shade will stand in",
   "riftSeatShade": "Shade",
   "riftSeatYou": "You",
+  "riftSeatIdentity": "{name} · {identity}",
+  "@riftSeatIdentity": {
+    "placeholders": {
+      "name": { "type": "String" },
+      "identity": { "type": "String" }
+    }
+  },
   "riftSeatReady": "Ready",
   "riftSeatWaiting": "Arriving",
   "riftFinding": "Finding where you stand, so the rift can take its place.",

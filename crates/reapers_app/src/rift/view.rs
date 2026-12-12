@@ -1090,9 +1090,9 @@ fn lobby(props: &RiftViewProps, state: &RiftState, rift: &Rc<RefCell<RiftState>>
 			let mut roster = View().class("w-full");
 			for (index, member) in frame.members.iter().enumerate() {
 				let name = if is_over && member.shade {
-					format!("{} · {}", member.name, words.rift_seat_shade())
+					words.rift_seat_identity(&member.name, words.rift_seat_shade())
 				} else if is_over && index as i64 == frame.seat {
-					format!("{} · {}", member.name, words.rift_seat_you())
+					words.rift_seat_identity(&member.name, words.rift_seat_you())
 				} else {
 					member.name.clone()
 				};
@@ -1244,7 +1244,11 @@ mod tests {
 			let frame = props.frame.as_mut().unwrap();
 			frame.phase = phase;
 			let mut shade = frame.members[0].clone();
+			shade.name = "Echo".to_owned();
 			shade.shade = true;
+			let player_label =
+				words.rift_seat_identity(&frame.members[0].name, words.rift_seat_you());
+			let shade_label = words.rift_seat_identity(&shade.name, words.rift_seat_shade());
 			let cut = Some(reapers_rules::ReapGrade::Clean);
 			if phase == RiftPhase::Sealed {
 				frame.members[0].cut = cut;
@@ -1262,6 +1266,12 @@ mod tests {
 			} else {
 				words.rift_member_cast_out()
 			};
+			for label in [player_label, shade_label] {
+				assert!(
+					tester.find(&Finder::text(label.to_uppercase())).is_ok(),
+					"{label}"
+				);
+			}
 			assert!(tester.find(&Finder::text(outcome)).is_ok());
 			assert!(tester.find(&Finder::text(words.rift_member_cut())).is_ok());
 			assert!(tester.find(&Finder::text(words.rift_cuts(1, 1))).is_ok());

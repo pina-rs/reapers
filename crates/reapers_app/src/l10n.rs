@@ -1601,6 +1601,8 @@ pub trait Messages: Send + Sync {
 	fn rift_seat_empty(&self) -> &'static str;
 	/// `A shade will stand in`
 	fn rift_seat_empty_detail(&self) -> &'static str;
+	/// `{name} · {identity}`
+	fn rift_seat_identity(&self, name: &str, identity: &str) -> String;
 	/// `Ready`
 	fn rift_seat_ready(&self) -> &'static str;
 	/// `Shade`
@@ -5277,6 +5279,10 @@ impl Messages for En {
 
 	fn rift_seat_empty_detail(&self) -> &'static str {
 		"A shade will stand in"
+	}
+
+	fn rift_seat_identity(&self, name: &str, identity: &str) -> String {
+		format!("{name} · {identity}")
 	}
 
 	fn rift_seat_ready(&self) -> &'static str {
