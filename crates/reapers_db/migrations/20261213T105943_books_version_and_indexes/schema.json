@@ -27,7 +27,27 @@
         },
         {
           "namespace": "auth",
+          "name": "invitations"
+        },
+        {
+          "namespace": "auth",
+          "name": "membership_requests"
+        },
+        {
+          "namespace": "auth",
+          "name": "memberships"
+        },
+        {
+          "namespace": "auth",
           "name": "merged_accounts"
+        },
+        {
+          "namespace": "auth",
+          "name": "organization_domains"
+        },
+        {
+          "namespace": "auth",
+          "name": "organizations"
         },
         {
           "namespace": "auth",
@@ -51,7 +71,23 @@
         },
         {
           "namespace": "auth",
+          "name": "scim_directories"
+        },
+        {
+          "namespace": "auth",
+          "name": "scim_users"
+        },
+        {
+          "namespace": "auth",
           "name": "sessions"
+        },
+        {
+          "namespace": "auth",
+          "name": "setup_links"
+        },
+        {
+          "namespace": "auth",
+          "name": "sso_connections"
         },
         {
           "namespace": "auth",
@@ -583,16 +619,55 @@
           "comment": "When the account was disabled. A disabled account can't sign in, and\nits sessions stop working."
         },
         {
+          "name": "disabled_reason",
+          "type": {
+            "kind": "text",
+            "max_len": 500
+          },
+          "nullable": true,
+          "comment": "Why an operator disabled it, for other operators: the person isn't\nshown it."
+        },
+        {
+          "name": "disabled_until",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "When a disabled account may sign in again by itself. `None` keeps it\ndisabled until an operator enables it."
+        },
+        {
           "name": "locked_until",
           "type": {
             "kind": "timestamp"
           },
           "nullable": true,
           "comment": "Until when sign-in is refused, after too many failed attempts."
+        },
+        {
+          "name": "default_factor",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": true,
+          "comment": "The second factor the person chose to be asked for first, a passkey\nor the authenticator app. `None` until they choose, which starts with\na passkey."
         }
       ],
       "primary_key": [
         "id"
+      ],
+      "checks": [
+        {
+          "name": "auth_accounts_default_factor_values",
+          "rule": {
+            "kind": "one_of",
+            "column": "default_factor",
+            "values": [
+              "totp",
+              "recovery_code",
+              "passkey"
+            ]
+          }
+        }
       ]
     },
     {
@@ -699,7 +774,10 @@
               "wallet_link",
               "wallet_proof",
               "wallet_sign_in",
-              "password_pause"
+              "password_pause",
+              "add_email",
+              "impersonation",
+              "domain_code"
             ]
           }
         },
@@ -777,6 +855,12 @@
             "address"
           ],
           "unique": true
+        },
+        {
+          "name": "auth_emails_account_id_idx",
+          "columns": [
+            "account_id"
+          ]
         }
       ],
       "foreign_keys": [
@@ -828,6 +912,23 @@
           "nullable": true
         },
         {
+          "name": "actor_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "Who did it, when it wasn't the account's owner: an operator acting\non the account, or impersonating it."
+        },
+        {
+          "name": "actor_name",
+          "type": {
+            "kind": "text",
+            "max_len": 200
+          },
+          "nullable": true,
+          "comment": "Who did it for the platform hosting the app, such as \"LeptosKit\nCloud: Ana Lima\", when its token did: they have no account here."
+        },
+        {
           "name": "kind",
           "type": {
             "kind": "text"
@@ -860,6 +961,24 @@
           "nullable": true
         },
         {
+          "name": "city",
+          "type": {
+            "kind": "text",
+            "max_len": 100
+          },
+          "nullable": true,
+          "comment": "The city the request came from, when the server knew."
+        },
+        {
+          "name": "country",
+          "type": {
+            "kind": "text",
+            "max_len": 2
+          },
+          "nullable": true,
+          "comment": "Its country, as its ISO 3166-1 alpha-2 code."
+        },
+        {
           "name": "created_at",
           "type": {
             "kind": "timestamp"
@@ -874,6 +993,13 @@
         {
           "name": "auth_events_created_at_idx",
           "columns": [
+            "created_at"
+          ]
+        },
+        {
+          "name": "auth_events_account_id_created_at_idx",
+          "columns": [
+            "account_id",
             "created_at"
           ]
         }
@@ -892,6 +1018,20 @@
             "id"
           ],
           "on_delete": "cascade"
+        },
+        {
+          "name": "auth_events_actor_id_fkey",
+          "columns": [
+            "actor_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "accounts"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "set_null"
         }
       ],
       "checks": [
@@ -939,7 +1079,35 @@
               "password_changed",
               "password_removed",
               "password_reset",
-              "password_paused"
+              "password_paused",
+              "email_added",
+              "email_removed",
+              "primary_email_changed",
+              "disabled",
+              "enabled",
+              "impersonated",
+              "organization_created",
+              "organization_deleted",
+              "organization_joined",
+              "organization_left",
+              "organization_removed",
+              "organization_role_changed",
+              "organization_invited",
+              "organization_domain_verified",
+              "organization_domain_removed",
+              "organization_join_requested",
+              "sso_connection_saved",
+              "sso_connection_removed",
+              "directory_token_created",
+              "directory_removed",
+              "deprovisioned",
+              "reprovisioned",
+              "setup_link_created",
+              "setup_link_revoked",
+              "setup_link_claimed",
+              "setup_finished",
+              "sso_tested",
+              "organization_policy_changed"
             ]
           }
         }
@@ -1065,6 +1233,402 @@
     {
       "name": {
         "namespace": "auth",
+        "name": "invitations"
+      },
+      "comment": "An invitation to join an organization, sent by email. Its link works\nonce, until it expires, for whoever has the invited address on their\naccount; only the link token's hash is kept.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "organization_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "email",
+          "type": {
+            "kind": "text",
+            "max_len": 254
+          },
+          "nullable": false,
+          "comment": "The invited address, trimmed and lowercased."
+        },
+        {
+          "name": "role",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "The role joining gives."
+        },
+        {
+          "name": "token_hash",
+          "type": {
+            "kind": "bytes"
+          },
+          "nullable": false,
+          "comment": "The SHA-256 of the link's token."
+        },
+        {
+          "name": "expires_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "invited_by",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "Who sent it, while their account exists."
+        },
+        {
+          "name": "closed_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "When it was accepted, declined, or revoked: then it's done."
+        },
+        {
+          "name": "outcome",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": true,
+          "comment": "How it was closed."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "auth_invitations_token_hash_key",
+          "columns": [
+            "token_hash"
+          ],
+          "unique": true
+        },
+        {
+          "name": "auth_invitations_organization_id_idx",
+          "columns": [
+            "organization_id"
+          ]
+        },
+        {
+          "name": "auth_invitations_email_idx",
+          "columns": [
+            "email"
+          ]
+        }
+      ],
+      "foreign_keys": [
+        {
+          "name": "auth_invitations_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "organizations"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        },
+        {
+          "name": "auth_invitations_invited_by_fkey",
+          "columns": [
+            "invited_by"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "accounts"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "set_null"
+        }
+      ],
+      "checks": [
+        {
+          "name": "auth_invitations_email_pattern",
+          "rule": {
+            "kind": "regex",
+            "column": "email",
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+          }
+        },
+        {
+          "name": "auth_invitations_role_length",
+          "rule": {
+            "kind": "length",
+            "column": "role",
+            "min": 1,
+            "max": 64
+          }
+        },
+        {
+          "name": "auth_invitations_outcome_values",
+          "rule": {
+            "kind": "one_of",
+            "column": "outcome",
+            "values": [
+              "accepted",
+              "declined",
+              "revoked"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": {
+        "namespace": "auth",
+        "name": "membership_requests"
+      },
+      "comment": "Someone who asked to join an organization because their address is at\none of its domains, or whom it turned away. A declined request, or a\nmember's removal, stays, so its domains stop offering it to them; an\ninvitation brings them back.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "organization_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "account_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "email",
+          "type": {
+            "kind": "text",
+            "max_len": 254
+          },
+          "nullable": true,
+          "comment": "Their address at the domain, when they asked."
+        },
+        {
+          "name": "closed_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "When it was declined, or they were removed: then it's closed."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "auth_membership_requests_account_id_idx",
+          "columns": [
+            "account_id"
+          ]
+        },
+        {
+          "name": "auth_membership_requests_organization_id_account_id_key",
+          "columns": [
+            "organization_id",
+            "account_id"
+          ],
+          "unique": true
+        }
+      ],
+      "foreign_keys": [
+        {
+          "name": "auth_membership_requests_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "organizations"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        },
+        {
+          "name": "auth_membership_requests_account_id_fkey",
+          "columns": [
+            "account_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "accounts"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        }
+      ],
+      "checks": [
+        {
+          "name": "auth_membership_requests_email_pattern",
+          "rule": {
+            "kind": "regex",
+            "column": "email",
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+          }
+        }
+      ]
+    },
+    {
+      "name": {
+        "namespace": "auth",
+        "name": "memberships"
+      },
+      "comment": "Someone in an organization, with their role there: one row per person\nand organization. People see their own memberships; who else is in an\norganization comes from `Auth::members`, since a policy that counted\nthis table's own rows couldn't be row-level security.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "organization_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "account_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "role",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "Their role, such as `owner`, `admin`, `member`, or one of the app's\nown."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "auth_memberships_account_id_idx",
+          "columns": [
+            "account_id"
+          ]
+        },
+        {
+          "name": "auth_memberships_organization_id_account_id_key",
+          "columns": [
+            "organization_id",
+            "account_id"
+          ],
+          "unique": true
+        }
+      ],
+      "foreign_keys": [
+        {
+          "name": "auth_memberships_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "organizations"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        },
+        {
+          "name": "auth_memberships_account_id_fkey",
+          "columns": [
+            "account_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "accounts"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        }
+      ],
+      "checks": [
+        {
+          "name": "auth_memberships_role_length",
+          "rule": {
+            "kind": "length",
+            "column": "role",
+            "min": 1,
+            "max": 64
+          }
+        }
+      ]
+    },
+    {
+      "name": {
+        "namespace": "auth",
         "name": "merged_accounts"
       },
       "comment": "An account that was merged into another. Old references to it, such as\nprofile links, resolve to the account that absorbed it.",
@@ -1132,6 +1696,322 @@
     {
       "name": {
         "namespace": "auth",
+        "name": "organization_domains"
+      },
+      "comment": "An email domain an organization claims, such as `acme.com`. Once proven,\npeople with a confirmed address there may join the organization, or ask\nto, as its [`DomainEnrollment`] says.\n\nA code emailed to an address there proves someone at the domain added\nit; a DNS record proves the organization controls the domain, a higher\nbar. Several\norganizations may have the same domain, but only one owns it by DNS at\na time, and then only its enrollment applies.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "organization_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "domain",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "The domain, lowercase, such as `acme.com`. Only addresses at exactly\nit match: `eu.acme.com` is another domain."
+        },
+        {
+          "name": "enrollment",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "How people with an address there join."
+        },
+        {
+          "name": "affiliated_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "When someone proved they receive mail at the domain."
+        },
+        {
+          "name": "owned_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "When a DNS record proved the organization controls the domain."
+        },
+        {
+          "name": "dns_token",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "The value of the DNS `TXT` record that proves it."
+        },
+        {
+          "name": "created_by",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "Who added it, while their account exists."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "auth_organization_domains_domain_idx",
+          "columns": [
+            "domain"
+          ]
+        },
+        {
+          "name": "auth_organization_domains_organization_id_domain_key",
+          "columns": [
+            "organization_id",
+            "domain"
+          ],
+          "unique": true
+        }
+      ],
+      "foreign_keys": [
+        {
+          "name": "auth_organization_domains_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "organizations"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        },
+        {
+          "name": "auth_organization_domains_created_by_fkey",
+          "columns": [
+            "created_by"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "accounts"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "set_null"
+        }
+      ],
+      "checks": [
+        {
+          "name": "auth_organization_domains_domain_length",
+          "rule": {
+            "kind": "length",
+            "column": "domain",
+            "min": 3,
+            "max": 253
+          }
+        },
+        {
+          "name": "auth_organization_domains_enrollment_values",
+          "rule": {
+            "kind": "one_of",
+            "column": "enrollment",
+            "values": [
+              "manual",
+              "automatic_invitation",
+              "automatic_suggestion"
+            ]
+          }
+        },
+        {
+          "name": "auth_organization_domains_dns_token_length",
+          "rule": {
+            "kind": "length",
+            "column": "dns_token",
+            "min": 16,
+            "max": 64
+          }
+        }
+      ]
+    },
+    {
+      "name": {
+        "namespace": "auth",
+        "name": "organizations"
+      },
+      "comment": "A group of people who share the app's things, such as a company: its\nmembers each have a role, which says what they may do in it. Only\nmembers see it.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "slug",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "What addresses and other apps call it, such as `acme`: lowercase\nletters, digits, and dashes, unique."
+        },
+        {
+          "name": "name",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "What people call it, such as \"Acme\"."
+        },
+        {
+          "name": "image_url",
+          "type": {
+            "kind": "text",
+            "max_len": 2048
+          },
+          "nullable": true,
+          "comment": "Its logo, as an `https` address."
+        },
+        {
+          "name": "created_by",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "Who made it, while their account exists."
+        },
+        {
+          "name": "require_sso",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "default": {
+            "bool": false
+          },
+          "comment": "Whether its members' sessions work in it only after signing in\nthrough its single sign-on, while that's on. Owners may come in\nanother way with a second step, so an identity provider that breaks\ncan't lock everyone out."
+        },
+        {
+          "name": "require_second_step",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "default": {
+            "bool": false
+          },
+          "comment": "Whether its members' sessions work in it only after a second step:\ntheir own, or the identity provider's where its connection trusts\nit."
+        },
+        {
+          "name": "session_hours",
+          "type": {
+            "kind": "int32"
+          },
+          "nullable": true,
+          "comment": "How many hours after signing in its members' sessions stop working\nin it, until they sign in again. `None` for as long as a session\nlasts."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "auth_organizations_slug_key",
+          "columns": [
+            "slug"
+          ],
+          "unique": true
+        }
+      ],
+      "foreign_keys": [
+        {
+          "name": "auth_organizations_created_by_fkey",
+          "columns": [
+            "created_by"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "accounts"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "set_null"
+        }
+      ],
+      "checks": [
+        {
+          "name": "auth_organizations_slug_length",
+          "rule": {
+            "kind": "length",
+            "column": "slug",
+            "min": 2,
+            "max": 48
+          }
+        },
+        {
+          "name": "auth_organizations_name_length",
+          "rule": {
+            "kind": "length",
+            "column": "name",
+            "min": 1,
+            "max": 100
+          }
+        },
+        {
+          "name": "auth_organizations_session_hours_range",
+          "rule": {
+            "kind": "range",
+            "column": "session_hours",
+            "min": 1.0,
+            "max": 720.0
+          }
+        }
+      ]
+    },
+    {
+      "name": {
+        "namespace": "auth",
         "name": "passkeys"
       },
       "comment": "A passkey: a key pair on the person's device, or synced through their\npassword manager, whose public half signs them in. Only public keys are\nstored.",
@@ -1181,6 +2061,17 @@
           },
           "nullable": false,
           "comment": "Whether it's synced to other devices, such as through a password\nmanager, rather than bound to one."
+        },
+        {
+          "name": "automatic",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "default": {
+            "bool": false
+          },
+          "comment": "Whether the password manager saved it on its own, right after a\npassword sign-in, without the person seeing it made. It signs in,\nbut only becomes a second step once the account has one the person\nchose: a passkey they added, or an authenticator app."
         },
         {
           "name": "last_used_at",
@@ -1588,6 +2479,323 @@
     {
       "name": {
         "namespace": "auth",
+        "name": "scim_directories"
+      },
+      "comment": "An organization's directory sync: its identity provider, such as Okta\nor Entra ID, adds, changes, and removes its people over SCIM 2.0, with a\nbearer token only its hash is kept of.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "organization_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "token_hash",
+          "type": {
+            "kind": "bytes"
+          },
+          "nullable": false,
+          "comment": "The SHA-256 of the bearer token."
+        },
+        {
+          "name": "token_hint",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "The token's last characters, to tell it apart."
+        },
+        {
+          "name": "token_created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false,
+          "comment": "When the token was made: a new one replaces the old at once."
+        },
+        {
+          "name": "last_used_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "When the identity provider last called, to the minute."
+        },
+        {
+          "name": "created_by",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "Who set it up, while their account exists."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "auth_scim_directories_token_hash_key",
+          "columns": [
+            "token_hash"
+          ],
+          "unique": true
+        },
+        {
+          "name": "auth_scim_directories_organization_id_key",
+          "columns": [
+            "organization_id"
+          ],
+          "unique": true
+        }
+      ],
+      "foreign_keys": [
+        {
+          "name": "auth_scim_directories_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "organizations"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        },
+        {
+          "name": "auth_scim_directories_created_by_fkey",
+          "columns": [
+            "created_by"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "accounts"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "set_null"
+        }
+      ],
+      "checks": [
+        {
+          "name": "auth_scim_directories_token_hint_length",
+          "rule": {
+            "kind": "length",
+            "column": "token_hint",
+            "min": 1,
+            "max": 8
+          }
+        }
+      ]
+    },
+    {
+      "name": {
+        "namespace": "auth",
+        "name": "scim_users"
+      },
+      "comment": "Someone an organization's directory provisioned: the SCIM user its\nidentity provider keeps, and the account it stands for while they're\nactive. The row's ID is the user's SCIM `id`.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "directory_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "user_name",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "Its `userName`, as the identity provider spells it."
+        },
+        {
+          "name": "user_name_key",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "Its `userName` lowercased: unique in the directory, as SCIM compares\nit without case."
+        },
+        {
+          "name": "external_id",
+          "type": {
+            "kind": "text",
+            "max_len": 512
+          },
+          "nullable": true,
+          "comment": "Its `externalId`, the identity provider's own ID for it."
+        },
+        {
+          "name": "active",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "comment": "Whether the identity provider has it active: an inactive user has\nno access through the organization."
+        },
+        {
+          "name": "email",
+          "type": {
+            "kind": "text",
+            "max_len": 254
+          },
+          "nullable": true,
+          "comment": "The address it was provisioned with, at one of the organization's\ndomains."
+        },
+        {
+          "name": "account_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "The account it stands for, once provisioned."
+        },
+        {
+          "name": "resource",
+          "type": {
+            "kind": "text",
+            "max_len": 65536
+          },
+          "nullable": false,
+          "comment": "The SCIM resource as the identity provider last sent it, as JSON,\nwithout its `id`, `meta`, or any password."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "auth_scim_users_directory_id_external_id_idx",
+          "columns": [
+            "directory_id",
+            "external_id"
+          ]
+        },
+        {
+          "name": "auth_scim_users_account_id_idx",
+          "columns": [
+            "account_id"
+          ]
+        },
+        {
+          "name": "auth_scim_users_directory_id_user_name_key_key",
+          "columns": [
+            "directory_id",
+            "user_name_key"
+          ],
+          "unique": true
+        }
+      ],
+      "foreign_keys": [
+        {
+          "name": "auth_scim_users_directory_id_fkey",
+          "columns": [
+            "directory_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "scim_directories"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        },
+        {
+          "name": "auth_scim_users_account_id_fkey",
+          "columns": [
+            "account_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "accounts"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "set_null"
+        }
+      ],
+      "checks": [
+        {
+          "name": "auth_scim_users_user_name_length",
+          "rule": {
+            "kind": "length",
+            "column": "user_name",
+            "min": 1,
+            "max": 256
+          }
+        },
+        {
+          "name": "auth_scim_users_user_name_key_length",
+          "rule": {
+            "kind": "length",
+            "column": "user_name_key",
+            "min": 1,
+            "max": 256
+          }
+        },
+        {
+          "name": "auth_scim_users_email_pattern",
+          "rule": {
+            "kind": "regex",
+            "column": "email",
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+          }
+        }
+      ]
+    },
+    {
+      "name": {
+        "namespace": "auth",
         "name": "sessions"
       },
       "comment": "A signed-in device. The tokens that prove it live only on the device:\nthis row keeps their SHA-256 hashes, so a copy of the database signs no\none in.\n\nA browser holds one token, in a cookie. A native app holds two: a\nshort-lived access token it sends with each request, and a refresh token\nthat trades for a new pair and works once.",
@@ -1703,12 +2911,89 @@
           "comment": "What signed in, such as \"Firefox on macOS\", for the list of devices."
         },
         {
+          "name": "user_agent",
+          "type": {
+            "kind": "text",
+            "max_len": 512
+          },
+          "nullable": true,
+          "comment": "The `User-Agent` it was last used with, which the list of devices\nreads the browser, its version, and the operating system from."
+        },
+        {
+          "name": "ip_address",
+          "type": {
+            "kind": "text",
+            "max_len": 45
+          },
+          "nullable": true,
+          "comment": "The IP address it was last used from."
+        },
+        {
+          "name": "city",
+          "type": {
+            "kind": "text",
+            "max_len": 100
+          },
+          "nullable": true,
+          "comment": "The city that address was in, when the server knew."
+        },
+        {
+          "name": "country",
+          "type": {
+            "kind": "text",
+            "max_len": 2
+          },
+          "nullable": true,
+          "comment": "That address's country, as its ISO 3166-1 alpha-2 code."
+        },
+        {
+          "name": "device_hash",
+          "type": {
+            "kind": "bytes"
+          },
+          "nullable": true,
+          "comment": "The browser's device key, which it keeps in a cookie across its\nsign-ins, so a new browser can be told from one that signed in\nbefore. `None` for a native app."
+        },
+        {
           "name": "revoked_at",
           "type": {
             "kind": "timestamp"
           },
           "nullable": true,
           "comment": "When it was signed out or revoked."
+        },
+        {
+          "name": "impersonator_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "The operator signed in as the account, when one is impersonating it.\nEvery event the session causes names them as its actor, and the\nsession never counts as stepped up."
+        },
+        {
+          "name": "impersonator_name",
+          "type": {
+            "kind": "text",
+            "max_len": 200
+          },
+          "nullable": true,
+          "comment": "Who for the platform hosting the app is signed in as the account,\nwhen its token made the session: as\n[`impersonator_id`](Self::impersonator_id), with no account here."
+        },
+        {
+          "name": "organization_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "The organization the session is working in, which the person\nchooses among theirs: the app scopes what it shows by it. `None` for\ntheir own things, or when the app has no organizations."
+        },
+        {
+          "name": "sso_organization_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "The organization whose single sign-on signed the session in, which\nthat organization's policy may ask for."
         },
         {
           "name": "created_at",
@@ -1742,6 +3027,13 @@
             "previous_refresh_hash"
           ],
           "unique": true
+        },
+        {
+          "name": "auth_sessions_account_id_created_at_idx",
+          "columns": [
+            "account_id",
+            "created_at"
+          ]
         }
       ],
       "foreign_keys": [
@@ -1758,6 +3050,48 @@
             "id"
           ],
           "on_delete": "cascade"
+        },
+        {
+          "name": "auth_sessions_impersonator_id_fkey",
+          "columns": [
+            "impersonator_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "accounts"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        },
+        {
+          "name": "auth_sessions_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "organizations"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "set_null"
+        },
+        {
+          "name": "auth_sessions_sso_organization_id_fkey",
+          "columns": [
+            "sso_organization_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "organizations"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "set_null"
         }
       ],
       "checks": [
@@ -1770,6 +3104,501 @@
               "aal1",
               "aal2"
             ]
+          }
+        }
+      ]
+    },
+    {
+      "name": {
+        "namespace": "auth",
+        "name": "setup_links"
+      },
+      "comment": "A link an organization's owner sends its IT admin, who sets up its\ndomains, single sign-on, or directory sync with it without joining the\norganization, as other auth services' setup links do. The first person\nto open it signed in claims it, and only they may use it after; one\nsent to an address needs that address confirmed on their account. It\nworks until it expires, its owner ends it, or the IT admin says they're\ndone, and an organization has one at a time. Only its token's hash is\nkept.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "organization_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "token_hash",
+          "type": {
+            "kind": "bytes"
+          },
+          "nullable": false,
+          "comment": "The SHA-256 of the link's token."
+        },
+        {
+          "name": "token_hint",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "The token's last characters, to tell it apart."
+        },
+        {
+          "name": "email",
+          "type": {
+            "kind": "text",
+            "max_len": 254
+          },
+          "nullable": true,
+          "comment": "The address it was sent to: only an account with it confirmed may\nclaim it."
+        },
+        {
+          "name": "domains",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "comment": "Whether it sets up the organization's domains."
+        },
+        {
+          "name": "sso",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "comment": "Whether it sets up its single sign-on."
+        },
+        {
+          "name": "directory",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "comment": "Whether it sets up its directory sync."
+        },
+        {
+          "name": "account_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "Who claimed it."
+        },
+        {
+          "name": "claimed_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "When they claimed it."
+        },
+        {
+          "name": "expires_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false,
+          "comment": "When it stops working."
+        },
+        {
+          "name": "created_by",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "Who made it, while their account exists."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "auth_setup_links_token_hash_key",
+          "columns": [
+            "token_hash"
+          ],
+          "unique": true
+        },
+        {
+          "name": "auth_setup_links_account_id_idx",
+          "columns": [
+            "account_id"
+          ]
+        },
+        {
+          "name": "auth_setup_links_organization_id_key",
+          "columns": [
+            "organization_id"
+          ],
+          "unique": true
+        }
+      ],
+      "foreign_keys": [
+        {
+          "name": "auth_setup_links_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "organizations"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        },
+        {
+          "name": "auth_setup_links_account_id_fkey",
+          "columns": [
+            "account_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "accounts"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        },
+        {
+          "name": "auth_setup_links_created_by_fkey",
+          "columns": [
+            "created_by"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "accounts"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "set_null"
+        }
+      ],
+      "checks": [
+        {
+          "name": "auth_setup_links_token_hint_length",
+          "rule": {
+            "kind": "length",
+            "column": "token_hint",
+            "min": 1,
+            "max": 8
+          }
+        },
+        {
+          "name": "auth_setup_links_email_pattern",
+          "rule": {
+            "kind": "regex",
+            "column": "email",
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+          }
+        }
+      ]
+    },
+    {
+      "name": {
+        "namespace": "auth",
+        "name": "sso_connections"
+      },
+      "comment": "An organization's single sign-on: its people sign in at their company's\nidentity provider, such as Okta or Entra ID, over OpenID Connect or\nSAML. Only addresses at the domains the organization proved by DNS sign\nin through it, and someone typing one is sent there.",
+      "columns": [
+        {
+          "name": "id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "organization_id",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": false
+        },
+        {
+          "name": "name",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "What people call the provider, such as \"Okta\"."
+        },
+        {
+          "name": "protocol",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "default": {
+            "text": "oidc"
+          },
+          "comment": "Which protocol it speaks. Connections made before SAML speak\nOpenID Connect."
+        },
+        {
+          "name": "issuer",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "comment": "OpenID Connect: the provider's issuer, an `https` URL, whose\ndiscovery document names its endpoints. SAML: the identity\nprovider's entity ID, which its responses name as their issuer."
+        },
+        {
+          "name": "client_id",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": true,
+          "comment": "OpenID Connect: the app's client ID there. SAML connections have\nnone."
+        },
+        {
+          "name": "client_secret",
+          "type": {
+            "kind": "bytes"
+          },
+          "nullable": true,
+          "comment": "The client secret, sealed with the server's keys. `None` for a\npublic client, which PKCE alone protects."
+        },
+        {
+          "name": "enabled",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "comment": "Whether people sign in through it now."
+        },
+        {
+          "name": "sso_url",
+          "type": {
+            "kind": "text",
+            "max_len": 2048
+          },
+          "nullable": true,
+          "comment": "SAML: where the identity provider takes sign-in requests."
+        },
+        {
+          "name": "sso_binding",
+          "type": {
+            "kind": "text"
+          },
+          "nullable": false,
+          "default": {
+            "text": "redirect"
+          },
+          "comment": "SAML: how it takes them there."
+        },
+        {
+          "name": "certificates",
+          "type": {
+            "kind": "text",
+            "max_len": 32768
+          },
+          "nullable": true,
+          "comment": "SAML: the certificates whose keys may sign its responses, as PEM:\nmore than one while it rotates its key."
+        },
+        {
+          "name": "trust_idp_mfa",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "comment": "Whether the provider saying it asked for a second factor (its ID\ntoken's `amr`, or a SAML assertion's authentication context)\ncounts as the app's second step."
+        },
+        {
+          "name": "tested_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": true,
+          "comment": "When someone who sets it up last ran a test sign-in through it,\nwhich signs no one in. Changing where it signs in, or how, forgets\nthe test."
+        },
+        {
+          "name": "test_error",
+          "type": {
+            "kind": "text",
+            "max_len": 1000
+          },
+          "nullable": true,
+          "comment": "Why the last test failed; `None` when the provider said who\nsigned in."
+        },
+        {
+          "name": "test_email",
+          "type": {
+            "kind": "text",
+            "max_len": 254
+          },
+          "nullable": true,
+          "comment": "The address the provider vouched for in the last test."
+        },
+        {
+          "name": "test_subject",
+          "type": {
+            "kind": "text",
+            "max_len": 255
+          },
+          "nullable": true,
+          "comment": "The provider's ID for whoever signed in to the last test."
+        },
+        {
+          "name": "test_mfa",
+          "type": {
+            "kind": "bool"
+          },
+          "nullable": false,
+          "default": {
+            "bool": false
+          },
+          "comment": "Whether the provider said it asked for a second factor in the last\ntest."
+        },
+        {
+          "name": "test_claims",
+          "type": {
+            "kind": "text",
+            "max_len": 4000
+          },
+          "nullable": true,
+          "comment": "The names of the claims, or SAML attributes, the provider sent in\nthe last test, one a line: what it may be mapping wrong."
+        },
+        {
+          "name": "created_by",
+          "type": {
+            "kind": "uuid"
+          },
+          "nullable": true,
+          "comment": "Who set it up, while their account exists."
+        },
+        {
+          "name": "created_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        },
+        {
+          "name": "updated_at",
+          "type": {
+            "kind": "timestamp"
+          },
+          "nullable": false
+        }
+      ],
+      "primary_key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "auth_sso_connections_organization_id_key",
+          "columns": [
+            "organization_id"
+          ],
+          "unique": true
+        }
+      ],
+      "foreign_keys": [
+        {
+          "name": "auth_sso_connections_organization_id_fkey",
+          "columns": [
+            "organization_id"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "organizations"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "cascade"
+        },
+        {
+          "name": "auth_sso_connections_created_by_fkey",
+          "columns": [
+            "created_by"
+          ],
+          "references": {
+            "namespace": "auth",
+            "name": "accounts"
+          },
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": "set_null"
+        }
+      ],
+      "checks": [
+        {
+          "name": "auth_sso_connections_name_length",
+          "rule": {
+            "kind": "length",
+            "column": "name",
+            "min": 1,
+            "max": 100
+          }
+        },
+        {
+          "name": "auth_sso_connections_protocol_values",
+          "rule": {
+            "kind": "one_of",
+            "column": "protocol",
+            "values": [
+              "oidc",
+              "saml"
+            ]
+          }
+        },
+        {
+          "name": "auth_sso_connections_issuer_length",
+          "rule": {
+            "kind": "length",
+            "column": "issuer",
+            "min": 9,
+            "max": 2048
+          }
+        },
+        {
+          "name": "auth_sso_connections_client_id_length",
+          "rule": {
+            "kind": "length",
+            "column": "client_id",
+            "min": 1,
+            "max": 512
+          }
+        },
+        {
+          "name": "auth_sso_connections_sso_binding_values",
+          "rule": {
+            "kind": "one_of",
+            "column": "sso_binding",
+            "values": [
+              "redirect",
+              "post"
+            ]
+          }
+        },
+        {
+          "name": "auth_sso_connections_test_email_pattern",
+          "rule": {
+            "kind": "regex",
+            "column": "test_email",
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
           }
         }
       ]
@@ -2769,7 +4598,10 @@
         "id",
         "created_at",
         "disabled_at",
-        "locked_until"
+        "disabled_reason",
+        "disabled_until",
+        "locked_until",
+        "default_factor"
       ],
       "action": {
         "kind": "function",
@@ -2783,7 +4615,94 @@
           "id",
           "created_at",
           "disabled_at",
-          "locked_until"
+          "disabled_reason",
+          "disabled_until",
+          "locked_until",
+          "default_factor"
+        ]
+      }
+    },
+    {
+      "name": "live_capture",
+      "table": {
+        "namespace": "auth",
+        "name": "memberships"
+      },
+      "timing": "after",
+      "events": [
+        "insert",
+        "update",
+        "delete"
+      ],
+      "columns": [
+        "id",
+        "organization_id",
+        "account_id",
+        "role",
+        "created_at",
+        "updated_at"
+      ],
+      "action": {
+        "kind": "function",
+        "function": {
+          "namespace": "live",
+          "name": "capture"
+        },
+        "arguments": [
+          "auth.memberships",
+          "id",
+          "id",
+          "organization_id",
+          "account_id",
+          "role",
+          "created_at",
+          "updated_at"
+        ]
+      }
+    },
+    {
+      "name": "live_capture",
+      "table": {
+        "namespace": "auth",
+        "name": "organizations"
+      },
+      "timing": "after",
+      "events": [
+        "insert",
+        "update",
+        "delete"
+      ],
+      "columns": [
+        "id",
+        "slug",
+        "name",
+        "image_url",
+        "created_by",
+        "require_sso",
+        "require_second_step",
+        "session_hours",
+        "created_at",
+        "updated_at"
+      ],
+      "action": {
+        "kind": "function",
+        "function": {
+          "namespace": "live",
+          "name": "capture"
+        },
+        "arguments": [
+          "auth.organizations",
+          "id",
+          "id",
+          "slug",
+          "name",
+          "image_url",
+          "created_by",
+          "require_sso",
+          "require_second_step",
+          "session_hours",
+          "created_at",
+          "updated_at"
         ]
       }
     },
@@ -2811,7 +4730,15 @@
         "idle_expires_at",
         "expires_at",
         "device",
+        "user_agent",
+        "ip_address",
+        "city",
+        "country",
         "revoked_at",
+        "impersonator_id",
+        "impersonator_name",
+        "organization_id",
+        "sso_organization_id",
         "created_at"
       ],
       "action": {
@@ -2834,7 +4761,15 @@
           "idle_expires_at",
           "expires_at",
           "device",
+          "user_agent",
+          "ip_address",
+          "city",
+          "country",
           "revoked_at",
+          "impersonator_id",
+          "impersonator_name",
+          "organization_id",
+          "sso_organization_id",
           "created_at"
         ]
       }
