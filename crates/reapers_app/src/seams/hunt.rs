@@ -49,7 +49,7 @@ impl HuntBrief {
 	/// The name the hunt shows: a guest's own project and chain, never the
 	/// Solana collection whose creature dresses it. Every other hunt keeps
 	/// the husk's title.
-	pub fn title(&self, words: &dyn Messages) -> String {
+	pub fn title(&self, words: &(impl Messages + ?Sized)) -> String {
 		self.guest.map_or_else(
 			|| self.nft.title(),
 			|project| words.hunt_practice_guest_name(project.title(), project.chain()),
@@ -58,12 +58,12 @@ impl HuntBrief {
 
 	/// What a guest's borrowed creature is, in the player's words: a ground
 	/// robot or an aerial bird, never the host collection's name.
-	pub fn kind(&self, words: &dyn Messages) -> Option<&'static str> {
+	pub fn kind(&self, words: &(impl Messages + ?Sized)) -> Option<&'static str> {
 		self.guest.map(|project| Self::kind_of(words, project))
 	}
 
 	/// What `project`'s borrowed creature is, in the player's words.
-	pub fn kind_of(words: &dyn Messages, project: GuestProject) -> &'static str {
+	pub fn kind_of(words: &(impl Messages + ?Sized), project: GuestProject) -> &'static str {
 		match project {
 			GuestProject::MekaVerse => words.hunt_practice_kind_ground(),
 			GuestProject::Chikn => words.hunt_practice_kind_air(),

@@ -20,7 +20,6 @@ use super::dart_double;
 use super::specimen::SPEEDS;
 use super::specimen::Specimen;
 use crate::l10n::Messages;
-use crate::l10n::use_l10n;
 use crate::platform;
 use crate::theme::ASH;
 use crate::theme::PAPER;
@@ -40,7 +39,7 @@ pub const GROUPS: [MotionGroup; 5] = [
 	MotionGroup::Finisher,
 ];
 
-pub fn motion_name(words: &dyn Messages, motion: ReaperMotion) -> &'static str {
+pub fn motion_name(words: &(impl Messages + ?Sized), motion: ReaperMotion) -> &'static str {
 	match motion {
 		ReaperMotion::Idle => words.motion_idle(),
 		ReaperMotion::Creep => words.motion_creep(),
@@ -77,7 +76,7 @@ pub fn motion_name(words: &dyn Messages, motion: ReaperMotion) -> &'static str {
 	}
 }
 
-pub fn motion_group_name(words: &dyn Messages, group: MotionGroup) -> &'static str {
+pub fn motion_group_name(words: &(impl Messages + ?Sized), group: MotionGroup) -> &'static str {
 	match group {
 		MotionGroup::Movement => words.motion_movement(),
 		MotionGroup::Reaction => words.motion_reaction(),
@@ -89,7 +88,7 @@ pub fn motion_group_name(words: &dyn Messages, group: MotionGroup) -> &'static s
 
 /// The animations, folded until opened.
 pub fn motion_controls(specimen: &Specimen) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let open = specimen.motions_open;
 	let mut column = View().class("w-full gap-3").child(
 		Row::new(words.motion_title())
@@ -113,7 +112,7 @@ pub fn motion_controls(specimen: &Specimen) -> Element {
 				.into_iter()
 				.map(|value| {
 					chip(
-						motion_group_name(&*words, value),
+						motion_group_name(words, value),
 						value == group,
 						format!("motion-group-{}", group_id(value)),
 						Some(Box::new(move || {
@@ -141,7 +140,7 @@ pub fn motion_controls(specimen: &Specimen) -> Element {
 						None
 					};
 					chip(
-						motion_name(&*words, value),
+						motion_name(words, value),
 						value == motion,
 						format!("motion-{}", value.name()),
 						press,
@@ -154,7 +153,7 @@ pub fn motion_controls(specimen: &Specimen) -> Element {
 	}
 	let mut details = View()
 		.class("w-full gap-1 pt-2")
-		.child(body(motion_name(&*words, motion), Step::S4.size(), PAPER).test_id("motion-current"))
+		.child(body(motion_name(words, motion), Step::S4.size(), PAPER).test_id("motion-current"))
 		.child(label(
 			&words.motion_timing(
 				&format!("{:.1}", motion.seconds()),

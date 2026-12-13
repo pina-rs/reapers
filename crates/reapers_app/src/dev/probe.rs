@@ -18,7 +18,6 @@ use crate::hunt::pose::Tracking;
 use crate::hunt::xr::Shared;
 use crate::hunt::xr::follow;
 use crate::l10n::Messages;
-use crate::l10n::use_l10n;
 use crate::render::ticker;
 use crate::theme::PAPER;
 use crate::theme::Step;
@@ -219,7 +218,7 @@ pub fn page() -> Element {
 }
 
 fn view(asks_camera: bool) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let bench = bench();
 	mount(&bench);
 	let state = bench.borrow();
@@ -241,8 +240,8 @@ fn view(asks_camera: bool) -> Element {
 		))
 		.child(aside(words.probe_intro()));
 	let column = match run.as_deref() {
-		Some(run) if run.camera.blocks() => column.child(camera_status(&*words, &run.camera)),
-		run => readings(column, &*words, run, asks_camera),
+		Some(run) if run.camera.blocks() => column.child(camera_status(words, &run.camera)),
+		run => readings(column, words, run, asks_camera),
 	};
 	View()
 		.class(format!("flex-1 w-full h-full {}", class::VIGIL_BG))
@@ -253,7 +252,7 @@ fn view(asks_camera: bool) -> Element {
 		)
 }
 
-fn camera_status(words: &dyn Messages, gate: &Gate) -> Element {
+fn camera_status(words: &(impl Messages + ?Sized), gate: &Gate) -> Element {
 	use camera::Stage;
 
 	let stage = gate.stage();
@@ -317,7 +316,7 @@ fn camera_status(words: &dyn Messages, gate: &Gate) -> Element {
 )]
 fn readings(
 	column: Element,
-	words: &dyn Messages,
+	words: &(impl Messages + ?Sized),
 	run: Option<&Run>,
 	asks_camera: bool,
 ) -> Element {
@@ -425,7 +424,7 @@ fn readings(
 }
 
 /// The look as a picture: one cell for each ray, nearest brightest.
-fn picture(words: &dyn crate::l10n::Messages, look: &crate::hunt::xr::Look) -> Element {
+fn picture(words: &(impl Messages + ?Sized), look: &crate::hunt::xr::Look) -> Element {
 	let (columns, rows) = (look.columns as f32, look.rows as f32);
 	let Ok(view_box) = ViewBox::new(0.0, 0.0, columns, rows) else {
 		return View();
@@ -458,7 +457,6 @@ mod tests {
 	use crate::config::BuildFlags;
 	use crate::hunt::camera::Access;
 	use crate::l10n::En;
-	use crate::l10n::L10n;
 	use crate::platform::MemoryPrefs;
 	use crate::state::Books;
 	use crate::state::Game;
@@ -476,15 +474,12 @@ mod tests {
 			game.books
 				.set(Books::Open(reapers_rules::PlayerState::default()));
 			provide_context(game);
-			let l10n = L10n::new(&[]);
-			l10n.provide();
-			(game, l10n)
+			game
 		});
 		let scope = RenderScope::new(owner);
 		WidgetTester::new(
 			move || {
 				scope.render(|| {
-					l10n.provide();
 					provide_context(game);
 					if asks_camera {
 						view(true)

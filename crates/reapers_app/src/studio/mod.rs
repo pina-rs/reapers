@@ -39,7 +39,7 @@ use self::controls::text_button;
 pub use self::specimen::GALLERY;
 pub use self::specimen::Section;
 pub use self::specimen::Specimen;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::lookups::class_name;
 use crate::lookups::light_name;
 use crate::lookups::outfit_name;
@@ -147,7 +147,7 @@ pub fn gallery(genome: ReaperGenome) -> Element {
 }
 
 fn page(specimen: &Specimen) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let spot = theme::light(specimen.genome.reaper_class);
 	controls::set_light(spot);
 	if specimen.book {
@@ -166,8 +166,8 @@ fn page(specimen: &Specimen) -> Element {
 				.class("flex-row items-center gap-2")
 				.child(class_mark(spot, seed))
 				.child(margin(&words.roster_light(
-					class_name(&*words, genome.reaper_class),
-					light_name(&*words, genome.reaper_class),
+					class_name(words, genome.reaper_class),
+					light_name(words, genome.reaper_class),
 				))),
 		)
 		.child(fitted_title(genome.name(), name_width, Step::S6, PAPER).test_id("studio-name"));
@@ -274,7 +274,7 @@ fn page(specimen: &Specimen) -> Element {
 
 /// Top controls kept on one clean 44 pt header row above the 3D stage.
 fn top_bar(specimen: &Specimen, spot: theme::Rgb) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let left = if specimen.gallery.is_none() {
 		BackButton::new().on_press(leave)
 	} else {
@@ -396,7 +396,7 @@ fn rotate() {
 
 /// The gallery bench's strip: where it stands, and the way along.
 fn gallery_bar(index: usize) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let (calling, outfit) = GALLERY[index];
 	View()
 		.class("w-full gap-2")
@@ -414,8 +414,8 @@ fn gallery_bar(index: usize) -> Element {
 				.child(
 					body(
 						words.studio_gallery_position(
-							class_name(&*words, calling),
-							outfit_name(&*words, outfit),
+							class_name(words, calling),
+							outfit_name(words, outfit),
 							index as i64 + 1,
 							GALLERY.len() as i64,
 						),

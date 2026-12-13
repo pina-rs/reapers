@@ -13,7 +13,7 @@ use super::controls::chips;
 use super::controls::text_button;
 use super::growth::level_slider;
 use super::specimen::Specimen;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::lookups::gift_name;
 use crate::lookups::soul_path_name;
 use crate::screens::soul::soul_ledger;
@@ -23,7 +23,7 @@ use crate::ui::kit::SectionHeading;
 
 /// The soul section.
 pub fn soul(specimen: &Specimen) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let calling = specimen.genome.reaper_class;
 	let born = specimen.soul().gift;
 
@@ -41,7 +41,7 @@ pub fn soul(specimen: &Specimen) -> Element {
 						.filter(|gift| gift.reaper_class() == calling)
 						.map(|gift| {
 							chip(
-								gift_name(&*words, gift),
+								gift_name(words, gift),
 								born == gift,
 								format!("studio-gift-{}", gift.name()),
 								Some(Box::new(move || act(move |s| s.try_gift(gift)))),
@@ -62,7 +62,7 @@ pub fn soul(specimen: &Specimen) -> Element {
 		);
 	for path in SoulPath::ALL {
 		column = column.child(
-			Secondary::new(words.soul_preview_mark(soul_path_name(&*words, path)))
+			Secondary::new(words.soul_preview_mark(soul_path_name(words, path)))
 				.detail(specimen.memory.marks(path).to_string())
 				.test_id(format!("studio-memory-{}", path.name()))
 				.on_press(move || {

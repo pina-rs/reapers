@@ -15,7 +15,7 @@ use super::home::spread;
 use super::home::wide;
 use super::open;
 use crate::backend::KeeperKind;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::lookups::class_name;
 use crate::lookups::light_name;
 use crate::platform;
@@ -236,7 +236,7 @@ fn lamp_behind(player: &PlayerState, light: Rgb) -> Element {
 /// by an opaque vigil chip so contrast holds even if the reaper turns past
 /// the corner, and non-interactive so dragging still turns the reaper.
 fn balance(player: &PlayerState) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let balance = sol_amount(player.lamports());
 	let balance = if Game::get().keeper_kind.get() == Some(KeeperKind::Simnet) {
 		words.simnet_balance(&balance)
@@ -261,13 +261,13 @@ fn balance(player: &PlayerState) -> Element {
 /// has waxed.
 fn identity(player: &PlayerState, light: Rgb) -> Element {
 	const STAMP: f32 = 72.0;
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let genome = player.genome();
 	let level = player.level();
 	let name_room = measure() - STAMP - space::S3 as f32;
 	let calling_line = words.roster_light(
-		class_name(&*words, genome.reaper_class),
-		light_name(&*words, genome.reaper_class),
+		class_name(words, genome.reaper_class),
+		light_name(words, genome.reaper_class),
 	);
 	let lamp_line = if level >= Progression::LEVEL_CAP {
 		words.sanctum_lamp_full(&roman_numeral(level))
@@ -316,7 +316,7 @@ fn identity(player: &PlayerState, light: Rgb) -> Element {
 fn taken(player: &PlayerState, light: Rgb) -> Element {
 	/// The word "Taken", the count and the gaps between them.
 	const BESIDE: f32 = 120.0;
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let count = player.codex().len();
 	let gates = ((measure() - BESIDE) / TALLY_GATE).floor().max(1.0) as u32;
 	View()
@@ -340,7 +340,7 @@ fn taken(player: &PlayerState, light: Rgb) -> Element {
 /// What is loose in the veil: up to three husk ghosts, a sentence naming
 /// them, and a dashed ring for the next empty place.
 fn loose(player: &PlayerState, now: Timestamp) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let sightings = player.sightings();
 	let names: Vec<String> = sightings
 		.iter()
@@ -399,7 +399,7 @@ fn loose(player: &PlayerState, now: Timestamp) -> Element {
 /// One husk loose in the veil, as its portrait at 48 points: sighted, a
 /// press hunts it; still surfacing, it says how long it has left.
 fn ghost(sighting: &Sighting, now: Timestamp) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let id = sighting.id;
 	let title = sighting.nft.title();
 	let portrait = View()
@@ -443,7 +443,7 @@ fn ghost(sighting: &Sighting, now: Timestamp) -> Element {
 /// The next empty place in the veil: a dashed ash ring with a plus. A press
 /// opens the vault, where an NFT is released to fill it.
 fn empty_place() -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let side = GHOST as f32;
 	let centre = side / 2.0;
 	let seed = seed_for("sanctum-empty-place");
@@ -487,7 +487,7 @@ fn empty_place() -> Element {
 /// It hunts the first of them. With none sighted it sends the reaper after
 /// a stray, so the one way out of the sanctum is never shut.
 fn go_hunting(player: &PlayerState, now: Timestamp, light: Rgb) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let sighted: Vec<_> = player
 		.sightings()
 		.iter()
@@ -516,7 +516,7 @@ fn go_hunting(player: &PlayerState, now: Timestamp, light: Rgb) -> Element {
 /// places.
 fn elsewhere(player: &PlayerState) -> Element {
 	let game = Game::get();
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let mut rows = View()
 		.class("w-full pt-4")
 		.child(
@@ -558,7 +558,7 @@ fn elsewhere(player: &PlayerState) -> Element {
 /// "Husk sighted": the slip that drops in when a released husk surfaces. A
 /// press hunts it.
 fn sighted_slip(sighting: &Sighting) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let id = sighting.id;
 	Slip::new(words.sanctum_sighted_banner(&sighting.nft.title()))
 		.test_id("sanctum-sighted-banner")

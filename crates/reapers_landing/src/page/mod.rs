@@ -13,27 +13,40 @@ pub mod ui;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 
-use self::ui::ASH;
-use self::ui::BONE;
-use self::ui::COLUMN;
-use self::ui::INK;
 use self::ui::Weight;
-use self::ui::label;
+use self::ui::ash_label;
 use self::ui::link;
 use self::ui::paragraph;
 use self::ui::rule;
 use self::ui::section;
+use self::ui::text_class;
+use self::ui::token;
 use crate::config::app_url;
-use crate::l10n::use_l10n;
+use crate::l10n::En;
+use crate::l10n::Messages as _;
 
 /// The mark, as the game shows it.
 const MARK: &str = "asset://branding/mark.webp";
 
+/// The classes on the page's outer ink frame.
+const FRAME_CLASS: &str = concat!(
+	"w-full min-h-screen bg-[",
+	token!(INK),
+	"] text-[",
+	token!(BONE),
+	"]"
+);
+
 /// The frame around the page: the page's ink.
 pub fn frame(children: &Children) -> Element {
 	View()
-		.class(format!("w-full min-h-screen bg-[{INK}] text-[{BONE}]"))
+		.class(FRAME_CLASS)
 		.children(children.elements().iter().cloned())
+}
+
+/// The page inside its frame, for mounting directly without router indirection.
+pub fn framed() -> Element {
+	View().class(FRAME_CLASS).child(page())
 }
 
 /// The page, from its banner to its colophon.
@@ -59,21 +72,22 @@ pub fn page() -> Element {
 
 /// The banner: the mark and the name, and the way into the game.
 fn banner() -> Element {
-	let words = use_l10n();
+	let words = &En;
 	View().role(Role::Banner).class("w-full").child(
 		View()
-			.class(format!(
-				"{COLUMN} pt-safe-offset-4 pb-2 flex-row items-center justify-between"
+			.class(concat!(
+				token!(COLUMN),
+				" pt-safe-offset-4 pb-2 flex-row items-center justify-between"
 			))
 			.child(
 				View()
 					.class("flex-row items-center gap-3")
 					.child(Image(MARK).class("w-8 h-8").aria_hidden(true))
-					.child(
-						Text(words.brand_name())
-							.id("wordmark")
-							.class(format!("text-[22px] text-[{BONE}]")),
-					),
+					.child(Text(words.brand_name()).id("wordmark").class(concat!(
+						"text-[22px] text-[",
+						token!(BONE),
+						"]"
+					))),
 			)
 			.child(link(words.header_play(), app_url(), Weight::Quiet)),
 	)
@@ -81,20 +95,23 @@ fn banner() -> Element {
 
 /// Why the game exists, in one sentence and then a few.
 fn premise() -> Element {
-	let words = use_l10n();
-	let statement = paragraph(words.premise_statement(), 30, BONE)
+	let words = &En;
+	let statement = paragraph(words.premise_statement(), text_class!(30, BONE))
 		.id("premise-statement")
 		.motion(Motion::enter(Pose::new().y(28.0).opacity(0.0)).in_view(ViewRange::entry()));
 	section("why", words.premise_label()).child(
 		View()
-			.class(format!("{COLUMN} pt-10 pb-6 md:pt-16 md:pb-8 gap-8"))
+			.class(concat!(
+				token!(COLUMN),
+				" pt-10 pb-6 md:pt-16 md:pb-8 gap-8"
+			))
 			.child(rule())
-			.child(label(words.premise_label(), ASH))
+			.child(ash_label(words.premise_label()))
 			.child(statement)
 			.child(
 				View()
 					.class("w-full md:w-[52%] md:self-end")
-					.child(paragraph(words.premise_detail(), 17, ASH)),
+					.child(paragraph(words.premise_detail(), text_class!(17, ASH))),
 			),
 	)
 }

@@ -10,7 +10,7 @@ use reapers_rules::SoulMemory;
 use reapers_rules::SoulPath;
 use reapers_rules::SoulRules;
 
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::lookups::gift_effect;
 use crate::lookups::gift_lore;
 use crate::lookups::gift_name;
@@ -37,7 +37,7 @@ use crate::ui::prose;
 /// The soul of the reaper born of `genome`, at `level`, remembering
 /// `memory`.
 pub fn soul_ledger(genome: &ReaperGenome, level: i64, memory: &SoulMemory) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let soul = ReaperSoul::from_genome(genome);
 	let gift = soul.gift;
 	let rank = SoulRules::rank(level, memory, gift);
@@ -64,16 +64,16 @@ pub fn soul_ledger(genome: &ReaperGenome, level: i64, memory: &SoulMemory) -> El
 		.child(rank_dots);
 
 	let width = crate::ui::kit::measure();
-	let temperament_title = words.soul_temperament(temperament_name(&*words, soul.temperament));
+	let temperament_title = words.soul_temperament(temperament_name(words, soul.temperament));
 	let mut column = View()
 		.class("w-full gap-3 pt-2")
 		.child(crate::ui::fitted_display(
-			gift_name(&*words, gift),
+			gift_name(words, gift),
 			width,
 			Step::S6,
 			spot,
 		))
-		.child(prose(gift_effect(&*words, gift, rank + 1)))
+		.child(prose(gift_effect(words, gift, rank + 1)))
 		.child(rank_meter)
 		.child(aside(if rank == max {
 			words.soul_complete().to_owned()
@@ -81,7 +81,7 @@ pub fn soul_ledger(genome: &ReaperGenome, level: i64, memory: &SoulMemory) -> El
 			words.soul_next(
 				SoulRules::RANK_LEVELS[next],
 				SoulRules::RANK_MARKS[next],
-				soul_path_name(&*words, gift.path()),
+				soul_path_name(words, gift.path()),
 				memory.marks(gift.path()),
 			)
 		}))
@@ -96,7 +96,7 @@ pub fn soul_ledger(genome: &ReaperGenome, level: i64, memory: &SoulMemory) -> El
 			crate::theme::fit_display(&temperament_title, width, Step::S5),
 			PAPER,
 		))
-		.child(aside(temperament_help(&*words, soul.temperament)))
+		.child(aside(temperament_help(words, soul.temperament)))
 		.child(
 			View()
 				.class("w-full pt-3")
@@ -105,7 +105,7 @@ pub fn soul_ledger(genome: &ReaperGenome, level: i64, memory: &SoulMemory) -> El
 
 	for path in SoulPath::ALL {
 		let is_path = path == gift.path();
-		let path_name = soul_path_name(&*words, path);
+		let path_name = soul_path_name(words, path);
 		let seed = seed_for(path_name);
 		let mut path_label = View().class("flex-1 min-w-0 flex-row items-center gap-2");
 		if is_path {
@@ -129,7 +129,7 @@ pub fn soul_ledger(genome: &ReaperGenome, level: i64, memory: &SoulMemory) -> El
 							PAPER,
 						)),
 				)
-				.child(aside(soul_path_help(&*words, path)))
+				.child(aside(soul_path_help(words, path)))
 				.child(View().class("pt-1").child(divider(seed))),
 		);
 	}
@@ -141,7 +141,7 @@ pub fn soul_ledger(genome: &ReaperGenome, level: i64, memory: &SoulMemory) -> El
 				.class("w-full pt-3")
 				.child(SectionHeading::new(words.soul_lore()).view()),
 		)
-		.child(aside(gift_lore(&*words, gift)));
+		.child(aside(gift_lore(words, gift)));
 
 	for milestone in 1..=max {
 		let index = milestone as usize;
@@ -162,12 +162,12 @@ pub fn soul_ledger(genome: &ReaperGenome, level: i64, memory: &SoulMemory) -> El
 							words.soul_milestone(
 								SoulRules::RANK_LEVELS[index],
 								SoulRules::RANK_MARKS[index],
-								soul_path_name(&*words, gift.path()),
+								soul_path_name(words, gift.path()),
 							),
 							Step::S3.size(),
 							PAPER,
 						))
-						.child(aside(gift_effect(&*words, gift, milestone + 1))),
+						.child(aside(gift_effect(words, gift, milestone + 1))),
 				),
 		);
 	}

@@ -48,7 +48,6 @@ use crate::hunt::room::room;
 use crate::hunt::xr::Shared;
 use crate::hunt::xr::follow;
 use crate::l10n::Messages;
-use crate::l10n::use_l10n;
 use crate::platform;
 use crate::render::pointer::Gesture;
 use crate::render::pointer::on_gesture;
@@ -73,7 +72,7 @@ const REPORT_EVERY_TICKS: i64 = 15;
 /// How long a banner stays.
 const BANNER_SECONDS: f64 = 1.3;
 
-fn words() -> &'static dyn Messages {
+const fn words() -> &'static crate::l10n::En {
 	crate::app::messages()
 }
 
@@ -669,7 +668,7 @@ fn rift_for(props: &RiftViewProps) -> Rc<RefCell<RiftState>> {
 /// The thumbs' controls for the circle's fight: the pistol and the art
 /// alone, and nothing to teach.
 fn thumbs(
-	words: &dyn crate::l10n::Messages,
+	words: &(impl Messages + ?Sized),
 	state: &RiftState,
 	controller: &HuntController,
 	live: &crate::hunt::pose::LivePose,
@@ -716,7 +715,7 @@ pub fn rift_view(props: &RiftViewProps) -> Element {
 	}
 	let state = rift.borrow();
 	let _ = state.drawn.get();
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let lens = state.lens();
 	// Where the platform draws its camera's picture behind the scene, the
 	// room shows through: none is drawn, and nothing opaque under the scene.
@@ -763,7 +762,7 @@ pub fn rift_view(props: &RiftViewProps) -> Element {
 			};
 			let pose = state.arena.pose(live.pose());
 			let shown = status(
-				&*words,
+				words,
 				props.site.title(),
 				controller.sim(),
 				&Telling {
@@ -776,15 +775,15 @@ pub fn rift_view(props: &RiftViewProps) -> Element {
 					afterword,
 				},
 			);
-			let controls = thumbs(&*words, &state, controller, &live);
+			let controls = thumbs(words, &state, controller, &live);
 			let leave = props.on_leave.clone();
 			root = root.child(
 				View()
 					.class("absolute inset-0")
 					.child(status_view(
-						&*words,
+						words,
 						&shown,
-						Some(circle(&*words, frame)),
+						Some(circle(words, frame)),
 						Some(Box::new(move || leave())),
 					))
 					.child(controls),
@@ -797,7 +796,7 @@ pub fn rift_view(props: &RiftViewProps) -> Element {
 	if state.shows_camera_panel() {
 		let leave = props.on_leave.clone();
 		root = root.child(camera::panel(
-			&*words,
+			words,
 			&state.camera,
 			"rift",
 			&camera::Actions::new(
@@ -914,7 +913,7 @@ fn circle_bar(share: f64, standing: bool, cut: bool, seed: u32) -> Element {
 /// (hand-drawn key/wound meter plates, zero CSS borders, zero spot on paper,
 /// ≥ 12 pt hunt floor, non-colour fallen/cut badges): who is in it, how much
 /// of the ward each has taken, and who has made their cut.
-fn circle(words: &dyn Messages, frame: &RiftFrame) -> Element {
+fn circle(words: &(impl Messages + ?Sized), frame: &RiftFrame) -> Element {
 	let fair_share = frame.ward_max / RiftRules::CIRCLE as f64;
 	let mut row = View().class("w-full flex-row gap-3");
 	for (index, member) in frame.members.iter().enumerate() {
@@ -987,7 +986,7 @@ fn circle(words: &dyn Messages, frame: &RiftFrame) -> Element {
 /// pinned Primary CTA.
 #[allow(clippy::too_many_lines, reason = "one ledger, read top to bottom")]
 fn lobby(props: &RiftViewProps, state: &RiftState, rift: &Rc<RefCell<RiftState>>) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let spot = light();
 	let leave_top = props.on_leave.clone();
 	let leave_bottom = props.on_leave.clone();
@@ -1282,7 +1281,6 @@ mod tests {
 	#[test]
 	fn the_camera_choice_survives_the_gather_timeout() {
 		let owner = Owner::new();
-		owner.with(|| crate::l10n::L10n::new(&[]).provide());
 
 		for without_camera in [false, true] {
 			let (mut room, seat, mut props, reports) = gathering_circle();

@@ -30,7 +30,7 @@ use super::controls::chips;
 use super::controls::slider_row;
 use super::controls::switch_row;
 use super::dart_double;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::lookups::class_line;
 use crate::lookups::class_name;
 use crate::lookups::feeding_name;
@@ -235,7 +235,7 @@ fn draw(change: impl FnOnce(&mut Book, i64) + 'static) {
 
 /// The book, with `on_close` its way back to the studio.
 pub fn book_view(on_close: impl Fn() + Send + Sync + 'static) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let state = book().get();
 	let names = [
 		words.ledger_evolution(),
@@ -317,7 +317,7 @@ fn choice_group(title: &str, body_el: Element) -> Element {
 }
 
 fn evolution(state: &Book) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let gift = state.gift;
 	let calling = state.calling;
 	let strike = |level: i64| 1.0 + Progression::STRIKE_PER_LEVEL * (level - 1) as f64;
@@ -332,7 +332,7 @@ fn evolution(state: &Book) -> Element {
 					.into_iter()
 					.map(|office| {
 						chip(
-							class_name(&*words, office),
+							class_name(words, office),
 							calling == office,
 							format!("ledger-calling-{}", office.name()),
 							Some(Box::new(move || {
@@ -344,12 +344,12 @@ fn evolution(state: &Book) -> Element {
 			),
 		))
 		.child(entry(
-			class_name(&*words, calling),
+			class_name(words, calling),
 			format!(
 				"{}\n\n{}: {}",
-				class_line(&*words, calling),
-				perk_name(&*words, calling.perk()),
-				perk_line(&*words, calling.perk()),
+				class_line(words, calling),
+				perk_name(words, calling.perk()),
+				perk_line(words, calling.perk()),
 			),
 		))
 		.child(choice_group(
@@ -360,7 +360,7 @@ fn evolution(state: &Book) -> Element {
 					.filter(|candidate| candidate.reaper_class() == calling)
 					.map(|candidate| {
 						chip(
-							gift_name(&*words, candidate),
+							gift_name(words, candidate),
 							gift == candidate,
 							format!("ledger-gift-{}", candidate.name()),
 							Some(Box::new(move || turn(move |book| book.gift = candidate))),
@@ -375,7 +375,7 @@ fn evolution(state: &Book) -> Element {
 					.into_iter()
 					.map(|item| {
 						chip(
-							temperament_name(&*words, item),
+							temperament_name(words, item),
 							state.temperament == item,
 							format!("ledger-temperament-{}", item.name()),
 							Some(Box::new(move || turn(move |book| book.temperament = item))),
@@ -400,7 +400,7 @@ fn evolution(state: &Book) -> Element {
 				.into_iter()
 				.map(|count| {
 					chip(
-						&format!("{count} {}", soul_path_name(&*words, gift.path())),
+						&format!("{count} {}", soul_path_name(words, gift.path())),
 						state.marks == count,
 						format!("ledger-marks-{count}"),
 						Some(Box::new(move || turn(move |book| book.marks = count))),
@@ -430,7 +430,7 @@ fn evolution(state: &Book) -> Element {
 		));
 	for temper in Temper::ALL {
 		column = column.child(gate(
-			temper_name(&*words, temper),
+			temper_name(words, temper),
 			words.ledger_weapon_gate(
 				temper.level_required(),
 				temper.price(),
@@ -440,7 +440,7 @@ fn evolution(state: &Book) -> Element {
 	}
 	for outfit in Outfit::ALL {
 		column = column.child(gate(
-			outfit_name(&*words, outfit),
+			outfit_name(words, outfit),
 			words.ledger_outfit_gate(outfit.level_required(), outfit.price()),
 		));
 	}
@@ -512,7 +512,7 @@ fn gate(name: &str, text: String) -> Element {
 }
 
 fn chance(state: &Book) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let mut column = View()
 		.class("w-full gap-3")
 		.child(entry(words.ledger_luck_heading(), words.ledger_luck_body()))
@@ -531,10 +531,10 @@ fn chance(state: &Book) -> Element {
 				.child(
 					Slip::new(words.ledger_birth_preview(
 						&genome.name(),
-						class_name(&*words, genome.reaper_class),
-						gift_name(&*words, soul.gift),
-						temperament_name(&*words, soul.temperament),
-						omen_name(&*words, genome.omen),
+						class_name(words, genome.reaper_class),
+						gift_name(words, soul.gift),
+						temperament_name(words, soul.temperament),
+						omen_name(words, genome.omen),
 					))
 					.full_width()
 					.test_id("ledger-birth")
@@ -550,7 +550,7 @@ fn chance(state: &Book) -> Element {
 	for (omen, percent) in Book::omens() {
 		column = column.child(
 			StatRow::new(
-				omen_name(&*words, omen),
+				omen_name(words, omen),
 				words.ledger_omen_row(&format!("{percent:.0}")),
 			)
 			.view(),
@@ -563,7 +563,7 @@ fn chance(state: &Book) -> Element {
 				.into_iter()
 				.map(|item| {
 					chip(
-						rarity_name(&*words, item),
+						rarity_name(words, item),
 						state.rarity == item,
 						format!("ledger-rarity-{}", item.name()),
 						Some(Box::new(move || {
@@ -580,7 +580,7 @@ fn chance(state: &Book) -> Element {
 					.into_iter()
 					.map(|item| {
 						chip(
-							grade_name(&*words, item),
+							grade_name(words, item),
 							state.grade == item,
 							format!("ledger-grade-{}", item.name()),
 							Some(Box::new(move || {
@@ -605,7 +605,7 @@ fn chance(state: &Book) -> Element {
 		);
 	for (feeding, chance, xp) in state.feedings() {
 		column = column.child(gate(
-			feeding_name(&*words, feeding),
+			feeding_name(words, feeding),
 			words.ledger_chance_row(&format!("{chance:.0}"), &dart_double(feeding.share()), xp),
 		));
 	}
@@ -626,7 +626,7 @@ fn chance(state: &Book) -> Element {
 				.aria_live(leptoskit::native::Live::Polite)
 				.child(
 					Slip::new(words.ledger_roll_result(
-						feeding_name(&*words, rolled),
+						feeding_name(words, rolled),
 						state.outcome().xp_for(state.rarity, rolled),
 						state.anima(),
 					))
@@ -650,7 +650,7 @@ fn chance(state: &Book) -> Element {
 }
 
 fn nft_future() -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	View()
 		.class("w-full gap-3")
 		.child(entry(words.ledger_nft_heading(), words.ledger_nft_body()))
@@ -679,7 +679,7 @@ fn nft_future() -> Element {
 }
 
 fn decisions() -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	View()
 		.class("w-full gap-3")
 		.child(entry(

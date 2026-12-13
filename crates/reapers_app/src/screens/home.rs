@@ -5,7 +5,7 @@ use leptoskit::prelude::*;
 
 use super::sanctum;
 use super::threshold;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::state::Books;
 use crate::state::BooksFailure;
 use crate::state::Game;
@@ -61,7 +61,7 @@ pub fn page() -> Element {
 }
 
 pub(crate) fn opening_books() -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	LoadingNotice::new(words.startup_opening_books(), UNBOUND)
 		.view()
 		.test_id("opening-books")
@@ -70,7 +70,7 @@ pub(crate) fn opening_books() -> Element {
 /// Shown when the player could not be read at all: a damaged save, or a
 /// keeper that cannot be reached.
 pub(crate) fn unreadable(game: Game, failure: &BooksFailure) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let text = match failure {
 		BooksFailure::Unreachable => words.common_unreachable(),
 		BooksFailure::Damaged | BooksFailure::Misbuilt(_) => words.startup_unreadable(),

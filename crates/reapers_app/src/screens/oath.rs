@@ -11,9 +11,13 @@ use reapers_rules::PlayerState;
 use reapers_rules::REAPER_GIVEN_NAMES;
 
 use super::home;
+<<<<<<< HEAD
 use super::home::spread;
 use super::home::wide;
 use crate::l10n::use_l10n;
+=======
+use crate::l10n::Messages as _;
+>>>>>>> 068bcae (perf(wave2): devirtualize l10n, strip landing runtime, compact GLB models)
 use crate::lookups::class_line;
 use crate::lookups::class_name;
 use crate::lookups::light_name;
@@ -144,7 +148,7 @@ fn speak(game: Game, moment: RwSignal<Moment>) {
 }
 
 fn reading(game: Game, moment: RwSignal<Moment>, turning: Option<usize>) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let reduced = steady();
 	let mut top = View().class("w-full min-h-[44px]");
 	if turning.is_none() {
@@ -278,7 +282,7 @@ fn unborn_stage(turning: bool) -> Element {
 	reason = "one reveal ledger, read top to bottom"
 )]
 fn drawn(player: &PlayerState, showing_slip: bool) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let genome = player.genome();
 	let reaper_class = genome.reaper_class;
 	let spot = light(reaper_class);
@@ -355,7 +359,7 @@ fn drawn(player: &PlayerState, showing_slip: bool) -> Element {
 			Surface::Vigil,
 			seed_for("oath-resilience"),
 		));
-	let description = crate::ui::aside(class_line(&*words, reaper_class));
+	let description = crate::ui::aside(class_line(words, reaper_class));
 	// On short phones keep the four ratings together above the pinned
 	// action, letting the description follow them in the scroll.
 	let (above_divider, below_divider) = if compact {
@@ -369,16 +373,16 @@ fn drawn(player: &PlayerState, showing_slip: bool) -> Element {
 			.child(
 				StatRow::new(
 					words.oath_weapon(),
-					weapon_name(&*words, reaper_class.weapon()),
+					weapon_name(words, reaper_class.weapon()),
 				)
 				.view(),
 			)
 			.child(
-				StatRow::new(words.oath_perk(), perk_name(&*words, reaper_class.perk()))
+				StatRow::new(words.oath_perk(), perk_name(words, reaper_class.perk()))
 					.unruled()
 					.view(),
 			)
-			.child(crate::ui::aside(perk_line(&*words, reaper_class.perk()))),
+			.child(crate::ui::aside(perk_line(words, reaper_class.perk()))),
 	);
 	if genome.omen != Omen::None {
 		details = details
@@ -388,15 +392,15 @@ fn drawn(player: &PlayerState, showing_slip: bool) -> Element {
 					.child(divider(seed_for("oath-omen-rule"))),
 			)
 			.child(
-				StatRow::new(words.oath_omen(), omen_name(&*words, genome.omen))
+				StatRow::new(words.oath_omen(), omen_name(words, genome.omen))
 					.unruled()
 					.view(),
 			);
 	}
 
 	let calling_line = words.roster_light(
-		class_name(&*words, reaper_class),
-		light_name(&*words, reaper_class),
+		class_name(words, reaper_class),
+		light_name(words, reaper_class),
 	);
 
 	let stage_class = if wide {

@@ -22,7 +22,7 @@ use super::with_player;
 use crate::backend::KeeperKind;
 use crate::chain::HuskPlace;
 use crate::chain::WalletHusk;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages;
 use crate::lookups::cluster_name;
 use crate::lookups::rarity_name;
 use crate::platform;
@@ -164,7 +164,7 @@ pub fn page() -> Element {
 )]
 fn vault_page(player: &PlayerState) -> Element {
 	let game = Game::get();
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let husks = game.wallet_husks.get();
 	let spot = light();
 	let listings = market_listings();
@@ -207,7 +207,7 @@ fn vault_page(player: &PlayerState) -> Element {
 	entries.push(aside(words.vault_stand_in_short()));
 	if let Some(cluster) = game.cluster() {
 		entries.push(aside(
-			words.vault_cluster(cluster_name(&*words, cluster.name)),
+			words.vault_cluster(cluster_name(words, cluster.name)),
 		));
 	}
 
@@ -246,7 +246,7 @@ fn vault_page(player: &PlayerState) -> Element {
 		);
 		let mut rows = items
 			.into_iter()
-			.map(|(nft, holding)| nft_row(&*words, game, nft, holding, spot, paired));
+			.map(|(nft, holding)| nft_row(words, game, nft, holding, spot, paired));
 		if paired {
 			// Pair consecutive entries within this collection, preserving tab order.
 			while let Some(left) = rows.next() {
@@ -400,7 +400,7 @@ fn holding_fast(
 }
 
 fn nft_row(
-	words: &dyn crate::l10n::Messages,
+	words: &(impl Messages + ?Sized),
 	game: Game,
 	nft: Nft,
 	holding: Holding,
@@ -506,7 +506,7 @@ fn nft_row(
 	reason = "one inspection sheet, read top to bottom"
 )]
 pub fn nft_sheet(game: Game, nft: Nft) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let Some(player) = game.player() else {
 		return View();
 	};
@@ -692,11 +692,7 @@ pub fn nft_sheet(game: Game, nft: Nft) -> Element {
 							View()
 								.class("flex-row flex-wrap items-center gap-x-2 gap-y-1")
 								.child(pips_on(rarity_pips(rarity), Surface::Paper, seed))
-								.child(label(
-									rarity_name(&*words, rarity),
-									Step::S2.size(),
-									RAISED,
-								)),
+								.child(label(rarity_name(words, rarity), Step::S2.size(), RAISED)),
 						)
 						.child(fitted_display(&title, title_room, Step::S6, KEY)),
 				),

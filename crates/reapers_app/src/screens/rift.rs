@@ -12,7 +12,7 @@ use reapers_rules::RiftSite;
 
 use super::back_or_home;
 use crate::backend::RiftSession;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::local::LocalSlot;
 use crate::platform;
 use crate::seams::RiftViewProps;
@@ -143,7 +143,7 @@ pub fn leave_current(game: Game) {
 /// The rift at the site named `name`.
 pub fn page(name: &str) -> Element {
 	let game = Game::get();
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let Some(site) = RiftSite::from_name(name) else {
 		return crate::ui::kit::ErrorPage::new(
 			words.rift_lost_title(),

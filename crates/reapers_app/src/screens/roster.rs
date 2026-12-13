@@ -20,7 +20,7 @@ use crate::backend::ChainStatus;
 use crate::backend::KeeperError;
 #[cfg(any(debug_assertions, test, reapers_simnet, reapers_remote))]
 use crate::backend::KeeperKind;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::lookups::class_name;
 use crate::lookups::gift_name;
 use crate::lookups::light_name;
@@ -194,7 +194,7 @@ pub fn page() -> Element {
 
 fn roster_page(player: &PlayerState) -> Element {
 	let game = Game::get();
-	let words = use_l10n();
+	let words = crate::app::messages();
 	#[cfg(any(debug_assertions, test, reapers_remote))]
 	let spot = light();
 	#[cfg(any(debug_assertions, test, reapers_remote))]
@@ -253,13 +253,13 @@ fn roster_page(player: &PlayerState) -> Element {
 			words.roster_starter()
 		};
 		let calling_light = words.roster_light(
-			class_name(&*words, genome.reaper_class),
-			light_name(&*words, genome.reaper_class),
+			class_name(words, genome.reaper_class),
+			light_name(words, genome.reaper_class),
 		);
 		let soul_line = format!(
 			"{} · {}",
-			gift_name(&*words, soul.gift),
-			temperament_name(&*words, soul.temperament)
+			gift_name(words, soul.gift),
+			temperament_name(words, soul.temperament)
 		);
 		let mut info = View()
 			.class(if featured {
@@ -466,7 +466,7 @@ fn roster_page(player: &PlayerState) -> Element {
 /// bring a reaper NFT in.
 #[cfg(any(debug_assertions, test, reapers_remote))]
 fn chain_panel(game: Game, panel: Panel, spot: Rgb) -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let busy = panel.busy.get();
 	let status = match panel.chain.get() {
 		Chain::Unasked => {

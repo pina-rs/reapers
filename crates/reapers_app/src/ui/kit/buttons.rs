@@ -15,7 +15,7 @@ use super::measure;
 use super::snap;
 use super::steady;
 use super::with_tap;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::theme::ASH;
 use crate::theme::KEY;
 use crate::theme::PAPER;
@@ -736,7 +736,7 @@ impl BackButton {
 
 	/// The button, doing `action` when pressed.
 	pub fn on_press(self, action: impl Fn() + Send + Sync + 'static) -> Element {
-		let words = use_l10n();
+		let words = crate::app::messages();
 		let ink = match self.surface {
 			Surface::Vigil => PAPER,
 			Surface::Paper => KEY,

@@ -12,14 +12,14 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 
 use super::art;
-use super::ui::ASH;
-use super::ui::BONE;
-use super::ui::COLUMN;
 use super::ui::SOUL;
-use super::ui::label;
+use super::ui::ash_label;
 use super::ui::paragraph;
 use super::ui::section;
-use crate::l10n::use_l10n;
+use super::ui::text_class;
+use super::ui::token;
+use crate::l10n::En;
+use crate::l10n::Messages as _;
 
 /// The stage's scroll, which everything in it follows.
 const TIMELINE: &str = "capture";
@@ -28,6 +28,30 @@ const TIMELINE: &str = "capture";
 const PULSES: [f32; 3] = [0.3, 0.5, 0.7];
 /// Where the orb seals.
 const SEALED: f32 = 0.86;
+
+const RIPPLE_CLASSES: [&str; 3] = [
+	concat!(
+		"absolute left-1/2 top-1/2 w-[118%] h-[118%] -translate-x-1/2 -translate-y-1/2 \
+		 rounded-full border border-[",
+		token!(SOUL),
+		"66]"
+	),
+	concat!(
+		"absolute left-1/2 top-1/2 w-[144%] h-[144%] -translate-x-1/2 -translate-y-1/2 \
+		 rounded-full border border-[",
+		token!(SOUL),
+		"66]"
+	),
+	concat!(
+		"absolute left-1/2 top-1/2 w-[170%] h-[170%] -translate-x-1/2 -translate-y-1/2 \
+		 rounded-full border border-[",
+		token!(SOUL),
+		"66]"
+	),
+];
+
+const BONE_WORD_CLASS: &str = concat!("text-[40px] md:text-[76px] text-[", token!(BONE), "]");
+const SOUL_WORD_CLASS: &str = concat!("text-[40px] md:text-[76px] text-[", token!(SOUL), "]");
 
 /// `poses` played as the stage scrolls past.
 fn scrolled(poses: impl IntoIterator<Item = (f32, Pose)>) -> Motion {
@@ -39,22 +63,24 @@ fn scrolled(poses: impl IntoIterator<Item = (f32, Pose)>) -> Motion {
 /// The orb: it gathers, swells at each pulse, and settles as it seals.
 fn orb() -> Element {
 	let swell = Pose::new().scale(1.2);
-	let mut poses = vec![
+	let settled = Pose::new().scale(0.86);
+	let [p0, p1, p2] = PULSES;
+	let poses = [
 		(0.0, Pose::new().scale(0.82).opacity(0.45)),
 		(0.08, Pose::REST),
-	];
-	for pulse in PULSES {
-		poses.extend([
-			(pulse - 0.02, Pose::REST),
-			(pulse + 0.01, swell),
-			(pulse + 0.06, Pose::REST),
-		]);
-	}
-	poses.extend([
+		(p0 - 0.02, Pose::REST),
+		(p0 + 0.01, swell),
+		(p0 + 0.06, Pose::REST),
+		(p1 - 0.02, Pose::REST),
+		(p1 + 0.01, swell),
+		(p1 + 0.06, Pose::REST),
+		(p2 - 0.02, Pose::REST),
+		(p2 + 0.01, swell),
+		(p2 + 0.06, Pose::REST),
 		(SEALED - 0.03, Pose::REST),
-		(SEALED, Pose::new().scale(0.86)),
-		(1.0, Pose::new().scale(0.86)),
-	]);
+		(SEALED, settled),
+		(1.0, settled),
+	];
 	View()
 		.id("capture-orb")
 		.aria_hidden(true)
@@ -64,57 +90,47 @@ fn orb() -> Element {
 }
 
 /// The ring a pulse sends out: at rest, one of three ripples round the orb.
-fn ripple(index: usize, pulse: f32) -> Element {
-	let size = 118 + 26 * index;
+fn ripple(class: &str, pulse: f32) -> Element {
 	let quiet = Pose::new().scale(0.62).opacity(0.0);
-	View()
-		.aria_hidden(true)
-		.class(format!(
-			"absolute left-1/2 top-1/2 w-[{size}%] h-[{size}%] -translate-x-1/2 -translate-y-1/2 \
-			 rounded-full border border-[{SOUL}66]"
-		))
-		.motion(scrolled([
-			(0.0, quiet),
-			(pulse, quiet),
-			(pulse + 0.01, Pose::new().scale(0.62).opacity(1.0)),
-			(pulse + 0.14, Pose::new().scale(1.5).opacity(0.0)),
-			(1.0, Pose::new().scale(1.5).opacity(0.0)),
-		]))
+	View().aria_hidden(true).class(class).motion(scrolled([
+		(0.0, quiet),
+		(pulse, quiet),
+		(pulse + 0.01, Pose::new().scale(0.62).opacity(1.0)),
+		(pulse + 0.14, Pose::new().scale(1.5).opacity(0.0)),
+		(1.0, Pose::new().scale(1.5).opacity(0.0)),
+	]))
 }
 
 /// A word of the count, ghosted until its pulse lands.
-fn word(text: &str, at: f32, colour: &str) -> Element {
+fn word(text: &str, at: f32, class: &str) -> Element {
 	let ghost = Pose::new().opacity(0.14);
-	Text(text)
-		.class(format!("text-[40px] md:text-[76px] text-[{colour}]"))
-		.motion(scrolled([
-			(0.0, ghost),
-			(at - 0.02, ghost),
-			(at + 0.02, Pose::REST),
-			(1.0, Pose::REST),
-		]))
+	Text(text).class(class).motion(scrolled([
+		(0.0, ghost),
+		(at - 0.02, ghost),
+		(at + 0.02, Pose::REST),
+		(1.0, Pose::REST),
+	]))
 }
 
 /// The capture.
 pub fn capture() -> Element {
-	let words = use_l10n();
+	let words = &En;
 	let count = View()
 		.id("capture-words")
 		.role(Role::Paragraph)
 		.class("flex-row flex-wrap justify-center gap-x-4 md:gap-x-8")
-		.child(word(words.orb_one(), PULSES[0], BONE))
-		.child(word(words.orb_two(), PULSES[1], BONE))
-		.child(word(words.orb_three(), PULSES[2], BONE))
-		.child(word(words.orb_sealed(), SEALED, SOUL));
+		.child(word(words.orb_one(), PULSES[0], BONE_WORD_CLASS))
+		.child(word(words.orb_two(), PULSES[1], BONE_WORD_CLASS))
+		.child(word(words.orb_three(), PULSES[2], BONE_WORD_CLASS))
+		.child(word(words.orb_sealed(), SEALED, SOUL_WORD_CLASS));
 	let mut stage = View()
 		.class("relative w-[176px] h-[176px] md:w-[260px] md:h-[260px]")
 		.child(orb());
-	for (index, pulse) in PULSES.iter().enumerate() {
-		stage = stage.child(ripple(index, *pulse));
+	for (class, pulse) in RIPPLE_CLASSES.into_iter().zip(PULSES) {
+		stage = stage.child(ripple(class, pulse));
 	}
-	let note = paragraph(words.orb_fail_note(), 16, ASH)
-		.class("text-center")
-		.motion(scrolled([
+	let note =
+		paragraph(words.orb_fail_note(), text_class!(16, ASH, "text-center")).motion(scrolled([
 			(0.0, Pose::new().opacity(0.0)),
 			(SEALED + 0.03, Pose::new().opacity(0.0)),
 			(SEALED + 0.08, Pose::REST),
@@ -125,10 +141,11 @@ pub fn capture() -> Element {
 		.child(
 			View()
 				.id("capture-pin")
-				.class(format!(
-					"{COLUMN} min-h-screen py-12 md:py-24 items-center justify-center gap-8 md:gap-14"
+				.class(concat!(
+					token!(COLUMN),
+					" min-h-screen py-12 md:py-24 items-center justify-center gap-8 md:gap-14"
 				))
-				.child(label(words.orb_label(), ASH))
+				.child(ash_label(words.orb_label()))
 				.child(stage)
 				.child(
 					View()

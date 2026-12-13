@@ -61,6 +61,7 @@ use crate::hunt::blow::TagLook;
 use crate::hunt::marks;
 use crate::hunt::overlay::Sight;
 use crate::ink;
+use crate::l10n::Messages as _;
 use crate::render::arms;
 use crate::render::arms::TICKS_PER_SECOND;
 pub use crate::render::arms::ViewAction;

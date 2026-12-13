@@ -109,7 +109,7 @@ pub fn steer(
 
 /// The name of what is in `slot`.
 pub fn slot_name(
-	words: &dyn Messages,
+	words: &(impl Messages + ?Sized),
 	slot: usize,
 	weapon: WeaponKind,
 	art: Option<ArtSkill>,
@@ -129,7 +129,7 @@ pub fn slot_name(
 }
 
 /// Why an orb cannot be thrown right now, in words.
-fn orb_reason(words: &dyn Messages, block: OrbBlock) -> String {
+fn orb_reason(words: &(impl Messages + ?Sized), block: OrbBlock) -> String {
 	match block {
 		OrbBlock::NotFighting => words.hunt_orb_not_fighting().to_owned(),
 		OrbBlock::NotWeakened => words.hunt_orb_not_weakened().to_owned(),
@@ -139,7 +139,7 @@ fn orb_reason(words: &dyn Messages, block: OrbBlock) -> String {
 }
 
 /// What the weapon in hand has left, and whether it is ready.
-fn readout(words: &dyn Messages, sim: &HuntSim, aim: Vec3) -> String {
+fn readout(words: &(impl Messages + ?Sized), sim: &HuntSim, aim: Vec3) -> String {
 	if sim.draw_ticks_left() > 0 {
 		return words.hunt_drawing().to_owned();
 	}
@@ -448,7 +448,7 @@ pub struct Thumbs<'a> {
 /// screen, ORB to the left, FIRE to the right and the weapons between them,
 /// and nothing above it. The weapon in the reaper's hand rests over the band
 /// (see [`super::layout`]).
-pub fn controls(words: &dyn Messages, thumbs: &Thumbs) -> Element {
+pub fn controls(words: &(impl Messages + ?Sized), thumbs: &Thumbs) -> Element {
 	let (button, dial, radius) = dial_metrics();
 	View()
 		.class("absolute left-0 right-0 bottom-0 h-[196px]")
@@ -458,7 +458,7 @@ pub fn controls(words: &dyn Messages, thumbs: &Thumbs) -> Element {
 }
 
 fn orb(
-	words: &dyn Messages,
+	words: &(impl Messages + ?Sized),
 	thumbs: &Thumbs,
 	button_size: f64,
 	dial_size: f64,
@@ -516,7 +516,7 @@ fn orb(
 }
 
 fn fire(
-	words: &dyn Messages,
+	words: &(impl Messages + ?Sized),
 	thumbs: &Thumbs,
 	button_size: f64,
 	dial_size: f64,
@@ -568,7 +568,7 @@ fn fire(
 /// The weapons, two to a row between the dials, under the name of the one in
 /// hand. Where the dials leave too little room for two they stand in one
 /// column.
-fn rail(words: &dyn Messages, thumbs: &Thumbs, dial_size: f64) -> Element {
+fn rail(words: &(impl Messages + ?Sized), thumbs: &Thumbs, dial_size: f64) -> Element {
 	let art = thumbs.sim.stats().art;
 	let mut slots = View().class(format!(
 		"flex-row flex-wrap justify-center gap-1 max-w-[{}px]",
@@ -595,7 +595,12 @@ fn rail(words: &dyn Messages, thumbs: &Thumbs, dial_size: f64) -> Element {
 }
 
 /// One slot: the mark of what it holds. The one in hand is printed on paper.
-fn chip(words: &dyn Messages, thumbs: &Thumbs, index: usize, art: Option<ArtSkill>) -> Element {
+fn chip(
+	words: &(impl Messages + ?Sized),
+	thumbs: &Thumbs,
+	index: usize,
+	art: Option<ArtSkill>,
+) -> Element {
 	const SIDE: f32 = space::TARGET as f32;
 	let name = slot_name(words, index, thumbs.weapon, art);
 	let selected = index == thumbs.slot;

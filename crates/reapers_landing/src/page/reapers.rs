@@ -7,18 +7,45 @@ use leptoskit::native::Role;
 use leptoskit::prelude::*;
 
 use super::art::colour;
-use super::ui::ASH;
-use super::ui::BONE;
-use super::ui::COLUMN;
-use super::ui::HAIRLINE;
 use super::ui::label;
 use super::ui::paragraph;
 use super::ui::prose;
 use super::ui::section;
 use super::ui::subtitle;
+use super::ui::text_class;
 use super::ui::title;
-use crate::l10n::L10n;
-use crate::l10n::use_l10n;
+use super::ui::token;
+use crate::l10n::En;
+use crate::l10n::Messages as _;
+
+/// Expands each calling's hex light literal so `Calling::light` and its
+/// compile-time Tailwind classes share one source of truth.
+macro_rules! calling_light {
+	(Harvester) => {
+		"#f3ebd8"
+	};
+	(Ferryman) => {
+		"#ffb347"
+	};
+	(Weigher) => {
+		"#e8f4ff"
+	};
+	(Chooser) => {
+		"#ff3b2f"
+	};
+	(Hollow) => {
+		"#ff7a1a"
+	};
+	(Mourner) => {
+		"#ddebff"
+	};
+}
+
+const ENTRY_CLASS: &str = concat!(
+	"w-full flex-row gap-5 py-6 border-t border-[",
+	token!(HAIRLINE),
+	"]"
+);
 
 /// A reaper's calling, as the rules name them (`reapers_rules::ReaperClass`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,17 +73,123 @@ impl Calling {
 	/// game's `reaper_light` reads it.
 	pub const fn light(self) -> &'static str {
 		match self {
-			Self::Harvester => "#f3ebd8",
-			Self::Ferryman => "#ffb347",
-			Self::Weigher => "#e8f4ff",
-			Self::Chooser => "#ff3b2f",
-			Self::Hollow => "#ff7a1a",
-			Self::Mourner => "#ddebff",
+			Self::Harvester => calling_light!(Harvester),
+			Self::Ferryman => calling_light!(Ferryman),
+			Self::Weigher => calling_light!(Weigher),
+			Self::Chooser => calling_light!(Chooser),
+			Self::Hollow => calling_light!(Hollow),
+			Self::Mourner => calling_light!(Mourner),
+		}
+	}
+
+	const fn id(self) -> &'static str {
+		match self {
+			Self::Harvester => "calling-1",
+			Self::Ferryman => "calling-2",
+			Self::Weigher => "calling-3",
+			Self::Chooser => "calling-4",
+			Self::Hollow => "calling-5",
+			Self::Mourner => "calling-6",
+		}
+	}
+
+	const fn stand_class(self) -> &'static str {
+		match self {
+			Self::Harvester => {
+				concat!(
+					"relative w-[88px] h-[150px] shrink-0 items-center justify-center bg-[",
+					calling_light!(Harvester),
+					"0f]"
+				)
+			}
+			Self::Ferryman => {
+				concat!(
+					"relative w-[88px] h-[150px] shrink-0 items-center justify-center bg-[",
+					calling_light!(Ferryman),
+					"0f]"
+				)
+			}
+			Self::Weigher => {
+				concat!(
+					"relative w-[88px] h-[150px] shrink-0 items-center justify-center bg-[",
+					calling_light!(Weigher),
+					"0f]"
+				)
+			}
+			Self::Chooser => {
+				concat!(
+					"relative w-[88px] h-[150px] shrink-0 items-center justify-center bg-[",
+					calling_light!(Chooser),
+					"0f]"
+				)
+			}
+			Self::Hollow => {
+				concat!(
+					"relative w-[88px] h-[150px] shrink-0 items-center justify-center bg-[",
+					calling_light!(Hollow),
+					"0f]"
+				)
+			}
+			Self::Mourner => {
+				concat!(
+					"relative w-[88px] h-[150px] shrink-0 items-center justify-center bg-[",
+					calling_light!(Mourner),
+					"0f]"
+				)
+			}
+		}
+	}
+
+	const fn label_class(self) -> &'static str {
+		match self {
+			Self::Harvester => {
+				concat!(
+					"text-[12px] font-semibold text-[",
+					calling_light!(Harvester),
+					"]"
+				)
+			}
+			Self::Ferryman => {
+				concat!(
+					"text-[12px] font-semibold text-[",
+					calling_light!(Ferryman),
+					"]"
+				)
+			}
+			Self::Weigher => {
+				concat!(
+					"text-[12px] font-semibold text-[",
+					calling_light!(Weigher),
+					"]"
+				)
+			}
+			Self::Chooser => {
+				concat!(
+					"text-[12px] font-semibold text-[",
+					calling_light!(Chooser),
+					"]"
+				)
+			}
+			Self::Hollow => {
+				concat!(
+					"text-[12px] font-semibold text-[",
+					calling_light!(Hollow),
+					"]"
+				)
+			}
+			Self::Mourner => {
+				concat!(
+					"text-[12px] font-semibold text-[",
+					calling_light!(Mourner),
+					"]"
+				)
+			}
 		}
 	}
 
 	/// Its name, its weapon, and what its gift does.
-	fn words(self, words: L10n) -> (&'static str, &'static str, &'static str) {
+	fn words(self) -> (&'static str, &'static str, &'static str) {
+		let words = &En;
 		match self {
 			Self::Harvester => {
 				(
@@ -180,59 +313,54 @@ impl Calling {
 }
 
 /// One calling: its weapon standing in its light, and its entry.
-fn entry(calling: Calling, words: L10n, index: usize) -> Element {
-	let (name, weapon, gift) = calling.words(words);
-	let light = calling.light();
+fn entry(calling: Calling) -> Element {
+	let (name, weapon, gift) = calling.words();
 	let stand = View()
-		.id(format!("calling-{}", index + 1))
-		.class(format!(
-			"relative w-[88px] h-[150px] shrink-0 items-center justify-center bg-[{light}0f]"
-		))
+		.id(calling.id())
+		.class(calling.stand_class())
 		.child(calling.drawing().class("w-[56px] h-[112px]"));
 	View()
 		.role(Role::ListItem)
-		.class(format!(
-			"w-full flex-row gap-5 py-6 border-t border-[{HAIRLINE}]"
-		))
+		.class(ENTRY_CLASS)
 		.child(stand)
 		.child(
 			View()
 				.class("flex-1 gap-3 justify-center")
-				.child(label(weapon, light))
+				.child(label(weapon, calling.label_class()))
 				.child(subtitle(name))
-				.child(paragraph(gift, 16, ASH)),
+				.child(paragraph(gift, text_class!(16, ASH))),
 		)
 }
 
 /// The callings.
 pub fn reapers() -> Element {
-	let words = use_l10n();
+	let words = &En;
 	let mut callings = View()
 		.role(Role::List)
 		.class("w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-10")
 		.stagger(Duration::from_millis(90));
-	for (index, calling) in Calling::ALL.into_iter().enumerate() {
-		callings =
-			callings.child(entry(calling, words, index).motion(
-				Motion::enter(Pose::new().y(24.0).opacity(0.0)).in_view(ViewRange::entry()),
-			));
+	for calling in Calling::ALL {
+		callings = callings.child(
+			entry(calling)
+				.motion(Motion::enter(Pose::new().y(24.0).opacity(0.0)).in_view(ViewRange::entry())),
+		);
 	}
 	section("reapers", words.reapers_title()).child(
 		View()
-			.class(format!("{COLUMN} py-20 md:py-28 gap-12"))
+			.class(concat!(token!(COLUMN), " py-20 md:py-28 gap-12"))
 			.child(title(words.reapers_title()).class("md:w-[70%]"))
 			.child(
 				View()
 					.class("w-full gap-5 md:flex-row md:gap-10")
 					.child(View().class("flex-1").child(prose(words.reapers_intro())))
-					.child(View().class("flex-1").child(paragraph(
-						words.reapers_growth(),
-						17,
-						ASH,
-					))),
+					.child(
+						View()
+							.class("flex-1")
+							.child(paragraph(words.reapers_growth(), text_class!(17, ASH))),
+					),
 			)
 			.child(callings)
-			.child(View().class(format!("w-full h-[1px] bg-[{BONE}1a]"))),
+			.child(View().class(concat!("w-full h-[1px] bg-[", token!(BONE), "1a]"))),
 	)
 }
 

@@ -73,7 +73,6 @@ use super::xr::follow;
 #[cfg(any(debug_assertions, test))]
 use crate::dev::room_overlay::RoomOverlay;
 use crate::l10n::Messages;
-use crate::l10n::use_l10n;
 use crate::lookups::difficulty_name;
 use crate::platform;
 use crate::platform::Prefs;
@@ -373,7 +372,7 @@ fn with_hunt_camera(action: impl FnOnce(&mut HuntState) -> Option<camera::Query>
 
 /// The game's words, for what the hunt says between renders, where there
 /// is no component to ask.
-fn words() -> &'static dyn Messages {
+const fn words() -> &'static crate::l10n::En {
 	crate::app::messages()
 }
 
@@ -1832,7 +1831,7 @@ fn room_sketch(state: &HuntState, lens: &Lens, real_room: bool) -> Sketch {
 pub fn hunt_view(props: &HuntViewProps) -> Element {
 	let hunt = hunt_for(props);
 	mount(&hunt);
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let state = hunt.borrow();
 	// Drawn again whenever the hunt says something changed.
 	let _ = state.drawn.get();
@@ -1909,7 +1908,7 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 		return root
 			.child(scan(&state, trace))
 			.child(marks.into_view(state.size.0, state.size.1))
-			.child(scan_leave(&*words, audio))
+			.child(scan_leave(words, audio))
 			.children(scan_skip(&state));
 	}
 	if !marks.is_empty() {
@@ -1925,7 +1924,7 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 		// answered, the briefing's own button is not the next press.
 		Stage::Briefing if state.camera.blocks() => {
 			root.child(camera::panel(
-				&*words,
+				words,
 				&state.camera,
 				"hunt",
 				&camera::Actions::new(
@@ -1947,7 +1946,7 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 }
 
 /// The way out of a hunt that is still being traced, over its marks.
-fn scan_leave(words: &dyn Messages, audio: Option<crate::state::Game>) -> Element {
+fn scan_leave(words: &(impl Messages + ?Sized), audio: Option<crate::state::Game>) -> Element {
 	View().class("absolute left-5 top-0 pt-safe").child(
 		View()
 			.class("pt-5")
@@ -1992,19 +1991,19 @@ fn camera_back() {
 }
 
 fn fighting(state: &HuntState) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let Some(controller) = &state.arena.controller else {
 		return View();
 	};
 	let pose = state.arena.pose(state.view_pose());
-	let pause = pause_words(&*words, controller.pause_status());
+	let pause = pause_words(words, controller.pause_status());
 	let lesson = state
 		.teacher
 		.as_ref()
 		.and_then(|teacher| teacher.prompt(controller.sim()));
 	let shown = status(
-		&*words,
-		&state.brief.title(&*words),
+		words,
+		&state.brief.title(words),
 		controller.sim(),
 		&Telling {
 			turn_speed: pose.turn_speed,
@@ -2019,7 +2018,7 @@ fn fighting(state: &HuntState) -> Element {
 	);
 	let audio = state.audio;
 	let mut screen = View().class("absolute inset-0").child(status_view(
-		&*words,
+		words,
 		&shown,
 		None,
 		Some(Box::new(move || retreat(audio))),
@@ -2038,12 +2037,12 @@ fn fighting(state: &HuntState) -> Element {
 			on_orb: toggle_orb,
 			on_slot: select_slot,
 		};
-		screen = screen.child(super::controls::controls(&*words, &thumbs));
+		screen = screen.child(super::controls::controls(words, &thumbs));
 	}
 	screen
 }
 
-fn pause_words(words: &dyn Messages, pause: PauseStatus) -> Option<&'static str> {
+fn pause_words(words: &(impl Messages + ?Sized), pause: PauseStatus) -> Option<&'static str> {
 	match pause {
 		PauseStatus::Playing => None,
 		PauseStatus::Tracking => Some(words.hunt_tracking_pause()),
@@ -2086,9 +2085,9 @@ fn select_slot(slot: usize) {
 }
 
 fn scan(state: &HuntState, trace: &SigilTrace) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let practice = state.brief.is_practice();
-	let guidance = scan_line(&*words, state, trace);
+	let guidance = scan_line(words, state, trace);
 	// The way out stands over the sigil, at this slip's left.
 	let mut column = View().class("flex-1 min-w-0 gap-1").child(
 		View()
@@ -2142,7 +2141,11 @@ fn scan(state: &HuntState, trace: &SigilTrace) -> Element {
 	))
 }
 
-fn scan_line(words: &dyn Messages, state: &HuntState, trace: &SigilTrace) -> &'static str {
+fn scan_line(
+	words: &(impl Messages + ?Sized),
+	state: &HuntState,
+	trace: &SigilTrace,
+) -> &'static str {
 	let live = state.shared.live.borrow();
 	let drag = live.tracking() == Tracking::Drag;
 	let practice = state.brief.is_practice();
@@ -2159,7 +2162,7 @@ fn scan_line(words: &dyn Messages, state: &HuntState, trace: &SigilTrace) -> &'s
 
 /// The action stays above the sigil's non-interactive drawing layer.
 fn scan_skip(state: &HuntState) -> Option<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	state.can_skip().then(|| {
 		View()
 			.class("absolute left-4 right-4 bottom-8 pb-safe items-center")
@@ -2174,7 +2177,7 @@ fn scan_skip(state: &HuntState) -> Option<Element> {
 /// What to do about the next light, in words that match the arrow and the
 /// reticle. A drag says drag; a phone says turn.
 fn next_light_words(
-	words: &dyn Messages,
+	words: &(impl Messages + ?Sized),
 	next: NextLight,
 	drag: bool,
 	practice: bool,
@@ -2199,7 +2202,11 @@ fn next_light_words(
 /// Where a practice's stray will come out, before its place is in view
 /// enough to hang the light. The player is told which way to move rather
 /// than left at a still 0 / 1.
-fn practice_find_words(words: &dyn Messages, next: NextLight, drag: bool) -> &'static str {
+fn practice_find_words(
+	words: &(impl Messages + ?Sized),
+	next: NextLight,
+	drag: bool,
+) -> &'static str {
 	match (next, drag) {
 		(NextLight::Left, false) => words.practice_find_left(),
 		(NextLight::Right, false) => words.practice_find_right(),
@@ -2227,7 +2234,7 @@ fn practice_heading_usable(forward: Vec3) -> bool {
 /// The one line a practice says while the light is not yet hung: level the
 /// phone, or which way the stray's place lies. A vertical phone is told to
 /// level at once rather than to turn after a heading that is only tremor.
-fn aligning_line(words: &dyn Messages, state: &HuntState) -> &'static str {
+fn aligning_line(words: &(impl Messages + ?Sized), state: &HuntState) -> &'static str {
 	let practice = state.brief.is_practice();
 	let live = state.shared.live.borrow();
 	let drag = live.tracking() == Tracking::Drag;
@@ -2304,9 +2311,9 @@ impl HuntState {
 /// left at a still 0 / 3. A practice borrows the same moment to point out
 /// where its stray will come out when the phone is not yet able to see it.
 fn aligning(state: &HuntState) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let practice = state.brief.is_practice();
-	let line = aligning_line(&*words, state);
+	let line = aligning_line(words, state);
 
 	let audio = state.audio;
 
@@ -2315,7 +2322,7 @@ fn aligning(state: &HuntState) -> Element {
 			paper_slip("hunt-scan")
 				.class("flex-row items-center pl-1 pr-3 py-2 gap-2")
 				.test_id("hunt-aligning")
-				.child(leave_button(&*words, move || retreat(audio)))
+				.child(leave_button(words, move || retreat(audio)))
 				.child(leave_rule())
 				.child(
 					View()
@@ -2361,7 +2368,7 @@ const fn rarity_pips(rarity: reapers_rules::Rarity) -> u8 {
 /// chain and simulated creature. Choosing one starts a fresh practice
 /// state; the blade still has to be raised before a camera is asked for.
 fn practice_chooser(
-	words: &dyn Messages,
+	words: &(impl Messages + ?Sized),
 	brief: HuntBrief,
 	spot: crate::theme::Rgb,
 	choose: &Arc<dyn Fn(Option<GuestProject>) + Send + Sync>,
@@ -2438,7 +2445,7 @@ fn practice_chooser(
 	reason = "one briefing screen, read top to bottom"
 )]
 fn briefing(state: &HuntState, props: &HuntViewProps) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let brief = state.brief;
 	let audio = state.audio;
 	let spot = crate::ui::light();
@@ -2468,7 +2475,7 @@ fn briefing(state: &HuntState, props: &HuntViewProps) -> Element {
 		))
 		.child(
 			crate::ui::fitted_title(
-				brief.title(&*words),
+				brief.title(words),
 				title_room,
 				Step::S7,
 				crate::theme::PAPER,
@@ -2479,11 +2486,11 @@ fn briefing(state: &HuntState, props: &HuntViewProps) -> Element {
 		.class("flex-row items-center gap-2")
 		.child(crate::ui::kit::pips(rarity_pips(brief.nft.rarity()), seed))
 		.child(label(
-			crate::lookups::rarity_name(&*words, brief.nft.rarity()),
+			crate::lookups::rarity_name(words, brief.nft.rarity()),
 			Step::S1.size(),
 			ASH,
 		));
-	if let Some(kind) = brief.kind(&*words) {
+	if let Some(kind) = brief.kind(words) {
 		detail = detail.child(label(kind, Step::S1.size(), ASH));
 	}
 	names = names.child(detail);
@@ -2514,7 +2521,7 @@ fn briefing(state: &HuntState, props: &HuntViewProps) -> Element {
 	if brief.is_practice() {
 		column = column.child(crate::ui::prose(words.hunt_safety()).class("max-w-[424px]"));
 		if let Some(choose) = &props.on_practice {
-			column = column.child(practice_chooser(&*words, brief, spot, choose));
+			column = column.child(practice_chooser(words, brief, spot, choose));
 		}
 	} else {
 		column = column.child(crate::ui::aside(words.hunt_safety()));
@@ -2532,7 +2539,7 @@ fn briefing(state: &HuntState, props: &HuntViewProps) -> Element {
 			.child(
 				crate::ui::kit::StatRow::new(
 					words.oath_weapon(),
-					crate::lookups::weapon_name(&*words, brief.loadout.weapon.kind),
+					crate::lookups::weapon_name(words, brief.loadout.weapon.kind),
 				)
 				.view(),
 			),
@@ -2567,7 +2574,7 @@ fn briefing(state: &HuntState, props: &HuntViewProps) -> Element {
 
 	column = match props.on_difficulty.clone() {
 		Some(cycle) => {
-			let current = difficulty_name(&*words, state.difficulty);
+			let current = difficulty_name(words, state.difficulty);
 			column.child(
 				View()
 					.class(
@@ -2594,7 +2601,7 @@ fn briefing(state: &HuntState, props: &HuntViewProps) -> Element {
 			column.child(
 				crate::ui::kit::StatRow::new(
 					words.hunt_difficulty(),
-					difficulty_name(&*words, state.difficulty),
+					difficulty_name(words, state.difficulty),
 				)
 				.view(),
 			)
@@ -2742,7 +2749,6 @@ mod tests {
 		let mut tester = WidgetTester::new(
 			move || {
 				owner.with(|| {
-					crate::l10n::L10n::new(&[]).provide();
 					hunt_view(&HuntViewProps {
 						brief,
 						difficulty: Difficulty::default(),
@@ -3109,7 +3115,6 @@ mod tests {
 		let mut tester = WidgetTester::new(
 			move || {
 				owner.with(|| {
-					crate::l10n::L10n::new(&[]).provide();
 					hunt_view(&HuntViewProps {
 						brief,
 						difficulty: Difficulty::default(),
@@ -3198,7 +3203,6 @@ mod tests {
 		let tester = WidgetTester::new(
 			move || {
 				owner.with(|| {
-					crate::l10n::L10n::new(&[]).provide();
 					hunt_view(&HuntViewProps {
 						brief,
 						difficulty: Difficulty::default(),
@@ -3293,7 +3297,6 @@ mod tests {
 		let tester = WidgetTester::new(
 			move || {
 				owner.with(|| {
-					crate::l10n::L10n::new(&[]).provide();
 					hunt_view(&HuntViewProps {
 						brief,
 						difficulty: Difficulty::default(),
@@ -4521,7 +4524,6 @@ mod tests {
 		let mut tester = WidgetTester::new(
 			move || {
 				owner.with(|| {
-					crate::l10n::L10n::new(&[]).provide();
 					hunt_view(&HuntViewProps {
 						brief,
 						difficulty: Difficulty::default(),

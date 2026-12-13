@@ -32,7 +32,7 @@ use reapers_rules::WeaponKind;
 
 use crate::hunt::arms::STAB_CONTACT_TICKS;
 use crate::hunt::overlay::Sight;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::render::arms::CONTACT_TICKS;
 use crate::render::arms::RELOAD_SECONDS;
 use crate::render::arms::STAB_KINDS;
@@ -716,7 +716,7 @@ fn bright_room() -> Element {
 pub fn page() -> Element {
 	let bench = bench();
 	start(&bench);
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let state = bench.borrow();
 	let _ = state.version.get();
 	let props = state.props();
@@ -784,7 +784,7 @@ fn plate(ground: Ground, zoom: f32) -> Element {
 /// The orb's stage, kept up to date as it changes without drawing the page
 /// again.
 fn orb_row() -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let stage = bench().borrow().stage;
 	let names: Vec<String> = [
 		words.arms_bench_in_hand().to_owned(),
@@ -870,7 +870,7 @@ const fn own_motions(archetype: Archetype) -> &'static [ViewAction] {
 	reason = "one panel of chips, read top to bottom"
 )]
 fn controls(state: &Bench) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let weapons = [
 		(
 			Archetype::Gun,
@@ -931,7 +931,7 @@ fn controls(state: &Bench) -> Element {
 
 /// What a blow strikes: a quiet chip for each.
 fn outcomes(state: &Bench) -> [Element; 3] {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	[
 		(Outcome::Seal, "arms-blow-seal", words.arms_bench_seal()),
 		(Outcome::Body, "arms-blow-body", words.arms_bench_body()),
@@ -948,7 +948,7 @@ fn outcomes(state: &Bench) -> [Element; 3] {
 /// The clock's buttons: its speed and the look around, and in a debug build
 /// a hold and a step.
 fn clock(state: &Bench) -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let speeds = [
 		chip(
 			"arms-full-speed",
@@ -1004,7 +1004,7 @@ fn clock(state: &Bench) -> Vec<Element> {
 
 /// The orb's buttons: a throw to each ending.
 fn throws(state: &Bench) -> [Element; 5] {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	[
 		Ending::Holds,
 		Ending::BreaksOn(1),
@@ -1123,7 +1123,7 @@ const fn action_id(action: ViewAction) -> &'static str {
 
 /// The name a motion goes by on its button.
 fn action_name(action: ViewAction) -> &'static str {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	match action {
 		ViewAction::Idle => words.arms_bench_idle(),
 		ViewAction::Draw => words.arms_bench_draw(),

@@ -1,6 +1,9 @@
 //! The bundled reapers use the named surfaces of the Flutter renderer,
-//! rather than the art build's placeholder grey material.
+//! rather than the art build's placeholder grey material, and keep every
+//! retained geometry attribute (`COLOR_1` ink weights included), morph
+//! position delta, and animation clip intact across build-time compaction.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use serde_json::Value;
@@ -40,6 +43,42 @@ fn buffer_view_bytes(glb: &Glb, bv_idx: usize) -> &[u8] {
 	&glb.bin[off..off + len]
 }
 
+fn raw_accessor_bytes(glb: &Glb, acc_idx: usize) -> Option<&[u8]> {
+	let acc = &glb.json["accessors"][acc_idx];
+	if acc.get("sparse").is_some() {
+		return None;
+	}
+	let bv_idx = acc.get("bufferView")?.as_u64()? as usize;
+	let bv = &glb.json["bufferViews"][bv_idx];
+	if bv
+		.get("extensions")
+		.and_then(|e| e.get("EXT_meshopt_compression"))
+		.is_some()
+	{
+		return None;
+	}
+	let comp_size = match acc["componentType"].as_u64()? {
+		5120 | 5121 => 1,
+		5122 | 5123 => 2,
+		5125 | 5126 => 4,
+		_ => return None,
+	};
+	let width = match acc["type"].as_str()? {
+		"SCALAR" => 1,
+		"VEC2" => 2,
+		"VEC3" => 3,
+		"VEC4" | "MAT2" => 4,
+		"MAT3" => 9,
+		"MAT4" => 16,
+		_ => return None,
+	};
+	let count = acc["count"].as_u64()? as usize;
+	let bv_off = bv.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
+	let acc_off = acc.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
+	let start = bv_off + acc_off;
+	Some(&glb.bin[start..start + count * width * comp_size])
+}
+
 fn assert_accessor_matches(
 	name: &str,
 	label: &str,
@@ -71,47 +110,91 @@ fn assert_animations_preserved(name: &str, source: &Glb, bundled: &Glb) {
 	assert_eq!(sanims.len(), danims.len(), "{name} animation count");
 	for (sa, da) in sanims.iter().zip(danims) {
 		assert_eq!(sa["name"], da["name"], "{name} animation name");
-		assert_eq!(sa["channels"], da["channels"], "{name} animation channels");
-		for (ss, ds) in sa["samplers"]
-			.as_array()
-			.unwrap()
-			.iter()
-			.zip(da["samplers"].as_array().unwrap())
-		{
-			assert_eq!(ss["interpolation"], ds["interpolation"]);
-			assert_accessor_matches(
-				name,
-				"anim.input",
-				source,
-				ss["input"].as_u64().unwrap() as usize,
-				bundled,
-				ds["input"].as_u64().unwrap() as usize,
+		let s_samplers = sa["samplers"].as_array().unwrap();
+		let d_samplers = da["samplers"].as_array().unwrap();
+		let mut src_by_target: HashMap<(u64, &str), &Value> = HashMap::new();
+		for ch in sa["channels"].as_array().unwrap() {
+			let node = ch["target"]["node"].as_u64().unwrap();
+			let path = ch["target"]["path"].as_str().unwrap();
+			let sampler = &s_samplers[ch["sampler"].as_u64().unwrap() as usize];
+			src_by_target.insert((node, path), sampler);
+		}
+		for ch in da["channels"].as_array().unwrap() {
+			let node = ch["target"]["node"].as_u64().unwrap();
+			let path = ch["target"]["path"].as_str().unwrap();
+			let ds = &d_samplers[ch["sampler"].as_u64().unwrap() as usize];
+			let ss = src_by_target
+				.get(&(node, path))
+				.unwrap_or_else(|| panic!("{name} unexpected channel ({node}, {path})"));
+			assert_eq!(
+				ss.get("interpolation")
+					.and_then(Value::as_str)
+					.unwrap_or("LINEAR"),
+				ds.get("interpolation")
+					.and_then(Value::as_str)
+					.unwrap_or("LINEAR"),
+				"{name} interpolation for ({node}, {path})"
 			);
-			assert_accessor_matches(
-				name,
-				"anim.output",
-				source,
-				ss["output"].as_u64().unwrap() as usize,
-				bundled,
-				ds["output"].as_u64().unwrap() as usize,
+			let s_in = ss["input"].as_u64().unwrap() as usize;
+			let d_in = ds["input"].as_u64().unwrap() as usize;
+			assert_eq!(
+				source.json["accessors"][s_in]["count"], bundled.json["accessors"][d_in]["count"],
+				"{name} anim input count for ({node}, {path})"
 			);
+			let s_out = ss["output"].as_u64().unwrap() as usize;
+			let d_out = ds["output"].as_u64().unwrap() as usize;
+			assert_eq!(
+				source.json["accessors"][s_out]["componentType"],
+				bundled.json["accessors"][d_out]["componentType"],
+				"{name} anim output componentType for ({node}, {path})"
+			);
+			assert_eq!(
+				source.json["accessors"][s_out]["type"], bundled.json["accessors"][d_out]["type"],
+				"{name} anim output type for ({node}, {path})"
+			);
+			assert_eq!(
+				source.json["accessors"][s_out]["count"], bundled.json["accessors"][d_out]["count"],
+				"{name} anim output count for ({node}, {path})"
+			);
+			if let Some(src_raw) = raw_accessor_bytes(source, s_out) {
+				assert_eq!(
+					raw_accessor_bytes(bundled, d_out),
+					Some(src_raw),
+					"{name} raw anim output bytes diverged for ({node}, {path})"
+				);
+			}
 		}
 	}
 }
 
-fn assert_geometry_and_animations_preserved(name: &str, source: &Glb, bundled: &Glb) {
-	// Only the mask colours are stripped: a model without them, one that
-	// carries nothing but ink weights in `COLOR_1` say, keeps every byte.
-	let masked = source.json["meshes"]
+fn has_compactable_data(source: &Glb) -> bool {
+	let mesh_compactable = source.json["meshes"]
 		.as_array()
 		.unwrap()
 		.iter()
 		.flat_map(|mesh| mesh["primitives"].as_array().unwrap())
-		.any(|primitive| primitive["attributes"].get("COLOR_0").is_some());
-	if masked {
+		.any(|primitive| {
+			primitive["attributes"].get("COLOR_0").is_some()
+				|| primitive
+					.get("targets")
+					.and_then(Value::as_array)
+					.is_some_and(|targets| {
+						targets.iter().any(|target| target.get("NORMAL").is_some())
+					})
+		});
+	let has_animations = source
+		.json
+		.get("animations")
+		.and_then(Value::as_array)
+		.is_some_and(|animations| !animations.is_empty());
+	mesh_compactable || has_animations
+}
+
+fn assert_geometry_and_animations_preserved(name: &str, source: &Glb, bundled: &Glb) {
+	if has_compactable_data(source) {
 		assert!(
 			bundled.bin.len() < source.bin.len(),
-			"{name}: expected COLOR_0 compaction to shrink BIN ({} vs {})",
+			"{name}: expected build-time compaction to shrink BIN ({} vs {})",
 			bundled.bin.len(),
 			source.bin.len()
 		);
@@ -119,7 +202,7 @@ fn assert_geometry_and_animations_preserved(name: &str, source: &Glb, bundled: &
 		assert_eq!(
 			bundled.bin.len(),
 			source.bin.len(),
-			"{name}: nothing to strip, so nothing may shrink"
+			"{name}: nothing to strip or compact, so nothing may shrink"
 		);
 	}
 	for (mi, (sm, dm)) in source.json["meshes"]
@@ -165,7 +248,14 @@ fn assert_geometry_and_animations_preserved(name: &str, source: &Glb, bundled: &
 				let dtargets = dp["targets"].as_array().unwrap();
 				assert_eq!(stargets.len(), dtargets.len());
 				for (st, dt) in stargets.iter().zip(dtargets) {
+					assert!(
+						dt.get("NORMAL").is_none(),
+						"{name} mesh {mi} prim {pi} still has morph:NORMAL"
+					);
 					for (attr, sval) in st.as_object().unwrap() {
+						if attr == "NORMAL" {
+							continue;
+						}
 						assert_accessor_matches(
 							name,
 							attr,
@@ -252,6 +342,60 @@ fn every_bundled_model_keeps_its_ink_weights_and_no_mask_colours() {
 			}
 		}
 		assert!(weights != 0, "{name} carries no ink weights");
+	}
+}
+
+/// Every bundled model must load cleanly in `leptoskit_3d` with identical
+/// geometry counts, node names, morph target names, animation clip names,
+/// and bit-exact clip durations.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn every_bundled_model_loads_in_leptoskit_3d_with_matching_clips() {
+	let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+	let models = shipped_models();
+	assert_eq!(models.len(), 16, "{models:?}");
+
+	for name in models {
+		let source_bytes =
+			std::fs::read(root.join(format!("../../assets/models/{name}.glb"))).unwrap();
+		let bundled_bytes = std::fs::read(root.join(format!("assets/models/{name}.glb"))).unwrap();
+		let source = leptoskit_3d::Asset::from_slice(&source_bytes)
+			.unwrap_or_else(|error| panic!("source {name}: {error}"));
+		let bundled = leptoskit_3d::Asset::from_slice(&bundled_bytes)
+			.unwrap_or_else(|error| panic!("bundled {name}: {error}"));
+
+		assert_eq!(
+			bundled.vertex_count(),
+			source.vertex_count(),
+			"{name} vertices"
+		);
+		assert_eq!(
+			bundled.triangle_count(),
+			source.triangle_count(),
+			"{name} triangles"
+		);
+		assert_eq!(bundled.mesh_count(), source.mesh_count(), "{name} meshes");
+		assert_eq!(bundled.skin_count(), source.skin_count(), "{name} skins");
+		assert_eq!(
+			bundled.node_names().collect::<Vec<_>>(),
+			source.node_names().collect::<Vec<_>>(),
+			"{name} nodes"
+		);
+		assert_eq!(
+			bundled.morph_target_names(),
+			source.morph_target_names(),
+			"{name} morph targets"
+		);
+		let source_clips: Vec<&str> = source.clip_names().collect();
+		let bundled_clips: Vec<&str> = bundled.clip_names().collect();
+		assert_eq!(bundled_clips, source_clips, "{name} clip names");
+		for clip in source_clips {
+			assert_eq!(
+				bundled.clip_duration(clip).map(f32::to_bits),
+				source.clip_duration(clip).map(f32::to_bits),
+				"{name} clip {clip} duration"
+			);
+		}
 	}
 }
 

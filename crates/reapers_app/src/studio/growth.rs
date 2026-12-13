@@ -13,7 +13,7 @@ use super::controls::light;
 use super::controls::slider_row;
 use super::specimen::Section;
 use super::specimen::Specimen;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::lookups::gift_name;
 use crate::lookups::outfit_name;
 use crate::lookups::temper_name;
@@ -41,7 +41,7 @@ use crate::ui::margin;
 
 /// The level slider, shared by growth and soul.
 pub fn level_slider(specimen: &Specimen, id: &str) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let level = specimen.level();
 	slider_row(
 		words.studio_level(),
@@ -56,7 +56,7 @@ pub fn level_slider(specimen: &Specimen, id: &str) -> Element {
 
 /// The growth section.
 pub fn growth(specimen: &Specimen) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let spot = light();
 	let level = specimen.level();
 	let (damage, _) = specimen.strikes();
@@ -97,7 +97,7 @@ pub fn growth(specimen: &Specimen) -> Element {
 		.child(StatRow::new(words.studio_damage(), format!("{damage:.1}")).view())
 		.child(aside(words.studio_growth_line()))
 		.child(
-			Row::new(gift_name(&*words, soul.gift))
+			Row::new(gift_name(words, soul.gift))
 				.status(words.soul_rank(specimen.soul_rank(), SoulRules::MAX_RANK))
 				.test_id("studio-growth-soul")
 				.on_press(|| act(|s| s.section = Section::Soul)),
@@ -134,7 +134,7 @@ pub fn growth(specimen: &Specimen) -> Element {
 	);
 	for temper in Temper::ALL {
 		column = column.child(upgrade(
-			temper_name(&*words, temper),
+			temper_name(words, temper),
 			temper.level_required(),
 			temper.price(),
 			level,
@@ -150,7 +150,7 @@ pub fn growth(specimen: &Specimen) -> Element {
 	);
 	for outfit in Outfit::ALL {
 		column = column.child(upgrade(
-			outfit_name(&*words, outfit),
+			outfit_name(words, outfit),
 			outfit.level_required(),
 			outfit.price(),
 			level,
@@ -183,7 +183,7 @@ fn upgrade(
 	id: &str,
 	on_press: impl Fn() + Send + Sync + 'static,
 ) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let spot = light();
 	let open = level >= required;
 	let seed = seed_for(id);

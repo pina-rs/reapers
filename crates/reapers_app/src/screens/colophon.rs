@@ -8,7 +8,7 @@
 
 use leptoskit::prelude::*;
 
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::state::Game;
 use crate::theme::ASH;
 use crate::theme::PAPER;
@@ -31,7 +31,7 @@ use crate::ui::light;
 /// The colophon.
 pub fn page() -> Element {
 	let game = Game::get();
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let spot = light();
 	let music = game.music.get();
 	let effects = game.effects.get();

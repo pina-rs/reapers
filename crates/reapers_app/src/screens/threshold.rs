@@ -8,7 +8,7 @@ use super::home::spread;
 use super::home::wide;
 use super::open;
 use crate::brand::reapers_mark;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::platform;
 use crate::routes::Route;
 use crate::theme::PAPER;
@@ -96,7 +96,7 @@ fn blade() -> Element {
 /// The secondary way in: "Walk as a shade" paired with "A practice hunt" inside
 /// one full-row accessible `kit::Quiet` press target.
 fn walk_as_shade() -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	crate::ui::kit::Quiet::new(words.threshold_shade())
 		.detail(words.threshold_shade_detail())
 		.test_id("threshold-shade")
@@ -108,7 +108,7 @@ pub fn page() -> Element {
 	if let Some(game) = leptoskit::reactive::owner::use_context::<crate::state::Game>() {
 		game.play(crate::sound::Score::Sanctum);
 	}
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let content_motion = if steady() {
 		String::new()
 	} else {

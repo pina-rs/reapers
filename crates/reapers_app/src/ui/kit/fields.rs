@@ -11,7 +11,7 @@ use super::Surface;
 use super::crop_marks_on;
 use super::measure;
 use super::with_tap;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::theme::ASH;
 use crate::theme::KEY;
 use crate::theme::PAPER;
@@ -421,7 +421,7 @@ impl Toggle {
 	}
 
 	fn build(self, action: Option<Action>) -> Element {
-		let words = use_l10n();
+		let words = crate::app::messages();
 		let seed = seed_for(&self.label);
 		let disabled = self.state.is_disabled();
 		let (active_ink, muted_ink, hatch_hex) = match self.surface {

@@ -8,7 +8,7 @@ use reapers_rules::CaptureRules;
 
 use super::Surface;
 use super::steady;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::theme::ASH;
 use crate::theme::KEY;
 use crate::theme::PAPER;
@@ -283,7 +283,7 @@ pub fn tally(count: u32, gates: u32, spot: Rgb, seed: u32) -> Element {
 pub fn stamp_on(numeral: &str, spot: Rgb, surface: Surface, seed: u32) -> Element {
 	const SIDE: f32 = 72.0;
 	const INNER_SPAN: f32 = 48.0;
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let turn = 6 + seed % 4;
 	let centre = SIDE / 2.0;
 	let (ring_ink, label_ink) = match surface {
@@ -358,7 +358,7 @@ pub fn stamp(numeral: &str, spot: Rgb, seed: u32) -> Element {
 pub fn soul_dial(soul: f64, spot: Rgb, seed: u32) -> Element {
 	const SIDE: f32 = 72.0;
 	const RADIUS: f32 = 26.0;
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let centre = SIDE / 2.0;
 	let soul = soul.clamp(0.0, CaptureRules::SOUL_MAX);
 	let ready = soul >= CaptureRules::COST;

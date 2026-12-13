@@ -7,7 +7,7 @@ use reapers_rules::RiftSite;
 
 use super::open;
 use super::with_player;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::platform;
 use crate::routes::Rift;
 use crate::routes::Route;
@@ -51,7 +51,7 @@ pub fn page() -> Element {
 
 fn rifts_page(player: &PlayerState) -> Element {
 	let game = Game::get();
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let spot = light();
 	let demo = game.flags.demo_rift;
 	let expanded = how_open().get();
@@ -216,7 +216,7 @@ fn coordinates(site: RiftSite) -> String {
 /// action (never a column of competing primary buttons) or a vault link
 /// when not yet attuned.
 fn site_block(site: RiftSite, attuned: bool, demo: bool, wide: bool) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let seed = seed_for(site.name());
 	let spot = light();
 	let way_in = if attuned {

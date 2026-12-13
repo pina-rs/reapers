@@ -19,7 +19,7 @@ use super::controls::switch_row;
 use super::controls::text_button;
 use super::specimen::Section;
 use super::specimen::Specimen;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::lookups::aura_name;
 use crate::lookups::class_name;
 use crate::lookups::gift_name;
@@ -105,7 +105,7 @@ fn section(title: &str, body_el: Element) -> Element {
 
 /// The appearance section.
 pub fn appearance(specimen: &Specimen) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let genome = specimen.genome;
 	let look = specimen.appearance;
 	let soul = specimen.soul();
@@ -120,7 +120,7 @@ pub fn appearance(specimen: &Specimen) -> Element {
 					.into_iter()
 					.map(|calling| {
 						chip(
-							class_name(&*words, calling),
+							class_name(words, calling),
 							genome.reaper_class == calling,
 							format!("studio-class-{}", calling.name()),
 							Some(Box::new(move || act(move |s| s.choose_class(calling)))),
@@ -223,7 +223,7 @@ pub fn appearance(specimen: &Specimen) -> Element {
 					.into_iter()
 					.map(|kind| {
 						chip(
-							weapon_name(&*words, kind),
+							weapon_name(words, kind),
 							held == kind,
 							format!("studio-held-{}", kind.name()),
 							Some(Box::new(move || act(move |s| s.hold(kind)))),
@@ -236,8 +236,8 @@ pub fn appearance(specimen: &Specimen) -> Element {
 	column = column.child(
 		View().class("w-full pt-3").child(
 			Row::new(words.soul_birth_link(
-				gift_name(&*words, soul.gift),
-				temperament_name(&*words, soul.temperament),
+				gift_name(words, soul.gift),
+				temperament_name(words, soul.temperament),
 			))
 			.status(words.soul_tab())
 			.test_id("studio-soul-link")
@@ -276,7 +276,7 @@ pub fn appearance(specimen: &Specimen) -> Element {
 					.into_iter()
 					.map(|omen| {
 						chip(
-							omen_name(&*words, omen),
+							omen_name(words, omen),
 							genome.omen == omen,
 							format!("studio-omen-{}", omen.name()),
 							Some(Box::new(move || {
@@ -299,7 +299,7 @@ pub fn appearance(specimen: &Specimen) -> Element {
 					.into_iter()
 					.map(|aura| {
 						chip(
-							aura_name(&*words, aura),
+							aura_name(words, aura),
 							genome.aura == aura,
 							format!("studio-aura-{}", aura.name()),
 							Some(Box::new(move || {
@@ -370,7 +370,7 @@ pub fn appearance(specimen: &Specimen) -> Element {
 
 /// A heading and one numbered chip per variant.
 fn variants(name: &str, count: u32, which: Trait, value: u32) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	section(
 		name,
 		chips(

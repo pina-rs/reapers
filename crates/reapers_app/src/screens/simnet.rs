@@ -12,7 +12,7 @@ use solana_kit_core::Hash;
 use super::back_or_home;
 use super::home;
 use super::with_player;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::lookups::simnet_instruction_name;
 use crate::lookups::simnet_role_name;
 use crate::platform;
@@ -73,7 +73,7 @@ pub fn page() -> Element {
 
 fn simnet_page(player: &reapers_rules::PlayerState) -> Element {
 	let game = Game::get();
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let Some(chain) = game.simnet() else {
 		return ErrorPage::new(
 			words.simnet_unavailable_title(),
@@ -243,8 +243,8 @@ fn simnet_page(player: &reapers_rules::PlayerState) -> Element {
 }
 
 fn transaction_row(game: Game, transaction: &SimnetTransaction) -> Element {
-	let words = use_l10n();
-	let instruction = simnet_instruction_name(&*words, transaction.instruction);
+	let words = crate::app::messages();
+	let instruction = simnet_instruction_name(words, transaction.instruction);
 	let subject = transaction.nft.map_or_else(
 		|| words.common_sol(&sol_amount(transaction.lamports)),
 		|nft| nft.title(),
@@ -313,7 +313,7 @@ fn send_local(chain: Rc<SimnetChain>, rpc: Rc<SurfpoolRpc>, transaction: SimnetT
 
 /// One transaction in full on a deckled Second Ink paper sheet.
 pub fn transaction_sheet(game: Game, signature: &str) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let Some(transaction) = game
 		.ledger
 		.get()
@@ -322,7 +322,7 @@ pub fn transaction_sheet(game: Game, signature: &str) -> Element {
 	else {
 		return View();
 	};
-	let instruction = simnet_instruction_name(&*words, transaction.instruction);
+	let instruction = simnet_instruction_name(words, transaction.instruction);
 	let title = transaction.nft.map_or_else(
 		|| words.common_sol(&sol_amount(transaction.lamports)),
 		|nft| nft.title(),
@@ -375,7 +375,7 @@ pub fn transaction_sheet(game: Game, signature: &str) -> Element {
 	);
 	for account in &transaction.accounts {
 		entries.push(address_row(
-			simnet_role_name(&*words, account.role),
+			simnet_role_name(words, account.role),
 			account.address.clone(),
 			Surface::Paper,
 		));
@@ -490,7 +490,7 @@ pub fn transaction_sheet(game: Game, signature: &str) -> Element {
 /// Asks on a deckled paper sheet, then starts the simnet over and goes
 /// back to the threshold.
 pub fn reset_dialog(game: Game) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	PaperSheet::new(
 		seed_for(words.simnet_reset()),
 		vec![
@@ -614,7 +614,7 @@ fn fund(game: Game, rpc: Rc<SurfpoolRpc>, wallet: String) {
 /// The development validator beside the simnet: a real RPC to check, and a
 /// faucet that pays the burner wallet there without touching the game.
 fn surfpool_panel(game: Game, rpc: &Rc<SurfpoolRpc>, wallet: &str) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let local = local();
 	if local.wallet.get_untracked() != wallet {
 		local.wallet.set(wallet.to_owned());

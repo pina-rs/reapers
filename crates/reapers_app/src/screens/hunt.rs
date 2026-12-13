@@ -25,7 +25,7 @@ use reapers_rules::market_listings;
 
 use super::back_or_home;
 use crate::backend::KeeperKind;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::lookups::art_name;
 use crate::lookups::feeding_name;
 use crate::lookups::gift_name;
@@ -95,7 +95,7 @@ const fn brief_of(stage: &Stage) -> &HuntBrief {
 /// The hunt for the loose husk `sighting_id`.
 pub fn page(sighting_id: i64) -> Element {
 	let game = Game::get();
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let stage = stage();
 	let current = stage.get();
 	if let Some(current) =
@@ -114,7 +114,7 @@ pub fn page(sighting_id: i64) -> Element {
 	else {
 		return ErrorPage::new(
 			words.common_refused_title(),
-			refusal_message(&*words, Refusal::UnknownSighting),
+			refusal_message(words, Refusal::UnknownSighting),
 			words.common_back(),
 			light(),
 		)
@@ -226,7 +226,9 @@ fn show(game: Game, current: &Stage) -> Element {
 			// through the same view, and it reports as a player would.
 			hunt_view(&props)
 		}
-		Stage::Settling(_) => LoadingNotice::new(use_l10n().common_loading(), light()).view(),
+		Stage::Settling(_) => {
+			LoadingNotice::new(crate::app::messages().common_loading(), light()).view()
+		}
 		Stage::SettleFailed(brief, ref log, outcome) => {
 			settle_failed(game, brief, (**log).clone(), outcome)
 		}
@@ -238,7 +240,7 @@ fn show(game: Game, current: &Stage) -> Element {
 /// (for example on a transient network outage), or to leave without losing
 /// control of the screen.
 fn settle_failed(game: Game, brief: HuntBrief, log: HuntLog, outcome: HuntOutcome) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let spot = light();
 	View()
 		.class(format!(
@@ -351,19 +353,19 @@ pub fn leave(game: Game) {
 /// What the hunt came to, on the vigil page with a pinned primary CTA and
 /// a celebratory level stamp when the reaper advances.
 fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let spot = light();
 	let outcome = reward.outcome;
 	let (title, detail) = match outcome.end {
 		HuntEnd::Absorbed(grade) => {
 			(
-				grade_name(&*words, grade).to_owned(),
+				grade_name(words, grade).to_owned(),
 				if brief.is_guest() {
 					words.hunt_practice_guest_done().to_owned()
 				} else if brief.is_practice() {
 					words.hunt_practice_done().to_owned()
 				} else {
-					words.hunt_absorbed(&brief.title(&*words))
+					words.hunt_absorbed(&brief.title(words))
 				},
 			)
 		}
@@ -430,7 +432,7 @@ fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 			aside(words.hunt_practice_guest_identity(
 				project.title(),
 				project.chain(),
-				brief.kind(&*words).unwrap_or_default(),
+				brief.kind(words).unwrap_or_default(),
 			))
 			.test_id("hunt-practice-identity"),
 		);
@@ -468,7 +470,7 @@ fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 			.child(StatRow::new(words.common_anima(), format!("+{}", reward.anima)).view());
 		if let Some(feeding) = reward.feeding {
 			stats = stats
-				.child(StatRow::new(words.hunt_feeding(), feeding_name(&*words, feeding)).view())
+				.child(StatRow::new(words.hunt_feeding(), feeding_name(words, feeding)).view())
 				.child(
 					StatRow::new(
 						words.hunt_receipt(),
@@ -506,7 +508,7 @@ fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 			&& reward.soul_rank_after > reward.soul_rank_before
 		{
 			column = column.child(
-				Slip::new(words.soul_rank_earned(gift_name(&*words, gift), reward.soul_rank_after))
+				Slip::new(words.soul_rank_earned(gift_name(words, gift), reward.soul_rank_after))
 					.full_width()
 					.view()
 					.aria_live(Live::Polite),
@@ -516,9 +518,9 @@ fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 			&& reward.art_rank_after > reward.art_rank_before
 		{
 			let learned = if reward.art_rank_before == 0 {
-				words.hunt_art_learned(art_name(&*words, art))
+				words.hunt_art_learned(art_name(words, art))
 			} else {
-				words.hunt_art_deepened(art_name(&*words, art), reward.art_rank_after)
+				words.hunt_art_deepened(art_name(words, art), reward.art_rank_after)
 			};
 			column = column.child(
 				Slip::new(learned)
@@ -530,13 +532,13 @@ fn result(game: Game, brief: &HuntBrief, reward: &HuntReward) -> Element {
 		}
 		let mut paths = Vec::new();
 		if outcome.ambushed {
-			paths.push(soul_path_name(&*words, SoulPath::Unseen));
+			paths.push(soul_path_name(words, SoulPath::Unseen));
 		}
 		if outcome.deeds.holds > 0 {
-			paths.push(soul_path_name(&*words, SoulPath::Stillness));
+			paths.push(soul_path_name(words, SoulPath::Stillness));
 		}
 		if outcome.deeds.max_cadence >= SoulRules::CADENCE_FOR_MARK {
-			paths.push(soul_path_name(&*words, SoulPath::Rhythm));
+			paths.push(soul_path_name(words, SoulPath::Rhythm));
 		}
 		if !paths.is_empty() {
 			column = column.child(aside(words.soul_deeds_earned(&paths.join(", "))));

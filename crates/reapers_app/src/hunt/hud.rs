@@ -53,7 +53,7 @@ pub struct Banner {
 
 /// Feedback for an event the rules have already decided, or `None` when
 /// the event needs no words.
-pub fn banner_for(words: &dyn Messages, event: &HuntEvent) -> Option<Banner> {
+pub fn banner_for(words: &(impl Messages + ?Sized), event: &HuntEvent) -> Option<Banner> {
 	let text = match event {
 		HuntEvent::GiftStirred(gift) => gift_name(words, *gift).to_owned(),
 		HuntEvent::StalkEnded { ambush } => {
@@ -311,7 +311,7 @@ pub fn orb_told(orb: &OrbView) -> bool {
 }
 
 /// The orb's story, while one is being told.
-fn orb_story(words: &dyn Messages, sim: &HuntSim) -> Option<String> {
+fn orb_story(words: &(impl Messages + ?Sized), sim: &HuntSim) -> Option<String> {
 	let orb = sim.orb().filter(orb_told)?;
 	Some(match orb.stage {
 		OrbStage::Flight => words.hunt_orb_flight().to_owned(),
@@ -345,7 +345,7 @@ fn leap_in_view(sim: &HuntSim) -> bool {
 }
 
 /// What to do now, when nothing is more pressing.
-fn prompt<'a>(words: &'a dyn Messages, sim: &HuntSim, told: &Telling<'a>) -> &'a str {
+fn prompt<'a>(words: &(impl Messages + ?Sized), sim: &HuntSim, told: &Telling<'a>) -> &'a str {
 	let any_seal_open = (0..sim.vessel().seals().len()).any(|seal| sim.seal_open(seal));
 	let gun = Arsenal::archetype_of(sim.selected_slot()) == Some(Archetype::Gun);
 	match sim.phase() {
@@ -382,7 +382,7 @@ fn prompt<'a>(words: &'a dyn Messages, sim: &HuntSim, told: &Telling<'a>) -> &'a
 }
 
 /// The words for the two states of the sight its shape does not explain.
-pub fn sight_words(words: &dyn Messages, sight: Sight) -> Option<&str> {
+pub fn sight_words(words: &(impl Messages + ?Sized), sight: Sight) -> Option<&str> {
 	match sight {
 		Sight::Seal => Some(words.hunt_sight_seal()),
 		Sight::TooFar => Some(words.hunt_sight_too_far()),
@@ -393,7 +393,7 @@ pub fn sight_words(words: &dyn Messages, sight: Sight) -> Option<&str> {
 /// The one line a fight says now, most pressing first: how to go on while it
 /// waits; a turn of the fight; a husk about to strike; an orb's story; a
 /// lesson; the blow just struck; what the sight rests on; what to do.
-fn line(words: &dyn Messages, sim: &HuntSim, told: &Telling) -> Option<Line> {
+fn line(words: &(impl Messages + ?Sized), sim: &HuntSim, told: &Telling) -> Option<Line> {
 	if let Some(pause) = told.pause {
 		return Some(Line::quiet(pause, Voice::Pause));
 	}
@@ -467,7 +467,12 @@ fn step(fraction: f64) -> f64 {
 }
 
 /// What the top of the fight shows for `sim`, as `told`.
-pub fn status(words: &dyn Messages, title: &str, sim: &HuntSim, told: &Telling) -> Status {
+pub fn status(
+	words: &(impl Messages + ?Sized),
+	title: &str,
+	sim: &HuntSim,
+	told: &Telling,
+) -> Status {
 	let phase = sim.phase();
 	let stats = sim.stats();
 	let gauge = match phase {
@@ -558,7 +563,7 @@ fn hatched(fraction: f64, seed: u32) -> Element {
 
 /// The marks of resolve: whole ones in key, lost ones an empty ring struck
 /// in wound.
-fn resolve_marks(words: &dyn Messages, resolve: i64, most: i64) -> Element {
+fn resolve_marks(words: &(impl Messages + ?Sized), resolve: i64, most: i64) -> Element {
 	const PITCH: f32 = 15.0;
 	const HEIGHT: f32 = 14.0;
 	const RADIUS: f32 = 4.8;
@@ -593,7 +598,7 @@ fn resolve_marks(words: &dyn Messages, resolve: i64, most: i64) -> Element {
 /// The top slip: the way out, what is being fought and the clock, and under
 /// them what is left of its ward and of the reaper's resolve.
 fn top_slip(
-	words: &dyn Messages,
+	words: &(impl Messages + ?Sized),
 	status: &Status,
 	on_leave: Option<Box<dyn Fn() + Send + Sync>>,
 ) -> Element {
@@ -669,7 +674,10 @@ pub fn leave_spacer() -> Element {
 /// The way out of a hunt, on a paper slip: a compact 44×44 arrow reusing the
 /// kit's `BackButton` with key-on-paper polarity and explicit `"Retreat"`
 /// accessibility name so long husk titles and the fight clock stay unobstructed.
-pub fn leave_button(words: &dyn Messages, leave: impl Fn() + Send + Sync + 'static) -> Element {
+pub fn leave_button(
+	words: &(impl Messages + ?Sized),
+	leave: impl Fn() + Send + Sync + 'static,
+) -> Element {
 	View().class("shrink-0 self-center").child(
 		crate::ui::kit::BackButton::new()
 			.on_paper()
@@ -715,7 +723,7 @@ fn line_slip(line: &Line) -> Element {
 
 /// The phase's meter, on a slip of its own: how steady the phone is, or
 /// what is left of the window.
-fn gauge_slip(words: &dyn Messages, gauge: &Gauge) -> Element {
+fn gauge_slip(words: &(impl Messages + ?Sized), gauge: &Gauge) -> Element {
 	let (name, fraction) = match gauge {
 		Gauge::Steadiness { fraction, steady } => {
 			(
@@ -753,7 +761,7 @@ fn gauge_slip(words: &dyn Messages, gauge: &Gauge) -> Element {
 /// hangs lower: below it is the husk's, then the hand's and the thumbs'.
 /// `on_leave` adds a retreat button to the slip.
 pub fn status_view(
-	words: &dyn Messages,
+	words: &(impl Messages + ?Sized),
 	status: &Status,
 	company: Option<Element>,
 	on_leave: Option<Box<dyn Fn() + Send + Sync>>,

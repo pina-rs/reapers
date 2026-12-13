@@ -11,7 +11,7 @@ use reapers_rules::Nft;
 use reapers_rules::NftCollection;
 use reapers_rules::ReaperClass;
 
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::lookups::light_name;
 use crate::state::Game;
 use crate::theme;
@@ -94,7 +94,7 @@ pub fn page() -> Element {
 	if game.flags.release {
 		return crate::screens::home::page();
 	}
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let spot = light();
 	let before = (ink::drawn(), ink::asked());
 	let sections = vec![
@@ -192,13 +192,13 @@ fn light() -> theme::Rgb {
 /// Live switcher across all six class lights so every specimen can be
 /// checked in Chaff, Lantern, Verdigris, Cobalt, Wisp, and Mauve.
 fn light_switcher(current: theme::Rgb) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let row = ReaperClass::ALL.into_iter().fold(
 		View().class("w-full flex-row flex-wrap gap-2"),
 		|row, calling| {
 			let spot = theme::light(calling);
 			row.child(
-				Chip::new(light_name(&*words, calling), spot == current, spot)
+				Chip::new(light_name(words, calling), spot == current, spot)
 					.test_id(format!("kit-light-{}", calling.name()))
 					.on_press(move || chosen_light().set(Some(calling))),
 			)
@@ -248,7 +248,7 @@ fn specimen(state: &str, element: Element) -> Element {
 
 /// The name of a control's state, in the kit's words.
 fn state_name(state: State) -> &'static str {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	match state {
 		State::Rest => words.kit_state_rest(),
 		State::Pressed => words.kit_state_pressed(),
@@ -264,7 +264,7 @@ fn step_caption(index: usize, step: Step, face: &str) -> String {
 }
 
 fn type_scale(spot: theme::Rgb) -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let name = words.kit_sample_field_value();
 	let caption = |step: Step, face: &str| {
 		let index = Step::ALL
@@ -307,7 +307,7 @@ fn type_scale(spot: theme::Rgb) -> Vec<Element> {
 }
 
 fn primaries(spot: theme::Rgb) -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	State::ALL
 		.into_iter()
 		.map(|state| {
@@ -324,7 +324,7 @@ fn primaries(spot: theme::Rgb) -> Vec<Element> {
 }
 
 fn secondaries() -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let mut specimens: Vec<Element> = State::ALL
 		.into_iter()
 		.map(|state| {
@@ -345,7 +345,7 @@ fn secondaries() -> Vec<Element> {
 }
 
 fn quiets() -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	State::ALL
 		.into_iter()
 		.map(|state| {
@@ -361,7 +361,7 @@ fn quiets() -> Vec<Element> {
 }
 
 fn rows() -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let title = Nft::new(NftCollection::PeskyPenguins, 1).title();
 	State::ALL
 		.into_iter()
@@ -382,7 +382,7 @@ fn rows() -> Vec<Element> {
 /// The five tabs, with the sanctum active, the vault in `vault` and the
 /// codex in `codex`.
 fn tab_set(vault: State, codex: State, live: bool) -> Vec<Tab> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	[
 		(
 			TabIcon::Lamp,
@@ -420,7 +420,7 @@ fn tab_set(vault: State, codex: State, live: bool) -> Vec<Tab> {
 }
 
 fn tabs(spot: theme::Rgb) -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	vec![
 		specimen(
 			&format!("{} · {}", words.kit_state_active(), words.kit_state_rest()),
@@ -438,7 +438,7 @@ fn tabs(spot: theme::Rgb) -> Vec<Element> {
 }
 
 fn chrome(spot: theme::Rgb) -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	vec![
 		specimen(
 			words.kit_state_active(),
@@ -512,7 +512,7 @@ fn chrome(spot: theme::Rgb) -> Vec<Element> {
 }
 
 fn slips() -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	vec![
 		specimen(
 			words.kit_state_rest(),
@@ -544,7 +544,7 @@ fn slips() -> Vec<Element> {
 }
 
 fn stamps(spot: theme::Rgb) -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	vec![
 		specimen(
 			"IV · V · XII · XXVIII",
@@ -571,7 +571,7 @@ fn stamps(spot: theme::Rgb) -> Vec<Element> {
 }
 
 fn dials(spot: theme::Rgb) -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	vec![specimen(
 		&format!("{} · {}", words.kit_state_under(), words.kit_state_ready()),
 		View()
@@ -583,7 +583,7 @@ fn dials(spot: theme::Rgb) -> Vec<Element> {
 }
 
 fn lamps(spot: theme::Rgb) -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	vec![specimen(
 		&format!("{} · {}", words.kit_state_waxing(), words.kit_state_full()),
 		View()
@@ -594,7 +594,7 @@ fn lamps(spot: theme::Rgb) -> Vec<Element> {
 }
 
 fn meters() -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	vec![
 		specimen(
 			words.kit_state_draining(),
@@ -609,7 +609,7 @@ fn meters() -> Vec<Element> {
 }
 
 fn tallies(spot: theme::Rgb) -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	vec![specimen(
 		words.kit_state_newest(),
 		View()
@@ -636,7 +636,7 @@ fn tallies(spot: theme::Rgb) -> Vec<Element> {
 }
 
 fn sheet_specimen() -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	PaperSheet::new(
 		71,
 		vec![
@@ -648,7 +648,7 @@ fn sheet_specimen() -> Element {
 }
 
 fn on_paper_specimen(spot: theme::Rgb) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let title = Nft::new(NftCollection::PeskyPenguins, 1).title();
 	PaperSheet::new(
 		72,
@@ -687,7 +687,7 @@ fn on_paper_specimen(spot: theme::Rgb) -> Element {
 }
 
 fn fields() -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let name = words.kit_sample_field();
 	let value = words.kit_sample_field_value();
 	vec![
@@ -729,7 +729,7 @@ fn fields() -> Vec<Element> {
 }
 
 fn toggles(spot: theme::Rgb) -> Vec<Element> {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let kinds = [
 		(ToggleKind::Switch, words.kit_sample_switch()),
 		(ToggleKind::Checkbox, words.kit_sample_checkbox()),

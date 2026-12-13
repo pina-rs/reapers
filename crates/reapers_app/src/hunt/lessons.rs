@@ -102,7 +102,7 @@ impl Prompt {
 	}
 
 	/// What the caption says.
-	pub fn text(self, words: &dyn Messages) -> &str {
+	pub fn text(self, words: &(impl Messages + ?Sized)) -> &str {
 		match self {
 			Self::Fire => words.hunt_teach_fire(),
 			Self::Empty => words.hunt_teach_empty(),

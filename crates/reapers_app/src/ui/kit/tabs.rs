@@ -11,7 +11,7 @@ use super::Surface;
 use super::crop_marks_on;
 use super::surfaces::divider_on;
 use super::with_tap;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::routes::Route;
 use crate::theme::ASH;
 use crate::theme::KEY;
@@ -246,7 +246,7 @@ fn tab(tab: Tab, spot: Rgb, seed: u32) -> Element {
 /// The tab bar: a rough raised rule over five tabs, in the spot of the
 /// bound reaper's light, padded clear of the home indicator.
 pub fn tab_bar(tabs: Vec<Tab>, spot: Rgb) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	// Keep the five targets contiguous on phones. On wider screens their
 	// centres divide the same measure as the ledger above them.
 	let width = space::COLUMN as f32;
@@ -276,7 +276,7 @@ pub fn tab_bar(tabs: Vec<Tab>, spot: Rgb) -> Element {
 /// and Rifts. Moving from Sanctum pushes onto the back stack; moving among
 /// sibling tabs replaces so Back returns cleanly to the Sanctum.
 pub fn app_tabs(active: TabIcon, spot: Rgb) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let entry = |icon: TabIcon, text: &str, id: &str, route: Route| {
 		let is_active = icon == active;
 		let from_sanctum = active == TabIcon::Lamp;

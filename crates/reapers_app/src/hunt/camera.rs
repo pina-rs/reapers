@@ -750,7 +750,12 @@ fn press(action: Action) -> impl Fn() + Send + Sync + 'static {
 /// sorted out: opaque vigil page so words keep full contrast over any room,
 /// and one clear primary action per permission state. `prefix` names its
 /// test ids: `hunt` or `rift`.
-pub fn panel(words: &dyn Messages, gate: &Gate, prefix: &str, actions: &Actions) -> Element {
+pub fn panel(
+	words: &(impl Messages + ?Sized),
+	gate: &Gate,
+	prefix: &str,
+	actions: &Actions,
+) -> Element {
 	let stage = gate.stage();
 	let (title, text) = match stage {
 		Stage::Checking => (words.camera_checking_title(), words.camera_checking_body()),
@@ -823,7 +828,12 @@ pub fn panel(words: &dyn Messages, gate: &Gate, prefix: &str, actions: &Actions)
 
 /// The panel's buttons, one set for each answer the screen can be showing:
 /// at most one Primary, followed by Secondary / Quiet fallbacks.
-fn buttons(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions) -> Element {
+fn buttons(
+	words: &(impl Messages + ?Sized),
+	stage: Stage,
+	prefix: &str,
+	actions: &Actions,
+) -> Element {
 	let spot = crate::ui::light();
 	match stage {
 		// No prompt is up: a look at the OS's state either answers or the
@@ -903,7 +913,7 @@ fn buttons(words: &dyn Messages, stage: Stage, prefix: &str, actions: &Actions) 
 /// Going on without the picture, and the way back: the pair every panel that
 /// is not the OS's own prompt offers.
 fn without_and_back(
-	words: &dyn Messages,
+	words: &(impl Messages + ?Sized),
 	prefix: &str,
 	actions: &Actions,
 	as_primary: bool,
@@ -1485,7 +1495,6 @@ mod tests {
 		let mut tester = WidgetTester::new(
 			move || {
 				owner.with(|| {
-					crate::l10n::L10n::new(&[]).provide();
 					View().class("relative w-full h-screen").child(super::panel(
 						&crate::l10n::En,
 						&gate,
@@ -1532,7 +1541,6 @@ mod tests {
 		let mut tester = WidgetTester::new(
 			move || {
 				waiting_owner.with(|| {
-					crate::l10n::L10n::new(&[]).provide();
 					View().class("relative w-full h-screen").child(super::panel(
 						&crate::l10n::En,
 						&waiting_gate,
@@ -1582,7 +1590,6 @@ mod tests {
 		let mut tester = WidgetTester::new(
 			move || {
 				owner.with(|| {
-					crate::l10n::L10n::new(&[]).provide();
 					View().class("relative w-full h-screen").child(super::panel(
 						&crate::l10n::En,
 						&Gate {
@@ -1636,7 +1643,6 @@ mod tests {
 		let mut tester = WidgetTester::new(
 			move || {
 				owner.with(|| {
-					crate::l10n::L10n::new(&[]).provide();
 					View().class("relative w-full h-screen").child(super::panel(
 						&crate::l10n::En,
 						&Gate {

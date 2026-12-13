@@ -195,16 +195,7 @@
   "startupOpeningBooks": "Opening your books…",
   "startupUnreadable": "Your books could not be opened. Try again to recover your place in the veil.",
   "riftsLocationNote": "Location helps your circle face the same husk, only while a rift is open and on screen. Online play shares your latest reading, never a trail. It is optional.",
-  "locationDenied": "Location permission was declined. The husk will stand ahead of you. Allow location to share its place with your circle.",
-  "locationBlocked": "Location permission is off for Reapers. You can allow it in Settings, or play with the husk ahead of you.",
-  "locationServices": "Location services are off. Turn them on to find where your circle stands.",
-  "locationUnsupported": "This device cannot read its location. The husk will stand ahead of you.",
-  "locationUnavailable": "Your location could not be read. You can try again or keep playing.",
   "locationInaccurate": "Waiting for a more precise location. An open view of the sky helps; the husk will stand ahead of you meanwhile.",
-  "locationStale": "Your location reading is too old. Waiting for a fresh reading before placing the rift.",
-  "locationSharingFailed": "Your location could not reach the keeper. The next fresh reading will try again.",
-  "locationSettings": "Open Settings",
-  "locationSettingsFailed": "Settings could not be opened. Open your device Settings to allow location for Reapers.",
 
   "commonBack": "Back",
   "commonLoading": "Parting the veil…",
@@ -218,10 +209,6 @@
   "commonRefusedTitle": "Refused",
   "commonDismiss": "Understood",
   "commonFailedTitle": "Something came loose",
-  "commonFailedBody": "{reason}",
-  "@commonFailedBody": {
-    "placeholders": { "reason": { "type": "String" } }
-  },
   "commonRetry": "Try again",
   "commonUnreachable": "The keeper of the books could not be reached. Try again to recover your place in the veil.",
   "commonOn": "On",
@@ -300,8 +287,6 @@
   "colophonEffectsPiece": "Firearms, foley and creatures",
   "colophonEffectsCredit": "Ben Jaszczak and the Free Firearm Sound Library team; Kenney.nl; rubberduck; SpringySpringo. CC0 1.0.",
   "colophonMusic": "Music",
-  "colophonMusicOn": "On",
-  "colophonMusicOff": "Off",
   "colophonMusicHeading": "Music",
   "colophonSanctum": "In the sanctum",
   "colophonHunt": "On the hunt",
@@ -422,8 +407,6 @@
 
   "riftLabel": "Rift",
   "riftCircle": "The circle",
-  "riftSeatEmpty": "An empty place",
-  "riftSeatEmptyDetail": "A shade will stand in",
   "riftSeatShade": "Shade",
   "riftSeatYou": "You",
   "riftSeatIdentity": "{name} · {identity}",
@@ -438,19 +421,6 @@
   "riftFinding": "Finding where you stand, so the rift can take its place.",
   "riftUnplaced": "This phone cannot say where it is, so the rift stands dead ahead of you.",
   "riftNoCompass": "This phone has no compass to say which way the rift lies, so it stands dead ahead of you.",
-  "riftStands": "The rift stands {metres} m from you. Everyone here sees it in the same place: turn until you find it.",
-  "@riftStands": {
-    "placeholders": { "metres": { "type": "int" } }
-  },
-  "riftStandsFar": "The rift stands too far from here to point at, so you see it dead ahead.",
-  "riftMeasured": "(You: {latitude}, {longitude}, within {accuracy} m.)",
-  "@riftMeasured": {
-    "placeholders": {
-      "accuracy": { "type": "int" },
-      "latitude": { "type": "String" },
-      "longitude": { "type": "String" }
-    }
-  },
   "riftStandReady": "Stand ready",
   "riftWaiting": "Waiting for the circle",
   "riftBegins": "Begins in {seconds}",
@@ -466,21 +436,14 @@
   "@riftCuts": {
     "placeholders": { "made": { "type": "int" }, "needed": { "type": "int" } }
   },
-  "riftSealedLabel": "Sealed",
   "riftSealedTitle": "The rift is shut",
   "riftSealedBody": "{site} is quiet again.",
   "@riftSealedBody": {
     "placeholders": { "site": { "type": "String" } }
   },
-  "riftFailedLabel": "Unsealed",
   "riftFailedTitle": "The rift stays open",
   "riftFailedBody": "The circle could not close it this time. Nothing was lost but the chance.",
-  "riftShare": "{percent}%",
-  "@riftShare": {
-    "placeholders": { "percent": { "type": "int" } }
-  },
   "riftMemberCut": "Cut",
-  "riftMemberNoCut": "No cut",
   "riftMemberCastOut": "Cast out",
   "riftLostTitle": "The rift is gone",
   "riftLostBody": "The way to it closed: {reason}",
@@ -592,7 +555,6 @@
   "huntTrackingPause": "Tracking paused. Hold your phone still and look around until tracking returns.",
   "huntStancePause": "Return to where you started and hold your phone within reach of that spot.",
   "huntOrbResume": "Release ORB, then press and hold it again to resume your throw.",
-  "scanLabel": "Drawing it out",
   "scanTitle": "Something is nearby.",
   "scanStarting": "Finding where you face. Keep the phone pointed where you will hunt.",
   "practiceScanTitle": "The stray is close.",
@@ -616,14 +578,7 @@
   "scanDragRight": "Drag right to the next light.",
   "scanDragUp": "Drag up to the next light.",
   "scanDragDown": "Drag down to the next light.",
-  "sigilHow": "Trace its sigil to draw it out. Turn until the ring rests on the first light, hold the phone still until it catches, then find the next.",
-  "sigilHowDrag": "Trace its sigil to draw it out. Drag until the ring rests on the first light, wait there until it catches, then find the next.",
-  "sigilCaught": "{caught} of {total} caught",
-  "@sigilCaught": {
-    "placeholders": { "caught": { "type": "int" }, "total": { "type": "int" } }
-  },
   "sigilSteady": "Hold still. It cannot catch while you move.",
-  "sigilSlipping": "It is slipping. Find the next light.",
   "scanFloorFound": "Floor {metres} m below the phone",
   "@scanFloorFound": {
     "placeholders": { "metres": { "type": "String" } }
@@ -764,10 +719,6 @@
   "@huntOrbSemantics": {
     "placeholders": { "soul": { "type": "int" } }
   },
-  "huntSoul": "Soul {soul}",
-  "@huntSoul": {
-    "placeholders": { "soul": { "type": "int" } }
-  },
   "huntOrbNotWeakened": "Weaken it first",
   "huntOrbLowSoul": "Need {cost} soul",
   "@huntOrbLowSoul": {
@@ -789,7 +740,6 @@
   "huntReloading": "Reloading",
   "huntReloadNow": "Now",
   "huntJammed": "Jammed",
-  "huntReloadPerfect": "Perfect reload",
   "huntDives": "Dives {charges}",
   "@huntDives": {
     "placeholders": { "charges": { "type": "int" } }
@@ -903,11 +853,6 @@
   "huntRetreat": "Retreat",
   "huntSettleFailedTitle": "The reckoning could not land",
   "huntSettleFailedBody": "Your hunt is recorded, but the keeper did not answer. Try again to settle it, or lower the blade to leave.",
-  "huntFailedTitle": "The veil would not part",
-  "huntFailedBody": "The hunt could not be started: {reason}",
-  "@huntFailedBody": {
-    "placeholders": { "reason": { "type": "String" } }
-  },
 
   "studioAppTitle": "Reaper studio",
   "studioTitle": "A life after death.",
@@ -1041,7 +986,6 @@
   "rosterNetwork": "Network",
   "rosterUnconfigured": "NFT imports are unavailable until a reaper collection is configured. Your starter remains yours.",
   "studioModelFailed": "This specimen could not be drawn.",
-  "studioWebGLUnavailable": "Your browser needs WebGL 2 to draw this specimen. Try another browser or open the studio on Android or iOS.",
   "studioXp": "XP",
   "studioCapped": "Max",
   "studioPause": "Pause rotation",
@@ -1052,7 +996,6 @@
   "refusalHuntVersionUnsupported": "The hunt rules have changed. Update Reapers before trying another hunt.",
   "refusalMarketUnavailable": "NFT hunting hasn’t opened here yet. You can practise with your reaper.",
   "soulTab": "Soul",
-  "soulBirth": "Born with a gift",
   "soulTemperament": "{name} temperament",
   "@soulTemperament": {"placeholders": {"name": {"type": "String"}}},
   "soulIntro": "Your gift is fixed at birth. The way you hunt teaches it to grow. Every reaper keeps its own memories.",
@@ -1117,7 +1060,7 @@
   "@giftGatheringEffect": {"placeholders": {"seconds": {"type": "String"}}},
   "giftPassageEffect": "An ambush shields you from one charge. The husk is stunned for {seconds}s.",
   "@giftPassageEffect": {"placeholders": {"seconds": {"type": "String"}}},
-  "giftAnchorEffect": "An unflinching hold restores one lost resolve, {uses, plural, one{once} other{up to {uses} times}} per hunt.",
+  "giftAnchorEffect": "An unflinching hold restores one lost resolve, {uses, plural, =1{once} other{up to {uses} times}} per hunt.",
   "@giftAnchorEffect": {"placeholders": {"uses": {"type": "int"}}},
   "giftReturnLightEffect": "Five hits in cadence prepare a light that forgives your next flinch, {uses, plural, =1{once} other{up to {uses} times}} per hunt.",
   "@giftReturnLightEffect": {"placeholders": {"uses": {"type": "int"}}},
@@ -1211,8 +1154,6 @@
   "motionOnce": "Plays once",
   "motionWeaponHint": "Impale needs a spear. Reaping arc needs a scythe or chain whip. Choose a held object in Appearance to try those weapons.",
   "motionUnarmed": "Weapon stowed for this performance",
-  "motionReduced": "Reduced motion is enabled. Scrub the timeline to inspect each pose.",
-  "motionImpact": "Inspect contact pose",
   "motionTiming": "{seconds} s · {mode}",
   "@motionTiming": {
     "placeholders": {
@@ -1221,22 +1162,6 @@
       },
       "mode": {
         "type": "String"
-      }
-    }
-  },
-  "motionPosition": "{seconds} seconds",
-  "@motionPosition": {
-    "placeholders": {
-      "seconds": {
-        "type": "String"
-      }
-    }
-  },
-  "motionProgress": "Animation timeline {percent}%",
-  "@motionProgress": {
-    "placeholders": {
-      "percent": {
-        "type": "int"
       }
     }
   },
@@ -1303,7 +1228,6 @@
   "simnetConfirmed": "Confirmed",
   "simnetFinalized": "Finalized",
   "simnetAmount": "Amount",
-  "simnetNft": "NFT",
   "simnetAccounts": "Accounts",
   "simnetReceipt": "Receipt",
   "simnetReceiptBody": "The burn carries the 98-byte receipt the keeper signed. On a real cluster the program asks Solana's Ed25519 program to check it before it burns the NFT. This is that check, run on the phone.",

@@ -239,12 +239,9 @@ mod tests {
 		assert!((measure() - 350.0).abs() < f32::EPSILON, "{}", measure());
 	}
 
-	/// `make`, with the game's words to read, as the app provides them.
+	/// `make`, inside a reactive owner, as the app renders it.
 	fn with_words(make: impl FnOnce() -> Element) -> Element {
-		leptoskit::reactive::owner::Owner::new().with(|| {
-			crate::l10n::L10n::new(&[]).provide();
-			make()
-		})
+		leptoskit::reactive::owner::Owner::new().with(make)
 	}
 
 	/// Every control of the kit, at rest and live, and each one busy or

@@ -15,6561 +15,5332 @@ pub type L10n = ::leptoskit_l10n::L10n<AppTranslations>;
 /// When no ancestor did.
 #[track_caller]
 pub fn use_l10n() -> L10n {
-	::leptoskit_l10n::use_l10n()
+    ::leptoskit_l10n::use_l10n()
 }
 
 /// Which locale has which messages: `en` (the template). A locale it does not list gets the template's.
 pub struct AppTranslations;
 
 impl ::leptoskit_l10n::Translations for AppTranslations {
-	type Messages = dyn Messages;
-
-	fn supported_locales() -> &'static [::leptoskit_l10n::Locale] {
-		static SUPPORTED: ::std::sync::LazyLock<[::leptoskit_l10n::Locale; 1]> =
-			::std::sync::LazyLock::new(|| [::leptoskit_l10n::__private::locale("en")]);
-		&*SUPPORTED
-	}
-
-	fn messages(locale: &::leptoskit_l10n::Locale) -> &'static dyn Messages {
-		static MESSAGES: [&dyn Messages; 1] = [&En];
-		let index = Self::supported_locales()
-			.iter()
-			.position(|supported| supported == locale);
-		MESSAGES[index.unwrap_or(0)]
-	}
+    type Messages = dyn Messages;
+    fn supported_locales() -> &'static [::leptoskit_l10n::Locale] {
+        static SUPPORTED: ::std::sync::LazyLock<[::leptoskit_l10n::Locale; 1]> = ::std::sync::LazyLock::new(||
+        [::leptoskit_l10n::__private::locale("en")]);
+        &*SUPPORTED
+    }
+    fn messages(locale: &::leptoskit_l10n::Locale) -> &'static dyn Messages {
+        static MESSAGES: [&dyn Messages; 1] = [&En];
+        let index = Self::supported_locales()
+            .iter()
+            .position(|supported| supported == locale);
+        MESSAGES[index.unwrap_or(0)]
+    }
 }
 
 /// One method per message in `locales/en.arb`, typed by its placeholders.
 pub trait Messages: Send + Sync {
-	/// `Reapers`
-	fn app_title(&self) -> &'static str;
-	/// `{amount} anima`
-	fn armory_anima(&self, amount: i64) -> String;
-	/// `{count, plural, =1{One more to go deeper} other{{count} more to go deeper}}`
-	fn armory_art_next(&self, count: i64) -> String;
-	/// `An art is never bought. Your reaper learns it by absorbing the creatures that carry it, and each one it absorbs takes it deeper. In a hunt, pick its mark beside FIRE and fire: it flies at the crosshair.`
-	fn armory_art_note(&self) -> &'static str;
-	/// `Rank {rank} of 3`
-	fn armory_art_rank(&self, rank: i64) -> String;
-	/// `Ready`
-	fn armory_art_ready(&self) -> &'static str;
-	/// `Carried by {creatures}`
-	fn armory_art_source(&self, creatures: &str) -> String;
-	/// `Make ready`
-	fn armory_art_take(&self) -> &'static str;
-	/// `Not learned`
-	fn armory_art_unlearned(&self) -> &'static str;
-	/// `Arts`
-	fn armory_arts(&self) -> &'static str;
-	/// `Buy {item}, {cost} anima`
-	fn armory_buy_action(&self, item: &str, cost: i64) -> String;
-	/// `Yours`
-	fn armory_free(&self) -> &'static str;
-	/// `Needs {cost} anima`
-	fn armory_needs_anima(&self, cost: i64) -> String;
-	/// `Level {level}`
-	fn armory_needs_level(&self, level: &str) -> String;
-	/// `An outfit changes how your reaper looks, never how it hunts.`
-	fn armory_outfit_note(&self) -> &'static str;
-	/// `Outfits`
-	fn armory_outfits(&self) -> &'static str;
-	/// `Armory`
-	fn armory_overline(&self) -> &'static str;
-	/// `Preview {item}`
-	fn armory_preview_action(&self, item: &str) -> String;
-	/// `Previewing {item}`
-	fn armory_previewing(&self, item: &str) -> String;
-	/// `Make {item} ready`
-	fn armory_ready_action(&self, item: &str) -> String;
-	/// `Reset preview`
-	fn armory_reset_preview(&self) -> &'static str;
-	/// `Strike ×{value}`
-	fn armory_strike(&self, value: &str) -> String;
-	/// `{value} strikes a second`
-	fn armory_tempo(&self, value: &str) -> String;
-	/// `Weapons`
-	fn armory_weapons(&self) -> &'static str;
-	/// `Wear`
-	fn armory_wear(&self) -> &'static str;
-	/// `Wear {item}`
-	fn armory_wear_action(&self, item: &str) -> String;
-	/// `Wield`
-	fn armory_wield(&self) -> &'static str;
-	/// `Wield {item}`
-	fn armory_wield_action(&self, item: &str) -> String;
-	/// `In hand`
-	fn armory_wielded(&self) -> &'static str;
-	/// `Worn`
-	fn armory_worn(&self) -> &'static str;
-	/// The heading of the developer's arms bench (REAPERS_ARMS_BENCH), which plays the reaper's first-person arms, weapons and capture orb on their own.
-	///
-	/// `Arms bench`
-	fn arms_bench(&self) -> &'static str;
-	/// `The reaper's own arms, weapons and capture orb, played on their own: every motion, every blow, and every end the orb can come to.`
-	fn arms_bench_about(&self) -> &'static str;
-	/// `Absorbing`
-	fn arms_bench_absorbing(&self) -> &'static str;
-	/// A reload finished early by a well-timed press.
-	///
-	/// `Active reload`
-	fn arms_bench_active_reload(&self) -> &'static str;
-	/// Which background the arms are drawn over.
-	///
-	/// `Behind`
-	fn arms_bench_behind(&self) -> &'static str;
-	/// What the next blow on the bench strikes.
-	///
-	/// `Blow`
-	fn arms_bench_blow(&self) -> &'static str;
-	/// The next blow strikes the husk's body.
-	///
-	/// `Body`
-	fn arms_bench_body(&self) -> &'static str;
-	/// `Bone knife`
-	fn arms_bench_bone_knife(&self) -> &'static str;
-	/// The capture orb after its third pulse, before it seals.
-	///
-	/// `Holding its breath`
-	fn arms_bench_breath(&self) -> &'static str;
-	/// `Bright room`
-	fn arms_bench_bright(&self) -> &'static str;
-	/// `Broke out on pulse {pulse}`
-	fn arms_bench_broken(&self, pulse: i64) -> String;
-	/// `Clock`
-	fn arms_bench_clock(&self) -> &'static str;
-	/// `Dark`
-	fn arms_bench_dark(&self) -> &'static str;
-	/// `Dive in`
-	fn arms_bench_dive_in(&self) -> &'static str;
-	/// `Dive out`
-	fn arms_bench_dive_out(&self) -> &'static str;
-	/// `Doing`
-	fn arms_bench_doing(&self) -> &'static str;
-	/// `Draw`
-	fn arms_bench_draw(&self) -> &'static str;
-	/// The trigger pulled on an empty drum.
-	///
-	/// `Empty`
-	fn arms_bench_empty(&self) -> &'static str;
-	/// `Falling`
-	fn arms_bench_falling(&self) -> &'static str;
-	/// `Fire`
-	fn arms_bench_fire(&self) -> &'static str;
-	/// `Flying`
-	fn arms_bench_flying(&self) -> &'static str;
-	/// `Full speed`
-	fn arms_bench_full_speed(&self) -> &'static str;
-	/// `Grave pistol`
-	fn arms_bench_grave_pistol(&self) -> &'static str;
-	/// `Mid-grey`
-	fn arms_bench_grey(&self) -> &'static str;
-	/// Stops the bench's clock, so a blow can be stepped through a frame at a time. Debug builds only.
-	///
-	/// `Hold`
-	fn arms_bench_hold(&self) -> &'static str;
-	/// The arms at rest, breathing.
-	///
-	/// `Rest`
-	fn arms_bench_idle(&self) -> &'static str;
-	/// The capture orb before it is thrown.
-	///
-	/// `In hand`
-	fn arms_bench_in_hand(&self) -> &'static str;
-	/// A reload pressed too early, which jams.
-	///
-	/// `Jam`
-	fn arms_bench_jam(&self) -> &'static str;
-	/// Turns the view slowly from side to side, so the arms trail it.
-	///
-	/// `Look around`
-	fn arms_bench_look_around(&self) -> &'static str;
-	/// The next blow strikes nothing.
-	///
-	/// `Miss`
-	fn arms_bench_miss(&self) -> &'static str;
-	/// The capture orb missed the husk and went out.
-	///
-	/// `Missed`
-	fn arms_bench_missed(&self) -> &'static str;
-	/// `Motion`
-	fn arms_bench_motion(&self) -> &'static str;
-	/// `Capture orb`
-	fn arms_bench_orb(&self) -> &'static str;
-	/// `Throw: breaks on pulse {pulse}`
-	fn arms_bench_orb_breaks(&self, pulse: i64) -> String;
-	/// `Throw: it misses`
-	fn arms_bench_orb_misses(&self) -> &'static str;
-	/// `Throw: it seals`
-	fn arms_bench_orb_seals(&self) -> &'static str;
-	/// `Parry`
-	fn arms_bench_parry(&self) -> &'static str;
-	/// `Pulse {pulse}`
-	fn arms_bench_pulse(&self, pulse: i64) -> String;
-	/// `Quarter speed`
-	fn arms_bench_quarter_speed(&self) -> &'static str;
-	/// `Raise orb`
-	fn arms_bench_raise(&self) -> &'static str;
-	/// `Reload`
-	fn arms_bench_reload(&self) -> &'static str;
-	/// `Scythe`
-	fn arms_bench_scythe(&self) -> &'static str;
-	/// The next blow strikes an open seal.
-	///
-	/// `Seal`
-	fn arms_bench_seal(&self) -> &'static str;
-	/// `Sealed`
-	fn arms_bench_sealed(&self) -> &'static str;
-	/// `Stab`
-	fn arms_bench_stab(&self) -> &'static str;
-	/// Moves the held clock on by one sixtieth of a second. Debug builds only.
-	///
-	/// `Step a tick`
-	fn arms_bench_step(&self) -> &'static str;
-	/// A heavy swing at a husk in arm's reach, which lands the moment FIRE is pressed.
-	///
-	/// `Strike`
-	fn arms_bench_strike(&self) -> &'static str;
-	/// The reaper takes a blow.
-	///
-	/// `Struck`
-	fn arms_bench_struck(&self) -> &'static str;
-	/// `Swing`
-	fn arms_bench_swing(&self) -> &'static str;
-	/// `Throw`
-	fn arms_bench_throw(&self) -> &'static str;
-	/// `Weapon`
-	fn arms_bench_weapon(&self) -> &'static str;
-	/// `Cinder`
-	fn art_cinder(&self) -> &'static str;
-	/// `Fire, lobbed. It arcs over whatever a husk hides behind, bursts, and sets it burning. A burning husk runs into the open.`
-	fn art_cinder_line(&self) -> &'static str;
-	/// `Gale`
-	fn art_gale(&self) -> &'static str;
-	/// `Wind. A wide gust that knocks a husk off its ledge or out from behind its cover, turns a charge aside, and stuns it.`
-	fn art_gale_line(&self) -> &'static str;
-	/// `Rime`
-	fn art_rime(&self) -> &'static str;
-	/// `Ice, thrown straight. It freezes a husk where it stands with every seal in view open, and your next blow shatters it. It breaks on anything in the way.`
-	fn art_rime_line(&self) -> &'static str;
-	/// `Allow the camera`
-	fn camera_allow(&self) -> &'static str;
-	/// `Allow the camera in the prompt. Reapers reads your room through it, and the husk hides in what you see.`
-	fn camera_asking_body(&self) -> &'static str;
-	/// `The camera is being asked for`
-	fn camera_asking_title(&self) -> &'static str;
-	/// `The phone will not ask again. Open Settings, allow Camera for Reapers, then come back. The hunt keeps looking for it.`
-	fn camera_blocked_body(&self) -> &'static str;
-	/// `The camera is blocked`
-	fn camera_blocked_title(&self) -> &'static str;
-	/// `Check again`
-	fn camera_check(&self) -> &'static str;
-	/// `Checking what the phone has already decided about the camera. If it does not answer, you can go on without the room's picture.`
-	fn camera_checking_body(&self) -> &'static str;
-	/// `Checking the camera`
-	fn camera_checking_title(&self) -> &'static str;
-	/// `The hunt reads your room through the camera. Allow it, or go on without the room's picture.`
-	fn camera_denied_body(&self) -> &'static str;
-	/// `The camera is off`
-	fn camera_denied_title(&self) -> &'static str;
-	/// `Camera`
-	fn camera_label(&self) -> &'static str;
-	/// `This device does not allow the camera, and its settings cannot lift that. You can still hunt without the room's picture.`
-	fn camera_restricted_body(&self) -> &'static str;
-	/// `The camera is not allowed`
-	fn camera_restricted_title(&self) -> &'static str;
-	/// `Open Settings`
-	fn camera_settings(&self) -> &'static str;
-	/// `Reapers couldn't open Settings. Open your phone's Settings, allow Camera for Reapers, then return and check again.`
-	fn camera_settings_failed(&self) -> &'static str;
-	/// `Reapers couldn't confirm camera permission. Check again or continue without the room's picture.`
-	fn camera_unavailable_body(&self) -> &'static str;
-	/// `Camera status unavailable`
-	fn camera_unavailable_title(&self) -> &'static str;
-	/// `Allow the camera in Settings, then come back. The hunt keeps looking for it.`
-	fn camera_waiting_body(&self) -> &'static str;
-	/// `Waiting for the camera`
-	fn camera_waiting_title(&self) -> &'static str;
-	/// `Continue without the camera`
-	fn camera_without(&self) -> &'static str;
-	/// `The room stays dark. The phone's turning and a finger still steer you.`
-	fn camera_without_detail(&self) -> &'static str;
-	/// `The keeper's receipt could not be read, so the husk was not burned.`
-	fn chain_bad_receipt(&self) -> &'static str;
-	/// `Your wallet did not sign. Nothing was sent.`
-	fn chain_declined(&self) -> &'static str;
-	/// The overline of a slip for a transaction on Solana's devnet.
-	///
-	/// `Devnet`
-	fn chain_devnet(&self) -> &'static str;
-	/// `The husk is no longer in escrow.`
-	fn chain_escrow_empty(&self) -> &'static str;
-	/// `Open in Solana Explorer`
-	fn chain_explorer(&self) -> &'static str;
-	/// `The chain did not move`
-	fn chain_failed_title(&self) -> &'static str;
-	/// The overline of a slip for a transaction on a validator on the developer's machine.
-	///
-	/// `Localnet`
-	fn chain_localnet(&self) -> &'static str;
-	/// `Connect a Solana wallet first. Your wallet signs every release and every burn.`
-	fn chain_no_wallet(&self) -> &'static str;
-	/// `That is not a husk the Reapers program accepts.`
-	fn chain_not_an_nft(&self) -> &'static str;
-	/// `The transaction was sent but is not final yet. Look at your husks again in a moment before trying again.`
-	fn chain_not_finalized(&self) -> &'static str;
-	/// `Your wallet does not own that husk.`
-	fn chain_not_owner(&self) -> &'static str;
-	/// `Releasing and burning husks are paused for now.`
-	fn chain_paused(&self) -> &'static str;
-	/// `The Reapers program refused the transaction. Nothing changed.`
-	fn chain_program_refused(&self) -> &'static str;
-	/// `The cluster refused the transaction. Nothing changed.`
-	fn chain_rejected(&self) -> &'static str;
-	/// `The cluster could not be reached. Try again in a moment.`
-	fn chain_unreachable(&self) -> &'static str;
-	/// `The receipt names another husk, so this one was not burned.`
-	fn chain_wrong_husk(&self) -> &'static str;
-	/// `The receipt was not signed by the keeper the Reapers program trusts, so the husk was not burned.`
-	fn chain_wrong_keeper(&self) -> &'static str;
-	/// `The receipt is made out to another wallet, so the husk was not burned.`
-	fn chain_wrong_player(&self) -> &'static str;
-	/// `Your wallet signed as another account than the one you linked. Nothing was sent.`
-	fn chain_wrong_wallet(&self) -> &'static str;
-	/// `Chooser`
-	fn class_chooser(&self) -> &'static str;
-	/// `The one who picks who falls, then strikes once.`
-	fn class_chooser_line(&self) -> &'static str;
-	/// `Ferryman`
-	fn class_ferryman(&self) -> &'static str;
-	/// `The one who carries the dead across and cannot be moved.`
-	fn class_ferryman_line(&self) -> &'static str;
-	/// `Harvester`
-	fn class_harvester(&self) -> &'static str;
-	/// `The field hand of death, who cuts down many at once.`
-	fn class_harvester_line(&self) -> &'static str;
-	/// `Hollow`
-	fn class_hollow(&self) -> &'static str;
-	/// `The rider with no head, who has already lost what you fear to lose.`
-	fn class_hollow_line(&self) -> &'static str;
-	/// `Mourner`
-	fn class_mourner(&self) -> &'static str;
-	/// `The voice that announces a death before it arrives.`
-	fn class_mourner_line(&self) -> &'static str;
-	/// `Weigher`
-	fn class_weigher(&self) -> &'static str;
-	/// `The judge who measures a spirit before taking it.`
-	fn class_weigher_line(&self) -> &'static str;
-	/// `Nothing yet. Every husk you capture is written here.`
-	fn codex_empty(&self) -> &'static str;
-	/// `Finish the burn`
-	fn codex_finish_burn(&self) -> &'static str;
-	/// `You reaped this husk, but its burn did not land, so it is still in the Reapers program's escrow. Your wallet signs the same receipt again; nothing is paid twice.`
-	fn codex_finish_burn_note(&self) -> &'static str;
-	/// `Open the vault`
-	fn codex_go_vault(&self) -> &'static str;
-	/// `Husks that got away`
-	fn codex_lost(&self) -> &'static str;
-	/// `Codex`
-	fn codex_overline(&self) -> &'static str;
-	/// `{count} of {total}`
-	fn codex_set(&self, count: i64, total: i64) -> String;
-	/// `Set complete · strike +3%`
-	fn codex_set_complete(&self) -> &'static str;
-	/// `{remaining, plural, =1{1 more completes the set} other{{remaining} more complete the set}}`
-	fn codex_set_progress(&self, remaining: i64) -> String;
-	/// `Everything you have absorbed.`
-	fn codex_title(&self) -> &'static str;
-	/// A codex entry whose husk was absorbed but is still in the Reapers program's escrow, because its burn did not land.
-	///
-	/// `Not yet burned`
-	fn codex_unburned(&self) -> &'static str;
-	/// `Lihe Yang and others. Released under the Apache License 2.0. It runs on this phone; no picture leaves it.`
-	fn colophon_depth_credit(&self) -> &'static str;
-	/// `Depth Anything V2, small, metric, indoor`
-	fn colophon_depth_piece(&self) -> &'static str;
-	/// `Sound effects`
-	fn colophon_effects(&self) -> &'static str;
-	/// `Ben Jaszczak and the Free Firearm Sound Library team; Kenney.nl; rubberduck; SpringySpringo. CC0 1.0.`
-	fn colophon_effects_credit(&self) -> &'static str;
-	/// `Sound effects`
-	fn colophon_effects_heading(&self) -> &'static str;
-	/// `Firearms, foley and creatures`
-	fn colophon_effects_piece(&self) -> &'static str;
-	/// `On every press and strike`
-	fn colophon_effects_place(&self) -> &'static str;
-	/// `On the hunt`
-	fn colophon_hunt(&self) -> &'static str;
-	/// `"Penumbra" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License. http://creativecommons.org/licenses/by/4.0/`
-	fn colophon_hunt_credit(&self) -> &'static str;
-	/// `Penumbra`
-	fn colophon_hunt_piece(&self) -> &'static str;
-	/// `Music`
-	fn colophon_music(&self) -> &'static str;
-	/// `Music`
-	fn colophon_music_heading(&self) -> &'static str;
-	/// `Off`
-	fn colophon_music_off(&self) -> &'static str;
-	/// `On`
-	fn colophon_music_on(&self) -> &'static str;
-	/// `Colophon`
-	fn colophon_overline(&self) -> &'static str;
-	/// `In a rift`
-	fn colophon_rift(&self) -> &'static str;
-	/// `"Oppressive Gloom" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License. http://creativecommons.org/licenses/by/4.0/`
-	fn colophon_rift_credit(&self) -> &'static str;
-	/// `Oppressive Gloom`
-	fn colophon_rift_piece(&self) -> &'static str;
-	/// `In the sanctum`
-	fn colophon_sanctum(&self) -> &'static str;
-	/// `"Ossuary 1 - A Beginning" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License. http://creativecommons.org/licenses/by/4.0/`
-	fn colophon_sanctum_credit(&self) -> &'static str;
-	/// `Ossuary 1 - A Beginning`
-	fn colophon_sanctum_piece(&self) -> &'static str;
-	/// `How far away things are`
-	fn colophon_sight(&self) -> &'static str;
-	/// `Reading the room`
-	fn colophon_sight_heading(&self) -> &'static str;
-	/// `What this is made of`
-	fn colophon_title(&self) -> &'static str;
-	/// `Set in`
-	fn colophon_type(&self) -> &'static str;
-	/// `Hand-drawn cuts of Recursive and Noto Sans by the Skribble authors, all three released under the SIL Open Font License 1.1.`
-	fn colophon_type_credit(&self) -> &'static str;
-	/// `Type`
-	fn colophon_type_heading(&self) -> &'static str;
-	/// `Skribble Black, Skribble Noto Sketch and Skribble Mono Gentle`
-	fn colophon_type_piece(&self) -> &'static str;
-	/// `Anima`
-	fn common_anima(&self) -> &'static str;
-	/// `Back`
-	fn common_back(&self) -> &'static str;
-	/// `Close`
-	fn common_close(&self) -> &'static str;
-	/// `Understood`
-	fn common_dismiss(&self) -> &'static str;
-	/// `Experience`
-	fn common_experience(&self) -> &'static str;
-	/// `{reason}`
-	fn common_failed_body(&self, reason: &str) -> String;
-	/// `Something came loose`
-	fn common_failed_title(&self) -> &'static str;
-	/// `Level`
-	fn common_level(&self) -> &'static str;
-	/// `Parting the veil…`
-	fn common_loading(&self) -> &'static str;
-	/// `Off`
-	fn common_off(&self) -> &'static str;
-	/// `On`
-	fn common_on(&self) -> &'static str;
-	/// `Refused`
-	fn common_refused_title(&self) -> &'static str;
-	/// `Try again`
-	fn common_retry(&self) -> &'static str;
-	/// `{amount} SOL`
-	fn common_sol(&self, amount: &str) -> String;
-	/// `The keeper of the books could not be reached. Try again to recover your place in the veil.`
-	fn common_unreachable(&self) -> &'static str;
-	/// `Needs {soul}`
-	fn dial_needs(&self, soul: i64) -> String;
-	/// `Soul`
-	fn dial_soul(&self) -> &'static str;
-	/// `Easy`
-	fn difficulty_easy(&self) -> &'static str;
-	/// `Hard`
-	fn difficulty_hard(&self) -> &'static str;
-	/// `Normal`
-	fn difficulty_normal(&self) -> &'static str;
-	/// `Fair ×1`
-	fn feeding_fair(&self) -> &'static str;
-	/// `A feast ×2`
-	fn feeding_feast(&self) -> &'static str;
-	/// `Meagre ×0.85`
-	fn feeding_meagre(&self) -> &'static str;
-	/// `Rich ×1.25`
-	fn feeding_rich(&self) -> &'static str;
-	/// `Aftermath`
-	fn gift_aftermath(&self) -> &'static str;
-	/// `After an unflinching hold, your next cleave leaves the other seals open for at least {seconds}s.`
-	fn gift_aftermath_effect(&self, seconds: &str) -> String;
-	/// `The harvest remembers what survived. Those touched by the blade remain within its reach.`
-	fn gift_aftermath_lore(&self) -> &'static str;
-	/// `The Anchor`
-	fn gift_anchor(&self) -> &'static str;
-	/// `An unflinching hold restores one lost resolve, {uses, plural, one{once} other{up to {uses} times}} per hunt.`
-	fn gift_anchor_effect(&self, uses: i64) -> String;
-	/// `The crossing has no shore beneath it. The ferryman learns to make a shore of stillness.`
-	fn gift_anchor_lore(&self) -> &'static str;
-	/// `The Echo`
-	fn gift_echo(&self) -> &'static str;
-	/// `An unflinching hold restores your cadence from the warning, plus {beats}. Cadence still caps at ten.`
-	fn gift_echo_effect(&self, beats: i64) -> String;
-	/// `A shriek cannot drown out an absence. Beneath the noise, the old rhythm waits.`
-	fn gift_echo_lore(&self) -> &'static str;
-	/// `Equilibrium`
-	fn gift_equilibrium(&self) -> &'static str;
-	/// `Three in-order strikes reopen every seal for {seconds}s.`
-	fn gift_equilibrium_effect(&self, seconds: &str) -> String;
-	/// `Three true measures bring the scales level. For a moment, every debt lies open.`
-	fn gift_equilibrium_lore(&self) -> &'static str;
-	/// `First Light`
-	fn gift_first_light(&self) -> &'static str;
-	/// `Your first ambush strike deals {bonus}% extra damage.`
-	fn gift_first_light_effect(&self, bonus: i64) -> String;
-	/// `The chooser sees a death before anyone else does. The first light is also the first wound.`
-	fn gift_first_light_lore(&self) -> &'static str;
-	/// `Foreknowledge`
-	fn gift_foreknowledge(&self) -> &'static str;
-	/// `An ambush keeps the seals open for {seconds}s longer.`
-	fn gift_foreknowledge_effect(&self, seconds: &str) -> String;
-	/// `A careful keeper opens the ledger before the dead arrive. The first reading leaves nothing concealed.`
-	fn gift_foreknowledge_lore(&self) -> &'static str;
-	/// `The Last Furrow`
-	fn gift_furrow(&self) -> &'static str;
-	/// `Your ambush cleave catches other open seals for {share}% of its blow.`
-	fn gift_furrow_effect(&self, share: i64) -> String;
-	/// `Nothing in the field dies alone. The first cut follows the roots beneath it.`
-	fn gift_furrow_lore(&self) -> &'static str;
-	/// `The Gathering`
-	fn gift_gathering(&self) -> &'static str;
-	/// `Every third hit in cadence reopens its seal for {seconds}s.`
-	fn gift_gathering_effect(&self, seconds: &str) -> String;
-	/// `One stalk, then another. The hand finds a rhythm that the field cannot close against.`
-	fn gift_gathering_lore(&self) -> &'static str;
-	/// `Old Hunger`
-	fn gift_hunger(&self) -> &'static str;
-	/// `An ambush starts your cadence at {beats}.`
-	fn gift_hunger_effect(&self, beats: i64) -> String;
-	/// `The empty collar remembers every meal it missed. Silence gives that hunger a head start.`
-	fn gift_hunger_lore(&self) -> &'static str;
-	/// `Hush`
-	fn gift_hush(&self) -> &'static str;
-	/// `An ambush delays the first shriek by {seconds}s.`
-	fn gift_hush_effect(&self, seconds: &str) -> String;
-	/// `Before a death is announced, the mourner grants a little silence. Even the dead must wait their turn.`
-	fn gift_hush_lore(&self) -> &'static str;
-	/// `Keening`
-	fn gift_keening(&self) -> &'static str;
-	/// `After an unflinching hold, your next hit deals {bonus}% more damage.`
-	fn gift_keening_effect(&self, bonus: i64) -> String;
-	/// `The mourner listens until the cry has passed. The next toll carries what was heard.`
-	fn gift_keening_lore(&self) -> &'static str;
-	/// `The Last Word`
-	fn gift_last_word(&self) -> &'static str;
-	/// `At three hits in cadence, seal strikes against a husk below 35% ward deal {bonus}% more damage.`
-	fn gift_last_word_effect(&self, bonus: i64) -> String;
-	/// `A spirit may argue until the end. The chooser saves the last word for what remains.`
-	fn gift_last_word_lore(&self) -> &'static str;
-	/// `Safe Passage`
-	fn gift_passage(&self) -> &'static str;
-	/// `An ambush shields you from one charge. The husk is stunned for {seconds}s.`
-	fn gift_passage_effect(&self, seconds: &str) -> String;
-	/// `A ferryman promises arrival. Even a furious passenger cannot overturn that promise.`
-	fn gift_passage_lore(&self) -> &'static str;
-	/// `The Refrain`
-	fn gift_refrain(&self) -> &'static str;
-	/// `Every third hit in cadence adds {seconds}s to your reap window, up to six times per hunt.`
-	fn gift_refrain_effect(&self, seconds: &str) -> String;
-	/// `A bell cannot call a name only once. Each refrain gives the departing soul longer to answer.`
-	fn gift_refrain_lore(&self) -> &'static str;
-	/// `Reprisal`
-	fn gift_reprisal(&self) -> &'static str;
-	/// `A parry readies Chosen Blow, with a further {bonus}% damage.`
-	fn gift_reprisal_effect(&self, bonus: i64) -> String;
-	/// `A death that reaches for the chooser has chosen itself. The answer arrives on the returning blade.`
-	fn gift_reprisal_lore(&self) -> &'static str;
-	/// `Returning Light`
-	fn gift_return_light(&self) -> &'static str;
-	/// `Five hits in cadence prepare a light that forgives your next flinch, {uses, plural, =1{once} other{up to {uses} times}} per hunt.`
-	fn gift_return_light_effect(&self, uses: i64) -> String;
-	/// `Every stroke of the pole leaves a little light behind. Enough light can guide a trembling hand home.`
-	fn gift_return_light_lore(&self) -> &'static str;
-	/// `Unbroken`
-	fn gift_unbroken(&self) -> &'static str;
-	/// `{uses, plural, =1{One miss preserves} other{Up to {uses} misses preserve}} cadence each hunt. Its timer keeps running.`
-	fn gift_unbroken_effect(&self, uses: i64) -> String;
-	/// `There is no head to lose. Even a wandering hand cannot break the chain at once.`
-	fn gift_unbroken_lore(&self) -> &'static str;
-	/// `The Verdict`
-	fn gift_verdict(&self) -> &'static str;
-	/// `After an unflinching hold, your next in-order strike deals {bonus}% more damage.`
-	fn gift_verdict_effect(&self, bonus: i64) -> String;
-	/// `Judgement begins when the room falls silent. Only the right seal can carry the sentence.`
-	fn gift_verdict_lore(&self) -> &'static str;
-	/// `{name} is part of you now.`
-	fn hunt_absorbed(&self, name: &str) -> String;
-	/// `Ambush`
-	fn hunt_ambush(&self) -> &'static str;
-	/// `+10%`
-	fn hunt_ambush_bonus(&self) -> &'static str;
-	/// `{art} runs deeper: rank {rank} of 3.`
-	fn hunt_art_deepened(&self, art: &str, rank: i64) -> String;
-	/// `Your reaper has learned {art}. In a hunt, pick its mark beside FIRE and fire to throw it.`
-	fn hunt_art_learned(&self, art: &str) -> String;
-	/// `Missed`
-	fn hunt_art_missed(&self) -> &'static str;
-	/// `Raise the blade`
-	fn hunt_begin(&self) -> &'static str;
-	/// `Ward broken`
-	fn hunt_broken(&self) -> &'static str;
-	/// `Down`
-	fn hunt_broken_window(&self) -> &'static str;
-	/// `It burns`
-	fn hunt_burning(&self) -> &'static str;
-	/// `Captured`
-	fn hunt_captured(&self) -> &'static str;
-	/// `Captured`
-	fn hunt_captured_label(&self) -> &'static str;
-	/// `Testing difficulty`
-	fn hunt_difficulty(&self) -> &'static str;
-	/// `Dives {charges}`
-	fn hunt_dives(&self, charges: i64) -> String;
-	/// `Drawing`
-	fn hunt_drawing(&self) -> &'static str;
-	/// Inside FIRE when the pistol has no rounds left.
-	///
-	/// `Empty`
-	fn hunt_empty(&self) -> &'static str;
-	/// `It was left lying without an orb too often, and got up and ran. It is still out there.`
-	fn hunt_escaped_lapsed(&self) -> &'static str;
-	/// `You flinched until nothing was left to hold it with. It is still out there.`
-	fn hunt_escaped_resolve(&self) -> &'static str;
-	/// `The fight ran too long and the husk found a way out. It is still out there.`
-	fn hunt_escaped_time(&self) -> &'static str;
-	/// `It slipped away`
-	fn hunt_escaped_title(&self) -> &'static str;
-	/// `The hunt could not be started: {reason}`
-	fn hunt_failed_body(&self, reason: &str) -> String;
-	/// `The veil would not part`
-	fn hunt_failed_title(&self) -> &'static str;
-	/// `Feeding`
-	fn hunt_feeding(&self) -> &'static str;
-	/// `Fire`
-	fn hunt_fire(&self) -> &'static str;
-	/// `Fire the {weapon}`
-	fn hunt_fire_semantics(&self, weapon: &str) -> String;
-	/// `Flinched`
-	fn hunt_flinched(&self) -> &'static str;
-	/// `Frozen`
-	fn hunt_frozen(&self) -> &'static str;
-	/// `An excellent capture`
-	fn hunt_grade_excellent(&self) -> &'static str;
-	/// `A great capture`
-	fn hunt_grade_great(&self) -> &'static str;
-	/// `A plain capture`
-	fn hunt_grade_plain(&self) -> &'static str;
-	/// `Blown into the open`
-	fn hunt_gusted(&self) -> &'static str;
-	/// `Unflinching`
-	fn hunt_held_firm(&self) -> &'static str;
-	/// `Ward −{damage}`
-	fn hunt_hit(&self, damage: i64) -> String;
-	/// The figure printed on a blow's tag: the ward it took, with a true minus.
-	///
-	/// `−{damage}`
-	fn hunt_hit_figure(&self, damage: i64) -> String;
-	/// `Seal ×2 · ward −{damage}`
-	fn hunt_hit_seal(&self, damage: i64) -> String;
-	/// The chip under a blow's tag when it struck an open seal. It gives no multiplier, which a shatter or a perk can raise past two.
-	///
-	/// `Seal`
-	fn hunt_hit_seal_chip(&self) -> &'static str;
-	/// `When its ring turns gold, hold ORB and let go as the ring closes on it. That is the capture.`
-	fn hunt_how_capture(&self) -> &'static str;
-	/// `When its ring turns red and it runs at you, swing the phone hard across it.`
-	fn hunt_how_charge(&self) -> &'static str;
-	/// `Keep it in the crosshair and press FIRE. A lit seal takes twice the harm. Keep the crosshair on a jumping husk so its seals open as it lands.`
-	fn hunt_how_fire(&self) -> &'static str;
-	/// `When its ring turns amber, freeze. Do not move and do not fire.`
-	fn hunt_how_hold(&self) -> &'static str;
-	/// `Trace its sigil: rest the ring on each light in turn until it catches.`
-	fn hunt_how_sigil(&self) -> &'static str;
-	/// `Find it and hold the crosshair on it, still, to ambush it.`
-	fn hunt_how_stalk(&self) -> &'static str;
-	/// `How a hunt runs`
-	fn hunt_how_title(&self) -> &'static str;
-	/// `Tap a weapon's mark to draw it: the pistol, the bone knife, your class weapon or your art.`
-	fn hunt_how_weapons(&self) -> &'static str;
-	/// `In reach`
-	fn hunt_in_reach(&self) -> &'static str;
-	/// `Jammed`
-	fn hunt_jammed(&self) -> &'static str;
-	/// `Lower the blade`
-	fn hunt_leave(&self) -> &'static str;
-	/// `Lost`
-	fn hunt_lost_label(&self) -> &'static str;
-	/// `Miss · keep it in the crosshair`
-	fn hunt_missed(&self) -> &'static str;
-	/// `Steady`
-	fn hunt_motion_steady(&self) -> &'static str;
-	/// `Ease your movement`
-	fn hunt_motion_unsteady(&self) -> &'static str;
-	/// `It sees you`
-	fn hunt_noticed(&self) -> &'static str;
-	/// `Orb`
-	fn hunt_orb(&self) -> &'static str;
-	/// `It holds its breath`
-	fn hunt_orb_breath(&self) -> &'static str;
-	/// `It broke free`
-	fn hunt_orb_broke_free(&self) -> &'static str;
-	/// `It is drawn in`
-	fn hunt_orb_drawing(&self) -> &'static str;
-	/// `The orb falls`
-	fn hunt_orb_falling(&self) -> &'static str;
-	/// `The orb is away`
-	fn hunt_orb_flight(&self) -> &'static str;
-	/// `In flight`
-	fn hunt_orb_in_flight(&self) -> &'static str;
-	/// `Need {cost} soul`
-	fn hunt_orb_low_soul(&self, cost: i64) -> String;
-	/// `The orb missed`
-	fn hunt_orb_missed(&self) -> &'static str;
-	/// `Not now`
-	fn hunt_orb_not_fighting(&self) -> &'static str;
-	/// `Weaken it first`
-	fn hunt_orb_not_weakened(&self) -> &'static str;
-	/// `{soul} / {cost}`
-	fn hunt_orb_progress(&self, soul: i64, cost: i64) -> String;
-	/// `Pulse {pulse} of three`
-	fn hunt_orb_pulse(&self, pulse: i64) -> String;
-	/// Over ORB when an orb can be thrown.
-	///
-	/// `Hold to throw`
-	fn hunt_orb_ready(&self) -> &'static str;
-	/// `Release ORB, then press and hold it again to resume your throw.`
-	fn hunt_orb_resume(&self) -> &'static str;
-	/// `Orb, {soul} soul. Hold to ready it and let go to throw.`
-	fn hunt_orb_semantics(&self, soul: i64) -> String;
-	/// `Out of reach`
-	fn hunt_out_of_reach(&self) -> &'static str;
-	/// `Turned aside`
-	fn hunt_parried(&self) -> &'static str;
-	/// `Hunt this stray again`
-	fn hunt_practice_again(&self) -> &'static str;
-	/// `Longest run of hits`
-	fn hunt_practice_cadence(&self) -> &'static str;
-	/// `Ordinary stray`
-	fn hunt_practice_choice_stray(&self) -> &'static str;
-	/// `Practice opponent`
-	fn hunt_practice_choose(&self) -> &'static str;
-	/// `A stray, so nothing was gained and nothing was owed.`
-	fn hunt_practice_done(&self) -> &'static str;
-	/// `Practice against {project} on {chain}: a simulated {kind}, with no wallet`
-	fn hunt_practice_guest_action(&self, project: &str, chain: &str, kind: &str) -> String;
-	/// `Hunt {project} on {chain} again`
-	fn hunt_practice_guest_again(&self, project: &str, chain: &str) -> String;
-	/// `The stand-in was dispersed. Nothing was gained, and no wallet was used.`
-	fn hunt_practice_guest_done(&self) -> &'static str;
-	/// `{project} on {chain} · simulated {kind}`
-	fn hunt_practice_guest_identity(&self, project: &str, chain: &str, kind: &str) -> String;
-	/// `A guest, for practice`
-	fn hunt_practice_guest_label(&self) -> &'static str;
-	/// `{project} · {chain}`
-	fn hunt_practice_guest_name(&self, project: &str, chain: &str) -> String;
-	/// `A simulated {kind}. No wallet, no rewards.`
-	fn hunt_practice_guest_note(&self, kind: &str) -> String;
-	/// `Unbroken holds`
-	fn hunt_practice_holds(&self) -> &'static str;
-	/// `A stray is close. Rest the ring on the light and the stray will show itself.`
-	fn hunt_practice_how(&self) -> &'static str;
-	/// `aerial bird`
-	fn hunt_practice_kind_air(&self) -> &'static str;
-	/// `ground robot`
-	fn hunt_practice_kind_ground(&self) -> &'static str;
-	/// `A stray, for practice`
-	fn hunt_practice_label(&self) -> &'static str;
-	/// `Charges turned aside`
-	fn hunt_practice_parries(&self) -> &'static str;
-	/// `MekaVerse is the ground robot; Chikn is the aerial bird. Both are simulated, with no wallet and no rewards.`
-	fn hunt_practice_stray_note(&self) -> &'static str;
-	/// `It is down. Throw an orb.`
-	fn hunt_prompt_broken(&self) -> &'static str;
-	/// `The orb holds it. Wait.`
-	fn hunt_prompt_capture(&self) -> &'static str;
-	/// `It is coming. Swing across it.`
-	fn hunt_prompt_charge(&self) -> &'static str;
-	/// `Keep it in the crosshair and fire.`
-	fn hunt_prompt_fire(&self) -> &'static str;
-	/// `It is behind something. Wait for it, or throw.`
-	fn hunt_prompt_hidden(&self) -> &'static str;
-	/// `Do not flinch`
-	fn hunt_prompt_hold(&self) -> &'static str;
-	/// `It is weak, but you need more soul. Keep hitting it.`
-	fn hunt_prompt_low_soul(&self) -> &'static str;
-	/// `It is up out of reach. Shoot what shows.`
-	fn hunt_prompt_perched(&self) -> &'static str;
-	/// `Fire at the lit seals.`
-	fn hunt_prompt_seals(&self) -> &'static str;
-	/// `Turn slowly. It has not seen you.`
-	fn hunt_prompt_stalk(&self) -> &'static str;
-	/// `Drag to look around. Move slowly: it has not seen you.`
-	fn hunt_prompt_stalk_drag(&self) -> &'static str;
-	/// `Hold steady on it.`
-	fn hunt_prompt_steady(&self) -> &'static str;
-	/// `It is stunned. Dive in with the knife.`
-	fn hunt_prompt_stunned(&self) -> &'static str;
-	/// `It is weak. Hold ORB, let go as the ring closes.`
-	fn hunt_prompt_throw(&self) -> &'static str;
-	/// `Slow down. It can feel you moving.`
-	fn hunt_prompt_too_fast(&self) -> &'static str;
-	/// `Track the jump to open seals.`
-	fn hunt_prompt_track_leap(&self) -> &'static str;
-	/// `It is drawing breath.`
-	fn hunt_prompt_windup(&self) -> &'static str;
-	/// `Receipt`
-	fn hunt_receipt(&self) -> &'static str;
-	/// `Burned by your wallet`
-	fn hunt_receipt_cluster(&self) -> &'static str;
-	/// `Signed by the keeper`
-	fn hunt_receipt_signed(&self) -> &'static str;
-	/// `Burned on the simnet`
-	fn hunt_receipt_simnet(&self) -> &'static str;
-	/// `Unsigned, played offline`
-	fn hunt_receipt_unsigned(&self) -> &'static str;
-	/// `It gathers itself`
-	fn hunt_recovered(&self) -> &'static str;
-	/// `Now`
-	fn hunt_reload_now(&self) -> &'static str;
-	/// `Perfect reload`
-	fn hunt_reload_perfect(&self) -> &'static str;
-	/// `Reloading`
-	fn hunt_reloading(&self) -> &'static str;
-	/// `Resolve {left} of {most}`
-	fn hunt_resolve_of(&self, left: i64, most: i64) -> String;
-	/// `Retreat`
-	fn hunt_retreat(&self) -> &'static str;
-	/// `Red · swing to parry`
-	fn hunt_ring_charging(&self) -> &'static str;
-	/// `Amber · hold still`
-	fn hunt_ring_drawing_breath(&self) -> &'static str;
-	/// `{rounds} / {magazine}`
-	fn hunt_rounds(&self, rounds: i64, magazine: i64) -> String;
-	/// Inside FIRE: rounds left in a magazine an active reload made hit harder.
-	///
-	/// `{rounds} / {magazine} · boosted`
-	fn hunt_rounds_boosted(&self, rounds: i64, magazine: i64) -> String;
-	/// `Stand still to hunt, and stay aware of what is around you. You only need to turn on the spot.`
-	fn hunt_safety(&self) -> &'static str;
-	/// `{seconds}s`
-	fn hunt_seconds(&self, seconds: i64) -> String;
-	/// `Your hunt is recorded, but the keeper did not answer. Try again to settle it, or lower the blade to leave.`
-	fn hunt_settle_failed_body(&self) -> &'static str;
-	/// `The reckoning could not land`
-	fn hunt_settle_failed_title(&self) -> &'static str;
-	/// `Shattered`
-	fn hunt_shattered(&self) -> &'static str;
-	/// Beside the crosshair when a press now would strike an open seal.
-	///
-	/// `Seal · twice the harm`
-	fn hunt_sight_seal(&self) -> &'static str;
-	/// Beside the crosshair when the husk is in it but too far for the blade or the class weapon.
-	///
-	/// `Too far`
-	fn hunt_sight_too_far(&self) -> &'static str;
-	/// `Husk sighted`
-	fn hunt_sighted_label(&self) -> &'static str;
-	/// `Bone knife`
-	fn hunt_slot_knife(&self) -> &'static str;
-	/// `No art`
-	fn hunt_slot_no_art(&self) -> &'static str;
-	/// `Pistol`
-	fn hunt_slot_pistol(&self) -> &'static str;
-	/// `{weapon}, slot {slot}`
-	fn hunt_slot_semantics(&self, weapon: &str, slot: i64) -> String;
-	/// `Soul {soul}`
-	fn hunt_soul(&self, soul: i64) -> String;
-	/// `Return to where you started and hold your phone within reach of that spot.`
-	fn hunt_stance_pause(&self) -> &'static str;
-	/// `Steadfast`
-	fn hunt_steadfast(&self) -> &'static str;
-	/// `It struck you`
-	fn hunt_struck(&self) -> &'static str;
-	/// A lesson, while the pistol reloads: FIRE inside the bright band on the ring round FIRE finishes it early.
-	///
-	/// `Reload: press FIRE when the ring is in the bright band`
-	fn hunt_teach_band(&self) -> &'static str;
-	/// A lesson: the pistol is empty, and FIRE starts its reload.
-	///
-	/// `Empty: press FIRE to reload`
-	fn hunt_teach_empty(&self) -> &'static str;
-	/// The first practice hunt's first lesson, on the words slip at the top of the screen. It goes once a blow lands.
-	///
-	/// `Centre it and press FIRE`
-	fn hunt_teach_fire(&self) -> &'static str;
-	/// A lesson: FIRE before the bright band jammed the reload.
-	///
-	/// `Too soon, so it jammed. Wait for the bright band`
-	fn hunt_teach_jammed(&self) -> &'static str;
-	/// A lesson, while ORB is held: letting go as the shrinking ring reaches the husk is the best throw.
-	///
-	/// `Let go of ORB as the ring closes on it`
-	fn hunt_teach_let_go(&self) -> &'static str;
-	/// A lesson: the husk is weak enough for an orb.
-	///
-	/// `It's weak: hold ORB`
-	fn hunt_teach_orb(&self) -> &'static str;
-	/// `Excellent throw`
-	fn hunt_throw_excellent(&self) -> &'static str;
-	/// `Great throw`
-	fn hunt_throw_great(&self) -> &'static str;
-	/// `Plain throw`
-	fn hunt_throw_plain(&self) -> &'static str;
-	/// `Throws {charges}`
-	fn hunt_throws(&self, charges: i64) -> String;
-	/// `Tracking paused. Hold your phone still and look around until tracking returns.`
-	fn hunt_tracking_pause(&self) -> &'static str;
-	/// `Ward`
-	fn hunt_ward(&self) -> &'static str;
-	/// `This build of the page drew {drawn} strokes and asked for {asked}. {total} have been drawn since the game started.`
-	fn kit_ink(&self, drawn: i64, asked: i64, total: i64) -> String;
-	/// `Every control and mark of the interface, in every state it can be in, on the vigil page. Debug builds only.`
-	fn kit_intro(&self) -> &'static str;
-	/// `Light`
-	fn kit_light(&self) -> &'static str;
-	/// `Second Ink`
-	fn kit_overline(&self) -> &'static str;
-	/// `Keep it`
-	fn kit_sample_cancel(&self) -> &'static str;
-	/// `Haptics`
-	fn kit_sample_checkbox(&self) -> &'static str;
-	/// `The keeper could not be reached.`
-	fn kit_sample_error(&self) -> &'static str;
-	/// `Name`
-	fn kit_sample_field(&self) -> &'static str;
-	/// `A name needs at least one letter.`
-	fn kit_sample_field_error(&self) -> &'static str;
-	/// `Umbra of the Slow Water`
-	fn kit_sample_field_value(&self) -> &'static str;
-	/// `2 nearby`
-	fn kit_sample_nearby(&self) -> &'static str;
-	/// `Go hunting`
-	fn kit_sample_primary(&self) -> &'static str;
-	/// `Night`
-	fn kit_sample_radio(&self) -> &'static str;
-	/// `Needs 40 soul`
-	fn kit_sample_reason(&self) -> &'static str;
-	/// `Resolve 1 of 6`
-	fn kit_sample_resolve(&self) -> &'static str;
-	/// `Back to the sanctum`
-	fn kit_sample_secondary(&self) -> &'static str;
-	/// `Release Penguin #1 into the veil? It becomes a husk, and you will have to hunt it down.`
-	fn kit_sample_sheet(&self) -> &'static str;
-	/// `Sworn to the Ferryman. This light is borrowed.`
-	fn kit_sample_slip(&self) -> &'static str;
-	/// `Loose`
-	fn kit_sample_status(&self) -> &'static str;
-	/// `Steady print`
-	fn kit_sample_switch(&self) -> &'static str;
-	/// `Sub-tabs, chips and stats`
-	fn kit_section_chrome(&self) -> &'static str;
-	/// `Soul dial`
-	fn kit_section_dial(&self) -> &'static str;
-	/// `Fields`
-	fn kit_section_fields(&self) -> &'static str;
-	/// `Ink`
-	fn kit_section_ink(&self) -> &'static str;
-	/// `Lamp`
-	fn kit_section_lamp(&self) -> &'static str;
-	/// `Meter`
-	fn kit_section_meter(&self) -> &'static str;
-	/// `On paper`
-	fn kit_section_paper(&self) -> &'static str;
-	/// `Primary`
-	fn kit_section_primary(&self) -> &'static str;
-	/// `Quiet`
-	fn kit_section_quiet(&self) -> &'static str;
-	/// `Rows`
-	fn kit_section_rows(&self) -> &'static str;
-	/// `Secondary and destructive`
-	fn kit_section_secondary(&self) -> &'static str;
-	/// `Sheet`
-	fn kit_section_sheet(&self) -> &'static str;
-	/// `Slips and notices`
-	fn kit_section_slips(&self) -> &'static str;
-	/// `Stamps and marks`
-	fn kit_section_stamps(&self) -> &'static str;
-	/// `Tabs`
-	fn kit_section_tabs(&self) -> &'static str;
-	/// `Tally`
-	fn kit_section_tally(&self) -> &'static str;
-	/// `Switches, checkboxes and radios`
-	fn kit_section_toggles(&self) -> &'static str;
-	/// `Type`
-	fn kit_section_type(&self) -> &'static str;
-	/// `Active`
-	fn kit_state_active(&self) -> &'static str;
-	/// `Busy`
-	fn kit_state_busy(&self) -> &'static str;
-	/// `Critical, a loss`
-	fn kit_state_critical(&self) -> &'static str;
-	/// `Destructive`
-	fn kit_state_destructive(&self) -> &'static str;
-	/// `Disabled`
-	fn kit_state_disabled(&self) -> &'static str;
-	/// `Draining`
-	fn kit_state_draining(&self) -> &'static str;
-	/// `Empty`
-	fn kit_state_empty(&self) -> &'static str;
-	/// `Entering`
-	fn kit_state_entering(&self) -> &'static str;
-	/// `Error`
-	fn kit_state_error(&self) -> &'static str;
-	/// `Filled`
-	fn kit_state_filled(&self) -> &'static str;
-	/// `Focused`
-	fn kit_state_focused(&self) -> &'static str;
-	/// `Full`
-	fn kit_state_full(&self) -> &'static str;
-	/// `Leaving`
-	fn kit_state_leaving(&self) -> &'static str;
-	/// `The newest in the spot`
-	fn kit_state_newest(&self) -> &'static str;
-	/// `Off`
-	fn kit_state_off(&self) -> &'static str;
-	/// `On`
-	fn kit_state_on(&self) -> &'static str;
-	/// `Open`
-	fn kit_state_open(&self) -> &'static str;
-	/// `Pressed`
-	fn kit_state_pressed(&self) -> &'static str;
-	/// `Ready`
-	fn kit_state_ready(&self) -> &'static str;
-	/// `Rest`
-	fn kit_state_rest(&self) -> &'static str;
-	/// `Under 40`
-	fn kit_state_under(&self) -> &'static str;
-	/// `Critical, a ward`
-	fn kit_state_ward(&self) -> &'static str;
-	/// `Waxing`
-	fn kit_state_waxing(&self) -> &'static str;
-	/// `Status marks`
-	fn kit_status_dot(&self) -> &'static str;
-	/// `The kit`
-	fn kit_title(&self) -> &'static str;
-	/// `The hunt began with an ambush`
-	fn ledger_ambush(&self) -> &'static str;
-	/// `Expected XP for this scenario: {xp}. Anima: {anima}. Expectation uses each rounded reward and its weight.`
-	fn ledger_average(&self, xp: &str, anima: i64) -> String;
-	/// `All eighteen gifts have exercised combat triggers. The committed pacing trials span 1,152 encounters across 72 birth builds and two growth stages. One rare-husk bot scenario exposes large starting differences; it does not establish player enjoyment or balance. Phone playtests must test defensive value, comfort and comprehension.`
-	fn ledger_balance_body(&self) -> &'static str;
-	/// `Evidence before balance claims`
-	fn ledger_balance_title(&self) -> &'static str;
-	/// `Strike from levels alone`
-	fn ledger_base_strike(&self) -> &'static str;
-	/// `Offices are drawn equally. Names, body variants and continuous traits are drawn at birth. Gifts and temperaments are derived from those permanent fields; they are not separate rarity prizes. An omen changes appearance only.`
-	fn ledger_birth_body(&self) -> &'static str;
-	/// `The shuffle`
-	fn ledger_birth_odds(&self) -> &'static str;
-	/// `{name} · {calling}
-	/// {gift} · {temperament} · {omen}`
-	fn ledger_birth_preview(
-		&self,
-		name: &str,
-		calling: &str,
-		gift: &str,
-		temperament: &str,
-		omen: &str,
-	) -> String;
-	/// `Choose an office`
-	fn ledger_calling(&self) -> &'static str;
-	/// `Chance`
-	fn ledger_chance(&self) -> &'static str;
-	/// `{chance}% · ×{factor} XP · {xp} XP`
-	fn ledger_chance_row(&self, chance: &str, factor: &str, xp: i64) -> String;
-	/// `Current rules · illustrative controls · nothing is saved or traded here.`
-	fn ledger_current(&self) -> &'static str;
-	/// `These are the design decisions behind the implementation, with unresolved choices kept visible. The repository’s research record separates developer evidence from our inferences.`
-	fn ledger_decision_body(&self) -> &'static str;
-	/// `Decisions`
-	fn ledger_decisions(&self) -> &'static str;
-	/// `Why the rules are this way.`
-	fn ledger_design_heading(&self) -> &'static str;
-	/// `Draw an illustrative birth`
-	fn ledger_draw(&self) -> &'static str;
-	/// `An encounter has its own draw`
-	fn ledger_encounter(&self) -> &'static str;
-	/// `A released husk surfaces after {min}–{max} seconds in the prototype. Its seed varies seals, movement and warnings. Retrying that same released husk keeps its encounter seed; a new release receives a new one.`
-	fn ledger_encounter_body(&self, min: i64, max: i64) -> String;
-	/// `What equipment changes`
-	fn ledger_equipment(&self) -> &'static str;
-	/// `Any class can learn another weapon. Weapon temper multiplies strikes; outfits change the silhouette and light. Unlocking a level permits a purchase with earned anima; it does not give the item for free.`
-	fn ledger_equipment_help(&self) -> &'static str;
-	/// `Evolution`
-	fn ledger_evolution(&self) -> &'static str;
-	/// `Feeding varies the speed of XP growth. Skill and remembered practice decide awakenings. The initial system avoids a failed upgrade roll that consumes progress. Permanent random evolution remains undecided.`
-	fn ledger_fair_body(&self) -> &'static str;
-	/// `Luck without an invisible veto`
-	fn ledger_fair_title(&self) -> &'static str;
-	/// `Feeding odds`
-	fn ledger_feeding_odds(&self) -> &'static str;
-	/// `Choose a birth gift`
-	fn ledger_gift(&self) -> &'static str;
-	/// `Capture grade`
-	fn ledger_grade(&self) -> &'static str;
-	/// `A fixed identity makes a reaper recognisable and tradeable. Cosmetic rarity grants no stronger gift. The R1 mapping is permanent; future mappings require a new version.`
-	fn ledger_identity_body(&self) -> &'static str;
-	/// `Birth is a promise`
-	fn ledger_identity_title(&self) -> &'static str;
-	/// `How a reaper becomes itself. Explore the rules in the game today, the role of luck, and the work ahead for an NFT world.`
-	fn ledger_intro(&self) -> &'static str;
-	/// `Reaper level`
-	fn ledger_level(&self) -> &'static str;
-	/// `Level`
-	fn ledger_level_column(&self) -> &'static str;
-	/// `Experience strengthens strikes. An awakening needs both the required level and remembered successful hunts in the gift’s path. Raising a level slider does not earn those memories.`
-	fn ledger_level_help(&self) -> &'static str;
-	/// `Two equally clean absorptions can feed differently. Birth, encounters and feeding use fresh random draws. Once chosen, a draw is recorded so the keeper can check the same hunt and preserve its history.`
-	fn ledger_luck_body(&self) -> &'static str;
-	/// `Chance gives the same hunt a different ending.`
-	fn ledger_luck_heading(&self) -> &'static str;
-	/// `One successful absorption can grant one mark per demonstrated path. Repeated holds in one fight cannot farm marks. Escapes, abandoned hunts, practice and rifts grant no soul memories. Old saves keep their XP and begin with zero remembered deeds.`
-	fn ledger_memory_body(&self) -> &'static str;
-	/// `History means something`
-	fn ledger_memory_title(&self) -> &'static str;
-	/// `First release and age/markets; Core collection and mint process; husk rights and standards; iOS wallet/distribution; store signing; domains, RPC, backups and receipt custody; privacy, retention and deletion; real-phone playtests. Add these before public NFT trading and burning.`
-	fn ledger_needs_body(&self) -> &'static str;
-	/// `Open decisions for the builder`
-	fn ledger_needs_title(&self) -> &'static str;
-	/// `The reaper NFT is the continuing character. Its permanent birth identity stays fixed. Its earned XP, equipment, codex and memories follow that asset to its next owner. A player can hold several reapers; each grows separately. A starter remains non-tradable.`
-	fn ledger_nft_body(&self) -> &'static str;
-	/// `Solana Kit verifies wallet signatures and finalized Metaplex Core ownership. The configured collection and permanent genome contract govern imports. Canonical server records preserve growth on transfer. The real wallet balance is separate from the prototype’s simulated market.`
-	fn ledger_nft_current_body(&self) -> &'static str;
-	/// `Implemented foundation`
-	fn ledger_nft_current_title(&self) -> &'static str;
-	/// `Why growth should be worth keeping`
-	fn ledger_nft_economy(&self) -> &'static str;
-	/// `The value we can design is attachment, distinct play and a legible history. Buying a grown reaper buys its earned progression, so purchasing can confer an advantage. Burned supply does not guarantee demand, liquidity or resale value. No earnings, prices or investment returns are promised.`
-	fn ledger_nft_economy_body(&self) -> &'static str;
-	/// `An NFT with a life, not just a portrait.`
-	fn ledger_nft_heading(&self) -> &'static str;
-	/// `Proposed additions: story passages reacting to remembered deeds, richer cosmetic history, collection-specific encounters and optional cooperative specialisms. A new genome version can introduce future birth rules while preserving existing identities. PvP, token rewards and random mutations are not committed features.`
-	fn ledger_nft_later_body(&self) -> &'static str;
-	/// `Later: a history worth reading`
-	fn ledger_nft_later_title(&self) -> &'static str;
-	/// `Proposed first playable NFT release: support a small set of approved collections and let players bring an NFT they already own. Verify the rights, traits and asset standard. Escrow it before a hunt; confirm a receipt-bound burn before transferable rewards settle. Failed or expired transactions need recovery.`
-	fn ledger_nft_next_body(&self) -> &'static str;
-	/// `Next: bring an owned husk`
-	fn ledger_nft_next_title(&self) -> &'static str;
-	/// `Rifts can give old collections a second shared story. Before rewarding NFT reapers, group combat needs authoritative results and safe locations. New creatures require authored models and collection permission. This phase has no promised date.`
-	fn ledger_nft_rifts_body(&self) -> &'static str;
-	/// `Then: a shared veil`
-	fn ledger_nft_rifts_title(&self) -> &'static str;
-	/// `Real husk purchases are not implemented; a devnet build escrows and burns real demo husks with the player's wallet, and production blocks the simulated substitutes. iOS wallet transport, distribution and production operations still need decisions and engineering.`
-	fn ledger_nft_status(&self) -> &'static str;
-	/// `NFT future`
-	fn ledger_nfts(&self) -> &'static str;
-	/// `Awakenings currently deepen a permanent gift at clear milestones. There are no random permanent mutations in this version. Random evolution is an open product decision; it must be designed and versioned before it changes existing NFTs.`
-	fn ledger_no_mutation(&self) -> &'static str;
-	/// `Cosmetic omen odds`
-	fn ledger_omen_odds(&self) -> &'static str;
-	/// `{chance}% of birth draws`
-	fn ledger_omen_row(&self, chance: &str) -> String;
-	/// `Read the design decisions`
-	fn ledger_open(&self) -> &'static str;
-	/// `Outfit · level {level} · {price} anima`
-	fn ledger_outfit_gate(&self, level: i64, price: i64) -> String;
-	/// `Try remembered hunts`
-	fn ledger_path_marks(&self) -> &'static str;
-	/// `Stillness, a careful ambush, a held shriek and one well-timed orb make the hunt physically different. Gifts strengthen those existing verbs instead of adding a spell bar.`
-	fn ledger_physical_body(&self) -> &'static str;
-	/// `The phone is the blade`
-	fn ledger_physical_title(&self) -> &'static str;
-	/// `XP to the next level is 90 + 55 × (level − 1) + 6 × (level − 1)². Level strikes scale by 1 + {step}% × (level − 1); equipment, completed sets, temperament and triggered gifts then apply their own effects.`
-	fn ledger_progression_formula(&self, step: i64) -> String;
-	/// `Hades connects myth to repeatable builds. Destiny’s shared verbs and Guild Wars 2’s triggered traits informed powers with readable conditions. Disco Elysium informed action-shaped memory. Shadow of War informed persistent identity; Baldur’s Gate 3 informed a birth perspective. Slay the Spire informed testing the numbers with feedback. These are design inferences, not copied systems.`
-	fn ledger_research_body(&self) -> &'static str;
-	/// `Learned from other worlds`
-	fn ledger_research_title(&self) -> &'static str;
-	/// `Roll an illustrative feeding`
-	fn ledger_roll(&self) -> &'static str;
-	/// `Choose a husk and cut, then roll. These are local demonstrations, never a purchase or a reward claim.`
-	fn ledger_roll_empty(&self) -> &'static str;
-	/// `One illustration. The percentages above are the odds; a few draws are not a prediction. Feeding changes XP only. The same successful hunt still earns its demonstrated memory marks.`
-	fn ledger_roll_notice(&self) -> &'static str;
-	/// `{feeding} · {xp} XP · {anima} anima`
-	fn ledger_roll_result(&self, feeding: &str, xp: i64, anima: i64) -> String;
-	/// `Try one successful absorption`
-	fn ledger_scenario(&self) -> &'static str;
-	/// `A completed collection set adds {bonus}% to strikes. Anima belongs to the account; XP, equipment, codex and memories belong to the individual reaper.`
-	fn ledger_set_bonus(&self, bonus: i64) -> String;
-	/// `The interactive values read the shared game rules, not a second calculator. Durable records: docs/gameplay.md; docs/research/reaper-identity-and-growth.md; docs/research/soul-pacing-trials.md; docs/solana.md; docs/launch-readiness.md. The six offices, eighteen gifts and their lore are original Reapers fiction.`
-	fn ledger_sources_body(&self) -> &'static str;
-	/// `Research, code and source of truth`
-	fn ledger_sources_title(&self) -> &'static str;
-	/// `Level strike`
-	fn ledger_strike_column(&self) -> &'static str;
-	/// `Every level, written out`
-	fn ledger_table(&self) -> &'static str;
-	/// `The Book of Becoming`
-	fn ledger_title(&self) -> &'static str;
-	/// `Total XP to reach this level`
-	fn ledger_total_xp(&self) -> &'static str;
-	/// `Temperaments carry a benefit and a cost. The complete current gift, its lore and all three future effects are below.`
-	fn ledger_tradeoff(&self) -> &'static str;
-	/// `Every birth combines an office, one of its three gifts and a temperament. The fixed genome also carries its name, silhouette, colour and aura. Rare cosmetics do not grant stronger powers.`
-	fn ledger_traits(&self) -> &'static str;
-	/// `Who controls the luck?`
-	fn ledger_trust(&self) -> &'static str;
-	/// `Online feeding is drawn once by the keeper after an accepted absorption. The receipt records and signs the outcome. This proves what that keeper signed; it does not prove the keeper chose the seed without bias. Publicly verifiable randomness and a commitment protocol are future work. Offline draws are local and cannot be imported as verified NFT growth.`
-	fn ledger_trust_body(&self) -> &'static str;
-	/// `Weapon temper · level {level} · {price} anima · ×{factor} strike`
-	fn ledger_weapon_gate(&self, level: i64, price: i64, factor: &str) -> String;
-	/// `Total XP`
-	fn ledger_xp_column(&self) -> &'static str;
-	/// `Chaff`
-	fn light_chaff(&self) -> &'static str;
-	/// `Cobalt`
-	fn light_cobalt(&self) -> &'static str;
-	/// `Lantern`
-	fn light_lantern(&self) -> &'static str;
-	/// `Mauve`
-	fn light_mauve(&self) -> &'static str;
-	/// `Verdigris`
-	fn light_verdigris(&self) -> &'static str;
-	/// `Wisp`
-	fn light_wisp(&self) -> &'static str;
-	/// `Location permission is off for Reapers. You can allow it in Settings, or play with the husk ahead of you.`
-	fn location_blocked(&self) -> &'static str;
-	/// `Location permission was declined. The husk will stand ahead of you. Allow location to share its place with your circle.`
-	fn location_denied(&self) -> &'static str;
-	/// `Waiting for a more precise location. An open view of the sky helps; the husk will stand ahead of you meanwhile.`
-	fn location_inaccurate(&self) -> &'static str;
-	/// `Location services are off. Turn them on to find where your circle stands.`
-	fn location_services(&self) -> &'static str;
-	/// `Open Settings`
-	fn location_settings(&self) -> &'static str;
-	/// `Settings could not be opened. Open your device Settings to allow location for Reapers.`
-	fn location_settings_failed(&self) -> &'static str;
-	/// `Your location could not reach the keeper. The next fresh reading will try again.`
-	fn location_sharing_failed(&self) -> &'static str;
-	/// `Your location reading is too old. Waiting for a fresh reading before placing the rift.`
-	fn location_stale(&self) -> &'static str;
-	/// `Your location could not be read. You can try again or keep playing.`
-	fn location_unavailable(&self) -> &'static str;
-	/// `This device cannot read its location. The husk will stand ahead of you.`
-	fn location_unsupported(&self) -> &'static str;
-	/// `Absolute cinema`
-	fn motion_absolute_cinema(&self) -> &'static str;
-	/// `Anime power charge`
-	fn motion_anime_charge(&self) -> &'static str;
-	/// `Bow`
-	fn motion_bow(&self) -> &'static str;
-	/// `Combat`
-	fn motion_combat(&self) -> &'static str;
-	/// `Walk very slowly`
-	fn motion_creep(&self) -> &'static str;
-	/// `Cry`
-	fn motion_cry(&self) -> &'static str;
-	/// `Phantom dash`
-	fn motion_dash(&self) -> &'static str;
-	/// `Dash left`
-	fn motion_dash_left(&self) -> &'static str;
-	/// `Dash right`
-	fn motion_dash_right(&self) -> &'static str;
-	/// `Dodge left`
-	fn motion_dodge_left(&self) -> &'static str;
-	/// `Dodge right`
-	fn motion_dodge_right(&self) -> &'static str;
-	/// `Recoil in fear`
-	fn motion_fear(&self) -> &'static str;
-	/// `Finishers`
-	fn motion_finisher(&self) -> &'static str;
-	/// `Finisher · Impale`
-	fn motion_finisher_impale(&self) -> &'static str;
-	/// `Finisher · Palm burst`
-	fn motion_finisher_palm(&self) -> &'static str;
-	/// `Finisher · Reaping arc`
-	fn motion_finisher_reap(&self) -> &'static str;
-	/// `Finisher · Soul crush`
-	fn motion_finisher_soul_crush(&self) -> &'static str;
-	/// `Finisher · Rising uppercut`
-	fn motion_finisher_uppercut(&self) -> &'static str;
-	/// `GigaChad stance`
-	fn motion_gigachad(&self) -> &'static str;
-	/// `Idle`
-	fn motion_idle(&self) -> &'static str;
-	/// `Inspect contact pose`
-	fn motion_impact(&self) -> &'static str;
-	/// `Explore walks, glides, reactions, memes and finishers. These are performance previews; they do not change combat or your save.`
-	fn motion_intro(&self) -> &'static str;
-	/// `Jump`
-	fn motion_jump(&self) -> &'static str;
-	/// `Land`
-	fn motion_land(&self) -> &'static str;
-	/// `Laugh`
-	fn motion_laugh(&self) -> &'static str;
-	/// `Looping`
-	fn motion_loop(&self) -> &'static str;
-	/// `Memes`
-	fn motion_meme(&self) -> &'static str;
-	/// `Movement`
-	fn motion_movement(&self) -> &'static str;
-	/// Shown in the studio where the Flutter studio had a timeline and an 'Inspect contact pose' button, which leptoskit_3d cannot honour: it has no seek.
-	///
-	/// `Clips play on the renderer's own clock here, so the timeline cannot be scrubbed and a contact pose cannot be held. Pausing returns a clip to its first frame; play starts it again.`
-	fn motion_no_seek(&self) -> &'static str;
-	/// `Plays once`
-	fn motion_once(&self) -> &'static str;
-	/// `Parry`
-	fn motion_parry(&self) -> &'static str;
-	/// `Pause animation`
-	fn motion_pause(&self) -> &'static str;
-	/// `Play animation`
-	fn motion_play(&self) -> &'static str;
-	/// `{seconds} seconds`
-	fn motion_position(&self, seconds: &str) -> String;
-	/// `Animation timeline {percent}%`
-	fn motion_progress(&self, percent: i64) -> String;
-	/// `Angry pose`
-	fn motion_rage(&self) -> &'static str;
-	/// `{speed}×`
-	fn motion_rate(&self, speed: &str) -> String;
-	/// `Reactions`
-	fn motion_reaction(&self) -> &'static str;
-	/// `Reduced motion is enabled. Scrub the timeline to inspect each pose.`
-	fn motion_reduced(&self) -> &'static str;
-	/// `Reduced motion is enabled. Each clip is held at its first frame.`
-	fn motion_reduced_held(&self) -> &'static str;
-	/// `Replay`
-	fn motion_replay(&self) -> &'static str;
-	/// `Run`
-	fn motion_run(&self) -> &'static str;
-	/// `Animation`
-	fn motion_select(&self) -> &'static str;
-	/// `Unbothered shrug`
-	fn motion_shrug(&self) -> &'static str;
-	/// `Sigma chin lift`
-	fn motion_sigma(&self) -> &'static str;
-	/// `Weapon slash`
-	fn motion_slash(&self) -> &'static str;
-	/// `Playback speed`
-	fn motion_speed(&self) -> &'static str;
-	/// `Sprint`
-	fn motion_sprint(&self) -> &'static str;
-	/// `T-pose dominance`
-	fn motion_t_pose(&self) -> &'static str;
-	/// `Weapon thrust`
-	fn motion_thrust(&self) -> &'static str;
-	/// `{seconds} s · {mode}`
-	fn motion_timing(&self, seconds: &str, mode: &str) -> String;
-	/// `Animations · 32 states`
-	fn motion_title(&self) -> &'static str;
-	/// `Weapon stowed for this performance`
-	fn motion_unarmed(&self) -> &'static str;
-	/// `Victory`
-	fn motion_victory(&self) -> &'static str;
-	/// `Walk`
-	fn motion_walk(&self) -> &'static str;
-	/// `Impale needs a spear. Reaping arc needs a scythe or chain whip. Choose a held object in Appearance to try those weapons.`
-	fn motion_weapon_hint(&self) -> &'static str;
-	/// `Primary navigation`
-	fn nav_primary(&self) -> &'static str;
-	/// `The shuffle draws one for you, once. Its class, its face, its light and its name are bound to you from then on. What you make of it is yours.`
-	fn oath_body(&self) -> &'static str;
-	/// `The shuffle has drawn`
-	fn oath_drawn_overline(&self) -> &'static str;
-	/// `Enter the sanctum`
-	fn oath_enter(&self) -> &'static str;
-	/// `Omen`
-	fn oath_omen(&self) -> &'static str;
-	/// `The oath`
-	fn oath_overline(&self) -> &'static str;
-	/// `Class perk`
-	fn oath_perk(&self) -> &'static str;
-	/// `I am bound`
-	fn oath_speak(&self) -> &'static str;
-	/// `You do not choose your reaper.`
-	fn oath_title(&self) -> &'static str;
-	/// `The shuffle turns…`
-	fn oath_turning(&self) -> &'static str;
-	/// `Weapon`
-	fn oath_weapon(&self) -> &'static str;
-	/// `Ashen`
-	fn omen_ashen(&self) -> &'static str;
-	/// `Eclipsed`
-	fn omen_eclipsed(&self) -> &'static str;
-	/// `Gilded`
-	fn omen_gilded(&self) -> &'static str;
-	/// `None`
-	fn omen_none(&self) -> &'static str;
-	/// `Parts of you are simply gone. The light is all that is left.`
-	fn outfit_hollowed_line(&self) -> &'static str;
-	/// `Charred cloth and pitted metal, still smouldering.`
-	fn outfit_scorched_line(&self) -> &'static str;
-	/// `Undyed cloth, rope and wood.`
-	fn outfit_shrouded_line(&self) -> &'static str;
-	/// `Dyed dark, shod in iron, carved with marks.`
-	fn outfit_sworn_line(&self) -> &'static str;
-	/// `Chain`
-	fn perk_chain(&self) -> &'static str;
-	/// `Cadence builds twice as far.`
-	fn perk_chain_line(&self) -> &'static str;
-	/// `Chosen blow`
-	fn perk_chosen_blow(&self) -> &'static str;
-	/// `Hold firm through a shriek and your next hit lands three times as hard.`
-	fn perk_chosen_blow_line(&self) -> &'static str;
-	/// `Cleave`
-	fn perk_cleave(&self) -> &'static str;
-	/// `A hit on an open seal also lands on every other open seal, for two fifths of the blow.`
-	fn perk_cleave_line(&self) -> &'static str;
-	/// `Measure`
-	fn perk_measure(&self) -> &'static str;
-	/// `Seals are numbered. A hit on the one that opened first lands a fifth harder.`
-	fn perk_measure_line(&self) -> &'static str;
-	/// `Steadfast`
-	fn perk_steadfast(&self) -> &'static str;
-	/// `The first flinch of a hunt costs nothing.`
-	fn perk_steadfast_line(&self) -> &'static str;
-	/// `Toll`
-	fn perk_toll(&self) -> &'static str;
-	/// `Each shriek you hold through keeps a broken husk down longer.`
-	fn perk_toll_line(&self) -> &'static str;
-	/// `Point the phone at the stray.`
-	fn practice_find_aim(&self) -> &'static str;
-	/// `Lower the phone until the stray is in view.`
-	fn practice_find_down(&self) -> &'static str;
-	/// `Turn left until the stray is in view.`
-	fn practice_find_left(&self) -> &'static str;
-	/// `Hold the phone level and the stray will show.`
-	fn practice_find_level(&self) -> &'static str;
-	/// `Turn right until the stray is in view.`
-	fn practice_find_right(&self) -> &'static str;
-	/// `Raise the phone until the stray is in view.`
-	fn practice_find_up(&self) -> &'static str;
-	/// `Bring the ring onto the light.`
-	fn practice_scan_aim(&self) -> &'static str;
-	/// `Hold still. It is coming.`
-	fn practice_scan_hold(&self) -> &'static str;
-	/// `Frame a clear table edge and the floor, tilt down slightly, and hold still.`
-	fn practice_scan_room(&self) -> &'static str;
-	/// `Finding where you face. Point the phone at the room ahead.`
-	fn practice_scan_starting(&self) -> &'static str;
-	/// `The stray is close.`
-	fn practice_scan_title(&self) -> &'static str;
-	/// `Allow the camera in the prompt so the depth bench can read the room.`
-	fn probe_camera_prompt(&self) -> &'static str;
-	/// `Allow Camera for Reapers in your phone's Settings, then return to the bench.`
-	fn probe_camera_settings(&self) -> &'static str;
-	/// `Depth`
-	fn probe_depth(&self) -> &'static str;
-	/// `measured`
-	fn probe_depth_measured(&self) -> &'static str;
-	/// `none`
-	fn probe_depth_none(&self) -> &'static str;
-	/// `Facing`
-	fn probe_facing(&self) -> &'static str;
-	/// `{yaw}° right, {pitch}° up, turning {speed} rad/s`
-	fn probe_facing_value(&self, yaw: &str, pitch: &str, speed: &str) -> String;
-	/// `Floor below`
-	fn probe_floor(&self) -> &'static str;
-	/// `no floor plane yet`
-	fn probe_floor_none(&self) -> &'static str;
-	/// `{metres} m`
-	fn probe_floor_value(&self, metres: &str) -> String;
-	/// `Following`
-	fn probe_following(&self) -> &'static str;
-	/// `Start to follow the platform.`
-	fn probe_idle(&self) -> &'static str;
-	/// `What the platform's AR measures of the room: the hunt's grid of rays, cast against its depth once a second.`
-	fn probe_intro(&self) -> &'static str;
-	/// `Last look`
-	fn probe_last_look(&self) -> &'static str;
-	/// `{hits} of {total} rays hit, in {millis} ms`
-	fn probe_last_look_value(&self, hits: i64, total: i64, millis: i64) -> String;
-	/// `Lens`
-	fn probe_lens(&self) -> &'static str;
-	/// `not reported`
-	fn probe_lens_none(&self) -> &'static str;
-	/// `{degrees}° tall`
-	fn probe_lens_value(&self, degrees: &str) -> String;
-	/// `{columns} by {rows} rays`
-	fn probe_rays_label(&self, columns: i64, rows: i64) -> String;
-	/// `Start`
-	fn probe_start(&self) -> &'static str;
-	/// `Stop`
-	fn probe_stop(&self) -> &'static str;
-	/// `Depth bench`
-	fn probe_title(&self) -> &'static str;
-	/// `nothing: a finger would steer`
-	fn probe_track_drag(&self) -> &'static str;
-	/// `the rotation sensor (turns, no position)`
-	fn probe_track_turning(&self) -> &'static str;
-	/// `the platform's AR (camera and position)`
-	fn probe_track_world(&self) -> &'static str;
-	/// `No look yet: it needs a phone whose AR measures depth (ARKit on LiDAR iPhones, ARCore's Depth API).`
-	fn probe_waiting(&self) -> &'static str;
-	/// `Common`
-	fn rarity_common(&self) -> &'static str;
-	/// `Epic`
-	fn rarity_epic(&self) -> &'static str;
-	/// `Rare`
-	fn rarity_rare(&self) -> &'static str;
-	/// `Uncommon`
-	fn rarity_uncommon(&self) -> &'static str;
-	/// `You already hold that, or have absorbed it.`
-	fn refusal_already_held(&self) -> &'static str;
-	/// `You already own that.`
-	fn refusal_already_owned(&self) -> &'static str;
-	/// `Reaper NFT trading is waiting for the collection to open.`
-	fn refusal_chain_unconfigured(&self) -> &'static str;
-	/// `The record of that hunt does not hold up.`
-	fn refusal_hunt_unproven(&self) -> &'static str;
-	/// `The hunt rules have changed. Update Reapers before trying another hunt.`
-	fn refusal_hunt_version_unsupported(&self) -> &'static str;
-	/// `You have not gathered enough anima.`
-	fn refusal_insufficient_anima(&self) -> &'static str;
-	/// `Your wallet does not hold enough SOL.`
-	fn refusal_insufficient_funds(&self) -> &'static str;
-	/// `Your reaper is not strong enough yet.`
-	fn refusal_level_too_low(&self) -> &'static str;
-	/// `NFT hunting hasn’t opened here yet. You can practise with your reaper.`
-	fn refusal_market_unavailable(&self) -> &'static str;
-	/// `This rift only answers a reaper who carries one of its dead. Absorb an NFT from its collection first.`
-	fn refusal_not_attuned(&self) -> &'static str;
-	/// `That is not in your vault.`
-	fn refusal_not_in_vault(&self) -> &'static str;
-	/// `The market does not list that.`
-	fn refusal_not_listed(&self) -> &'static str;
-	/// `You have not bought that.`
-	fn refusal_not_owned(&self) -> &'static str;
-	/// `That husk has not surfaced yet.`
-	fn refusal_not_surfaced(&self) -> &'static str;
-	/// `You are already bound. The oath is taken once.`
-	fn refusal_oath_already_taken(&self) -> &'static str;
-	/// `Only the oathbound may do that.`
-	fn refusal_oath_required(&self) -> &'static str;
-	/// `Finish your loose hunts before switching reapers.`
-	fn refusal_reaper_busy(&self) -> &'static str;
-	/// `NFT reapers can hunt solo. Rifts will open once their results can be verified.`
-	fn refusal_rift_unproven(&self) -> &'static str;
-	/// `Your reaper roster is full. Transfer an NFT before importing another.`
-	fn refusal_roster_full(&self) -> &'static str;
-	/// `That husk is no longer loose.`
-	fn refusal_unknown_sighting(&self) -> &'static str;
-	/// `Three husks are already loose. Bring one in first.`
-	fn refusal_veil_crowded(&self) -> &'static str;
-	/// `The wallet proof could not be verified. Connect your wallet again.`
-	fn refusal_wallet_unproven(&self) -> &'static str;
-	/// `Begins in {seconds}`
-	fn rift_begins(&self, seconds: i64) -> String;
-	/// `You were cast out. The circle fights on.`
-	fn rift_cast_out(&self) -> &'static str;
-	/// `The circle`
-	fn rift_circle(&self) -> &'static str;
-	/// `Your cut is made. Hold for the circle.`
-	fn rift_cut_made(&self) -> &'static str;
-	/// `The cut got away from you. Hold for the circle.`
-	fn rift_cut_missed(&self) -> &'static str;
-	/// `Cuts {made} of {needed}`
-	fn rift_cuts(&self, made: i64, needed: i64) -> String;
-	/// `Finding the rift…`
-	fn rift_entering(&self) -> &'static str;
-	/// `The circle could not close it this time. Nothing was lost but the chance.`
-	fn rift_failed_body(&self) -> &'static str;
-	/// `Unsealed`
-	fn rift_failed_label(&self) -> &'static str;
-	/// `The rift stays open`
-	fn rift_failed_title(&self) -> &'static str;
-	/// `Finding where you stand, so the rift can take its place.`
-	fn rift_finding(&self) -> &'static str;
-	/// `Rift`
-	fn rift_label(&self) -> &'static str;
-	/// `Leave the circle`
-	fn rift_leave(&self) -> &'static str;
-	/// `The way to it closed: {reason}`
-	fn rift_lost_body(&self, reason: &str) -> String;
-	/// `The rift is gone`
-	fn rift_lost_title(&self) -> &'static str;
-	/// `(You: {latitude}, {longitude}, within {accuracy} m.)`
-	fn rift_measured(&self, latitude: &str, longitude: &str, accuracy: i64) -> String;
-	/// `Cast out`
-	fn rift_member_cast_out(&self) -> &'static str;
-	/// `Cut`
-	fn rift_member_cut(&self) -> &'static str;
-	/// `No cut`
-	fn rift_member_no_cut(&self) -> &'static str;
-	/// `This phone has no compass to say which way the rift lies, so it stands dead ahead of you.`
-	fn rift_no_compass(&self) -> &'static str;
-	/// `{ready} of {total} ready`
-	fn rift_ready_count(&self, ready: i64, total: i64) -> String;
-	/// `{site} is quiet again.`
-	fn rift_sealed_body(&self, site: &str) -> String;
-	/// `Sealed`
-	fn rift_sealed_label(&self) -> &'static str;
-	/// `The rift is shut`
-	fn rift_sealed_title(&self) -> &'static str;
-	/// `An empty place`
-	fn rift_seat_empty(&self) -> &'static str;
-	/// `A shade will stand in`
-	fn rift_seat_empty_detail(&self) -> &'static str;
-	/// `{name} · {identity}`
-	fn rift_seat_identity(&self, name: &str, identity: &str) -> String;
-	/// `Ready`
-	fn rift_seat_ready(&self) -> &'static str;
-	/// `Shade`
-	fn rift_seat_shade(&self) -> &'static str;
-	/// `Arriving`
-	fn rift_seat_waiting(&self) -> &'static str;
-	/// `You`
-	fn rift_seat_you(&self) -> &'static str;
-	/// `{percent}%`
-	fn rift_share(&self, percent: i64) -> String;
-	/// `Stand ready`
-	fn rift_stand_ready(&self) -> &'static str;
-	/// `The rift stands {metres} m from you. Everyone here sees it in the same place: turn until you find it.`
-	fn rift_stands(&self, metres: i64) -> String;
-	/// `The rift stands too far from here to point at, so you see it dead ahead.`
-	fn rift_stands_far(&self) -> &'static str;
-	/// `This phone cannot say where it is, so the rift stands dead ahead of you.`
-	fn rift_unplaced(&self) -> &'static str;
-	/// `Waiting for the circle`
-	fn rift_waiting(&self) -> &'static str;
-	/// `Absorb one of the {collection} and it will open for you.`
-	fn rifts_attune(&self, collection: &str) -> String;
-	/// `{open} of {total} attuned`
-	fn rifts_attuned_count(&self, open: i64, total: i64) -> String;
-	/// `No collection needed`
-	fn rifts_demo_detail(&self) -> &'static str;
-	/// `Demo build. Every reaper who joins this site on this server fights the same enemy. Empty seats become shades. It is development only: rewards stay in the simulated economy and nothing is paid on a chain.`
-	fn rifts_demo_note(&self) -> &'static str;
-	/// `Join the demo circle`
-	fn rifts_demo_open(&self) -> &'static str;
-	/// `How rifts work`
-	fn rifts_how_title(&self) -> &'static str;
-	/// `A rift takes a circle of four. Absorb one husk of a collection to open its site.`
-	fn rifts_lead(&self) -> &'static str;
-	/// `Location helps your circle face the same husk, only while a rift is open and on screen. Online play shares your latest reading, never a trail. It is optional.`
-	fn rifts_location_note(&self) -> &'static str;
-	/// `Enter`
-	fn rifts_open(&self) -> &'static str;
-	/// `Rifts`
-	fn rifts_overline(&self) -> &'static str;
-	/// `{city} · {collection}`
-	fn rifts_site(&self, city: &str, collection: &str) -> String;
-	/// `A rift takes a circle of four. Stand at its site and it is there. Anywhere else, it takes its place 25 metres in front of the first reaper to arrive, and everyone who joins sees it in that same spot. Shades take the places nobody else does.`
-	fn rifts_stand_in(&self) -> &'static str;
-	/// `Some husks are too much for one reaper.`
-	fn rifts_title(&self) -> &'static str;
-	/// `Hunting tonight`
-	fn roster_active(&self) -> &'static str;
-	/// `Enter a valid Solana address.`
-	fn roster_address_invalid(&self) -> &'static str;
-	/// `Reaper NFT address`
-	fn roster_asset(&self) -> &'static str;
-	/// `Wallet SOL`
-	fn roster_balance(&self) -> &'static str;
-	/// `Find another reaper`
-	fn roster_buy(&self) -> &'static str;
-	/// `Buy from the collection’s marketplace, then import your NFT here. Your wallet handles payment.`
-	fn roster_buy_help(&self) -> &'static str;
-	/// `Connect Solana wallet`
-	fn roster_connect(&self) -> &'static str;
-	/// `Import owned reaper`
-	fn roster_import(&self) -> &'static str;
-	/// `Paste the address of a Reapers NFT already owned by your linked wallet.`
-	fn roster_import_help(&self) -> &'static str;
-	/// `Choose who hunts tonight. Every reaper carries its own growth.`
-	fn roster_intro(&self) -> &'static str;
-	/// `{calling} · {light}`
-	fn roster_light(&self, calling: &str, light: &str) -> String;
-	/// `Connecting proves control of your wallet. It does not spend SOL or transfer an NFT.`
-	fn roster_link_help(&self) -> &'static str;
-	/// `Link your wallet before importing an NFT.`
-	fn roster_link_required(&self) -> &'static str;
-	/// `Linked wallet`
-	fn roster_linked(&self) -> &'static str;
-	/// `Network`
-	fn roster_network(&self) -> &'static str;
-	/// `Solana NFT`
-	fn roster_nft(&self) -> &'static str;
-	/// `NFT ownership needs the online keeper. You can explore specimens in the studio while playing offline.`
-	fn roster_offline(&self) -> &'static str;
-	/// `Roster`
-	fn roster_overline(&self) -> &'static str;
-	/// `Refresh ownership`
-	fn roster_refresh(&self) -> &'static str;
-	/// `This is a simnet build. Your wallet is a burner made on this phone, and nothing is sent to a cluster. Every purchase, release and burn is in the simnet ledger.`
-	fn roster_simnet(&self) -> &'static str;
-	/// `Oathbound · not tradable`
-	fn roster_starter(&self) -> &'static str;
-	/// `Your reapers`
-	fn roster_title(&self) -> &'static str;
-	/// `NFT imports are unavailable until a reaper collection is configured. Your starter remains yours.`
-	fn roster_unconfigured(&self) -> &'static str;
-	/// `Connect on an Android phone with a Solana wallet installed, or in a browser with a Solana wallet extension.`
-	fn roster_wallet_unsupported(&self) -> &'static str;
-	/// `Armory`
-	fn sanctum_armory(&self) -> &'static str;
-	/// `Codex`
-	fn sanctum_codex(&self) -> &'static str;
-	/// `Colophon`
-	fn sanctum_colophon(&self) -> &'static str;
-	/// `Music, sound effects and credits`
-	fn sanctum_colophon_detail(&self) -> &'static str;
-	/// `Go hunting`
-	fn sanctum_go_hunting(&self) -> &'static str;
-	/// `Level {level} · the lamp is full`
-	fn sanctum_lamp_full(&self, level: &str) -> String;
-	/// `{earned}/{needed} XP to {level} · the lamp is waxing`
-	fn sanctum_lamp_waxing(&self, earned: i64, needed: i64, level: &str) -> String;
-	/// `Loose in the veil`
-	fn sanctum_loose(&self) -> &'static str;
-	/// `{first} is loose in the veil.`
-	fn sanctum_loose_one(&self, first: &str) -> String;
-	/// `Release an NFT from your vault`
-	fn sanctum_loose_slot(&self) -> &'static str;
-	/// `{first}, {second} and {third} are loose in the veil.`
-	fn sanctum_loose_three(&self, first: &str, second: &str, third: &str) -> String;
-	/// `{first} and {second} are loose in the veil.`
-	fn sanctum_loose_two(&self, first: &str, second: &str) -> String;
-	/// `{count} nearby`
-	fn sanctum_nearby(&self, count: i64) -> String;
-	/// `Nothing is loose. Release an NFT from your vault to hunt it.`
-	fn sanctum_nothing_loose(&self) -> &'static str;
-	/// `Sanctum`
-	fn sanctum_overline(&self) -> &'static str;
-	/// `Practice hunt`
-	fn sanctum_practice(&self) -> &'static str;
-	/// `A stray`
-	fn sanctum_practice_detail(&self) -> &'static str;
-	/// `Rifts`
-	fn sanctum_rifts(&self) -> &'static str;
-	/// `{count, plural, =1{1 reaper} other{{count} reapers}}`
-	fn sanctum_roster(&self, count: i64) -> String;
-	/// `Husk sighted: {name}`
-	fn sanctum_sighted_banner(&self, name: &str) -> String;
-	/// `Simnet ledger`
-	fn sanctum_simnet(&self) -> &'static str;
-	/// `{count, plural, =1{1 transaction} other{{count} transactions}}`
-	fn sanctum_simnet_detail(&self, count: i64) -> String;
-	/// `Capture`
-	fn sanctum_stat_capture(&self) -> &'static str;
-	/// `Reach`
-	fn sanctum_stat_reach(&self) -> &'static str;
-	/// `Resilience`
-	fn sanctum_stat_resilience(&self) -> &'static str;
-	/// `Strike`
-	fn sanctum_stat_strike(&self) -> &'static str;
-	/// `Reaper studio`
-	fn sanctum_studio(&self) -> &'static str;
-	/// `Explore traits and growth`
-	fn sanctum_studio_detail(&self) -> &'static str;
-	/// `Surfacing in {seconds}s`
-	fn sanctum_surfacing(&self, seconds: i64) -> String;
-	/// `{seconds}s`
-	fn sanctum_surfacing_soon(&self, seconds: i64) -> String;
-	/// `Taken`
-	fn sanctum_taken(&self) -> &'static str;
-	/// `Vault`
-	fn sanctum_vault(&self) -> &'static str;
-	/// `Bring the ring onto the next light.`
-	fn scan_aim(&self) -> &'static str;
-	/// `Drag down to the next light.`
-	fn scan_drag_down(&self) -> &'static str;
-	/// `Drag left to the next light.`
-	fn scan_drag_left(&self) -> &'static str;
-	/// `Drag right to the next light.`
-	fn scan_drag_right(&self) -> &'static str;
-	/// `Drag up to the next light.`
-	fn scan_drag_up(&self) -> &'static str;
-	/// `Floor {metres} m below the phone`
-	fn scan_floor_found(&self, metres: &str) -> String;
-	/// `It is here`
-	fn scan_found(&self) -> &'static str;
-	/// `Hold still. The next light is filling.`
-	fn scan_hold(&self) -> &'static str;
-	/// `Drawing it out`
-	fn scan_label(&self) -> &'static str;
-	/// `Lower the phone to the next light.`
-	fn scan_look_down(&self) -> &'static str;
-	/// `Raise the phone to the next light.`
-	fn scan_look_up(&self) -> &'static str;
-	/// `Hunt anyway`
-	fn scan_skip(&self) -> &'static str;
-	/// `Finding where you face. Keep the phone pointed where you will hunt.`
-	fn scan_starting(&self) -> &'static str;
-	/// `Something is nearby.`
-	fn scan_title(&self) -> &'static str;
-	/// `Turn left to the next light.`
-	fn scan_turn_left(&self) -> &'static str;
-	/// `Turn right to the next light.`
-	fn scan_turn_right(&self) -> &'static str;
-	/// `{caught} of {total} caught`
-	fn sigil_caught(&self, caught: i64, total: i64) -> String;
-	/// `Trace its sigil to draw it out. Turn until the ring rests on the first light, hold the phone still until it catches, then find the next.`
-	fn sigil_how(&self) -> &'static str;
-	/// `Trace its sigil to draw it out. Drag until the ring rests on the first light, wait there until it catches, then find the next.`
-	fn sigil_how_drag(&self) -> &'static str;
-	/// `It is slipping. Find the next light.`
-	fn sigil_slipping(&self) -> &'static str;
-	/// `Hold still. It cannot catch while you move.`
-	fn sigil_steady(&self) -> &'static str;
-	/// `Accounts`
-	fn simnet_accounts(&self) -> &'static str;
-	/// `Addresses`
-	fn simnet_addresses(&self) -> &'static str;
-	/// `A faucet pays an airdrop; it cannot be sent again.`
-	fn simnet_airdrop_cannot_replay(&self) -> &'static str;
-	/// `Amount`
-	fn simnet_amount(&self) -> &'static str;
-	/// `The validator returned an invalid blockhash.`
-	fn simnet_bad_blockhash(&self) -> &'static str;
-	/// `{amount} SOL · simnet`
-	fn simnet_balance(&self, amount: &str) -> String;
-	/// `Burned`
-	fn simnet_burned(&self) -> &'static str;
-	/// `Keep playing`
-	fn simnet_cancel(&self) -> &'static str;
-	/// `Confirmed`
-	fn simnet_confirmed(&self) -> &'static str;
-	/// `Nothing yet. Bind a reaper and the faucet drops your SOL.`
-	fn simnet_empty(&self) -> &'static str;
-	/// `Finalized`
-	fn simnet_finalized(&self) -> &'static str;
-	/// `Airdrop`
-	fn simnet_instruction_airdrop(&self) -> &'static str;
-	/// `Burn`
-	fn simnet_instruction_burn(&self) -> &'static str;
-	/// `Buy`
-	fn simnet_instruction_buy(&self) -> &'static str;
-	/// `Escrow`
-	fn simnet_instruction_escrow(&self) -> &'static str;
-	/// `A pretend devnet that lives on this phone. Every purchase, release and absorption is a transaction signed by a burner wallet made here. Nothing is sent to any cluster, no real SOL moves and no real NFT is touched.`
-	fn simnet_intro(&self) -> &'static str;
-	/// `Local validator`
-	fn simnet_local_rpc(&self) -> &'static str;
-	/// `Airdrop {amount} SOL`
-	fn simnet_local_rpc_airdrop(&self, amount: &str) -> String;
-	/// `A real requestAirdrop against the local validator. It pays the burner wallet there only: the game's own SOL is not changed and nothing goes to a public cluster.`
-	fn simnet_local_rpc_airdrop_body(&self) -> &'static str;
-	/// `Airdropped`
-	fn simnet_local_rpc_airdropped(&self) -> &'static str;
-	/// `Wallet at RPC`
-	fn simnet_local_rpc_balance(&self) -> &'static str;
-	/// `A real Solana RPC, usually Surfpool on this machine. Health, balance and the faucet below are real calls to it. The game's buy, escrow and burn stay demo receipts: no Reapers program is deployed, so those are never broadcast.`
-	fn simnet_local_rpc_body(&self) -> &'static str;
-	/// `Check`
-	fn simnet_local_rpc_check(&self) -> &'static str;
-	/// `Checking…`
-	fn simnet_local_rpc_checking(&self) -> &'static str;
-	/// `The local RPC is not configured: {reason}`
-	fn simnet_local_rpc_config(&self, reason: &str) -> String;
-	/// `RPC`
-	fn simnet_local_rpc_endpoint(&self) -> &'static str;
-	/// `The local RPC failed: {reason}`
-	fn simnet_local_rpc_failure(&self, reason: &str) -> String;
-	/// `Genesis`
-	fn simnet_local_rpc_genesis(&self) -> &'static str;
-	/// `Health`
-	fn simnet_local_rpc_health(&self) -> &'static str;
-	/// `Reachable`
-	fn simnet_local_rpc_healthy(&self) -> &'static str;
-	/// `Airdrop signature`
-	fn simnet_local_rpc_signature(&self) -> &'static str;
-	/// `Unreachable`
-	fn simnet_local_rpc_unreachable(&self) -> &'static str;
-	/// `Simnet · devnet rehearsal`
-	fn simnet_network_name(&self) -> &'static str;
-	/// `NFT`
-	fn simnet_nft(&self) -> &'static str;
-	/// `Simnet`
-	fn simnet_overline(&self) -> &'static str;
-	/// `Receipt`
-	fn simnet_receipt(&self) -> &'static str;
-	/// `The burn carries the 98-byte receipt the keeper signed. On a real cluster the program asks Solana's Ed25519 program to check it before it burns the NFT. This is that check, run on the phone.`
-	fn simnet_receipt_body(&self) -> &'static str;
-	/// `Ed25519 check fails`
-	fn simnet_receipt_fails(&self) -> &'static str;
-	/// `Ed25519 check passes`
-	fn simnet_receipt_passes(&self) -> &'static str;
-	/// `Start over`
-	fn simnet_reset(&self) -> &'static str;
-	/// `This makes a new burner wallet and a new reaper for the next player. The simnet ledger and everything this reaper has done are forgotten. The offline game's save is not touched.`
-	fn simnet_reset_body(&self) -> &'static str;
-	/// `New wallet`
-	fn simnet_reset_detail(&self) -> &'static str;
-	/// `Escrow`
-	fn simnet_role_escrow(&self) -> &'static str;
-	/// `Faucet`
-	fn simnet_role_faucet(&self) -> &'static str;
-	/// `Receipt key`
-	fn simnet_role_keeper(&self) -> &'static str;
-	/// `Market`
-	fn simnet_role_market(&self) -> &'static str;
-	/// `Mint`
-	fn simnet_role_mint(&self) -> &'static str;
-	/// `Program`
-	fn simnet_role_program(&self) -> &'static str;
-	/// `Wallet`
-	fn simnet_role_wallet(&self) -> &'static str;
-	/// Button in a simnet transaction sheet that signs the transaction again over the local validator's blockhash and sends it there.
-	///
-	/// `Send to the local validator`
-	fn simnet_send_local(&self) -> &'static str;
-	/// `Sending…`
-	fn simnet_sending(&self) -> &'static str;
-	/// Shown once a transaction sent to the local validator has confirmed.
-	///
-	/// `Confirmed on the local validator`
-	fn simnet_sent_local(&self) -> &'static str;
-	/// `Signature`
-	fn simnet_signature(&self) -> &'static str;
-	/// `Slot`
-	fn simnet_slot(&self) -> &'static str;
-	/// `Slot {slot}`
-	fn simnet_slot_value(&self, slot: i64) -> String;
-	/// `Status`
-	fn simnet_status(&self) -> &'static str;
-	/// `The chain, rehearsed`
-	fn simnet_title(&self) -> &'static str;
-	/// `Transactions`
-	fn simnet_transactions(&self) -> &'static str;
-	/// `The simnet ledger is only active on simnet builds.`
-	fn simnet_unavailable_body(&self) -> &'static str;
-	/// `Ledger unavailable`
-	fn simnet_unavailable_title(&self) -> &'static str;
-	/// `Burner wallet`
-	fn simnet_wallet(&self) -> &'static str;
-	/// Label of the row in a simnet transaction sheet that shows the signed Solana wire transaction.
-	///
-	/// `Solana transaction`
-	fn simnet_wire(&self) -> &'static str;
-	/// Shown instead of a wire transaction for an airdrop, which no wallet signs.
-	///
-	/// `None: a faucet pays an airdrop`
-	fn simnet_wire_none(&self) -> &'static str;
-	/// Size of a signed Solana wire transaction in the simnet explorer.
-	///
-	/// `{bytes} bytes, signed`
-	fn simnet_wire_value(&self, bytes: i64) -> String;
-	/// `Born with a gift`
-	fn soul_birth(&self) -> &'static str;
-	/// `{gift} · {temperament}`
-	fn soul_birth_link(&self, gift: &str, temperament: &str) -> String;
-	/// `Every awakening earned. Your birth gift stays yours.`
-	fn soul_complete(&self) -> &'static str;
-	/// `The soul remembers this hunt: {paths}.`
-	fn soul_deeds_earned(&self, paths: &str) -> String;
-	/// `Try a gift`
-	fn soul_gift_choice(&self) -> &'static str;
-	/// `Your gift is fixed at birth. The way you hunt teaches it to grow. Every reaper keeps its own memories.`
-	fn soul_intro(&self) -> &'static str;
-	/// `What the gift remembers`
-	fn soul_lore(&self) -> &'static str;
-	/// `Hunts remembered`
-	fn soul_marks(&self) -> &'static str;
-	/// `One mark per path per absorption. Escapes and abandoned hunts grant none. Old hunts keep their XP; memories begin with your next hunt.`
-	fn soul_memory_help(&self) -> &'static str;
-	/// `Level {level} · {marks, plural, =1{1 {path} mark} other{{marks} {path} marks}}`
-	fn soul_milestone(&self, level: i64, marks: i64, path: &str) -> String;
-	/// `Next awakening: level {level} and {marks, plural, =1{1 {path} mark} other{{marks} {path} marks}}. You have {earned}.`
-	fn soul_next(&self, level: i64, marks: i64, path: &str, earned: i64) -> String;
-	/// `These memories are an unsaved specimen. Real memories come from the keeper’s replay of your hunts.`
-	fn soul_preview_help(&self) -> &'static str;
-	/// `Preview hunt: {path}`
-	fn soul_preview_mark(&self, path: &str) -> String;
-	/// `Clear specimen memories`
-	fn soul_preview_reset(&self) -> &'static str;
-	/// `Awakening {rank} / {max}`
-	fn soul_rank(&self, rank: i64, max: i64) -> String;
-	/// `Your gift awakened: {gift}, awakening {rank}.`
-	fn soul_rank_earned(&self, gift: &str, rank: i64) -> String;
-	/// `Rhythm`
-	fn soul_rhythm(&self) -> &'static str;
-	/// `Absorb a husk after five landed hits in cadence.`
-	fn soul_rhythm_help(&self) -> &'static str;
-	/// `Stillness`
-	fn soul_stillness(&self) -> &'static str;
-	/// `Absorb a husk after an unflinching hold.`
-	fn soul_stillness_help(&self) -> &'static str;
-	/// `Soul`
-	fn soul_tab(&self) -> &'static str;
-	/// `{name} temperament`
-	fn soul_temperament(&self, name: &str) -> String;
-	/// `The soul remembers`
-	fn soul_title(&self) -> &'static str;
-	/// `Unseen`
-	fn soul_unseen(&self) -> &'static str;
-	/// `Absorb a husk after an ambush.`
-	fn soul_unseen_help(&self) -> &'static str;
-	/// `Opening your books…`
-	fn startup_opening_books(&self) -> &'static str;
-	/// `Your books could not be opened. Try again to recover your place in the veil.`
-	fn startup_unreadable(&self) -> &'static str;
-	/// `Absorb a specimen`
-	fn studio_absorb(&self) -> &'static str;
-	/// `Reaper studio`
-	fn studio_app_title(&self) -> &'static str;
-	/// `Choose a calling, then try its form, clothing and held object. The numbered head, shoulder and robe buttons swap actual model variations.`
-	fn studio_appearance_help(&self) -> &'static str;
-	/// `Aura`
-	fn studio_aura(&self) -> &'static str;
-	/// `Embers`
-	fn studio_aura_embers(&self) -> &'static str;
-	/// `Mist`
-	fn studio_aura_mist(&self) -> &'static str;
-	/// `Motes`
-	fn studio_aura_motes(&self) -> &'static str;
-	/// `Wisps`
-	fn studio_aura_wisps(&self) -> &'static str;
-	/// `Minted birth traits stay fixed. Form, clothing and held-object choices here are unsaved previews. Copy genome includes birth traits only.`
-	fn studio_birth_traits(&self) -> &'static str;
-	/// `Max`
-	fn studio_capped(&self) -> &'static str;
-	/// `{count} absorbed`
-	fn studio_captures(&self, count: i64) -> String;
-	/// `Calling`
-	fn studio_class(&self) -> &'static str;
-	/// `Clothing`
-	fn studio_clothing(&self) -> &'static str;
-	/// `Genome copied`
-	fn studio_copied(&self) -> &'static str;
-	/// `Copy genome`
-	fn studio_copy(&self) -> &'static str;
-	/// `Outfits change the silhouette and light. Weapons change your strikes. In the game, both cost earned anima after reaching their required level.`
-	fn studio_cosmetic(&self) -> &'static str;
-	/// `Strike damage`
-	fn studio_damage(&self) -> &'static str;
-	/// `Drag to turn your reaper`
-	fn studio_drag(&self) -> &'static str;
-	/// `Illustration: a rare husk, a clean cut and fair feeding. Real rewards depend on rarity, cut, ambush and feeding.`
-	fn studio_example(&self) -> &'static str;
-	/// `Face close-up`
-	fn studio_face_closeup(&self) -> &'static str;
-	/// `Form`
-	fn studio_form(&self) -> &'static str;
-	/// `Spirit form floats. Humanoid form walks on grounded legs. These choices are for this preview.`
-	fn studio_form_help(&self) -> &'static str;
-	/// `Full figure`
-	fn studio_full_figure(&self) -> &'static str;
-	/// The heading of the developer's gallery bench (REAPERS_GALLERY), which steps through each calling in each outfit.
-	///
-	/// `Every reaper, every outfit`
-	fn studio_gallery(&self) -> &'static str;
-	/// `Next`
-	fn studio_gallery_next(&self) -> &'static str;
-	/// `{calling} · {outfit} · {index} of {count}`
-	fn studio_gallery_position(
-		&self,
-		calling: &str,
-		outfit: &str,
-		index: i64,
-		count: i64,
-	) -> String;
-	/// `Previous`
-	fn studio_gallery_previous(&self) -> &'static str;
-	/// `Gauntness`
-	fn studio_gauntness(&self) -> &'static str;
-	/// `Gaze`
-	fn studio_gaze(&self) -> &'static str;
-	/// Labels the read-only field that shows the specimen's genome code, for copying by hand where the device has no clipboard.
-	///
-	/// `Genome`
-	fn studio_genome(&self) -> &'static str;
-	/// `Growth`
-	fn studio_growth(&self) -> &'static str;
-	/// `Compared with a new reaper of this calling, carrying its starting weapon. Levels strengthen strikes; they do not widen the capture window.`
-	fn studio_growth_line(&self) -> &'static str;
-	/// `Head / face covering`
-	fn studio_head(&self) -> &'static str;
-	/// `Held object`
-	fn studio_held_object(&self) -> &'static str;
-	/// `Try any object or empty hands. Unarmed reactions temporarily hide it; the Hollow keeps its own skull.`
-	fn studio_hold_help(&self) -> &'static str;
-	/// `Hold an object`
-	fn studio_hold_object(&self) -> &'static str;
-	/// `Humanoid`
-	fn studio_humanoid(&self) -> &'static str;
-	/// `Inspect expression`
-	fn studio_inspect_expression(&self) -> &'static str;
-	/// `Shape a specimen. Explore its growth. Everything here is a preview; your bound reaper stays yours.`
-	fn studio_intro(&self) -> &'static str;
-	/// `Level`
-	fn studio_level(&self) -> &'static str;
-	/// `Level {level}`
-	fn studio_level_value(&self, level: i64) -> String;
-	/// `Long robe`
-	fn studio_long_robe(&self) -> &'static str;
-	/// `Shoulder piece`
-	fn studio_mantle(&self) -> &'static str;
-	/// `This specimen could not be drawn.`
-	fn studio_model_failed(&self) -> &'static str;
-	/// `Each owned reaper grows separately. Anima belongs to you; an NFT reaper’s experience, codex and equipment follow that asset when traded.`
-	fn studio_multiple(&self) -> &'static str;
-	/// `No robe`
-	fn studio_no_robe(&self) -> &'static str;
-	/// `Omen`
-	fn studio_omen(&self) -> &'static str;
-	/// `Outfit`
-	fn studio_outfit(&self) -> &'static str;
-	/// `Colourway`
-	fn studio_palette(&self) -> &'static str;
-	/// `Pause rotation`
-	fn studio_pause(&self) -> &'static str;
-	/// `See full potential`
-	fn studio_potential(&self) -> &'static str;
-	/// `+{xp} XP in this preview`
-	fn studio_reward(&self, xp: i64) -> String;
-	/// `Robe cut`
-	fn studio_robe(&self) -> &'static str;
-	/// `Rotate specimen`
-	fn studio_rotate(&self) -> &'static str;
-	/// `Show shoulder piece`
-	fn studio_show_mantle(&self) -> &'static str;
-	/// `Draw another specimen`
-	fn studio_shuffle(&self) -> &'static str;
-	/// `Spirit`
-	fn studio_spirit(&self) -> &'static str;
-	/// `Stature`
-	fn studio_stature(&self) -> &'static str;
-	/// `Strike growth`
-	fn studio_strength(&self) -> &'static str;
-	/// `+{percent}%`
-	fn studio_stronger(&self, percent: i64) -> String;
-	/// `Tatter`
-	fn studio_tatter(&self) -> &'static str;
-	/// `A life after death.`
-	fn studio_title(&self) -> &'static str;
-	/// `Appearance`
-	fn studio_traits(&self) -> &'static str;
-	/// `Short tunic`
-	fn studio_tunic(&self) -> &'static str;
-	/// `Level {level} · {anima} anima`
-	fn studio_unlock(&self, level: i64, anima: i64) -> String;
-	/// `{number}`
-	fn studio_variant(&self, number: i64) -> String;
-	/// `Weapon temper`
-	fn studio_weapon(&self) -> &'static str;
-	/// `Your browser needs WebGL 2 to draw this specimen. Try another browser or open the studio on Android or iOS.`
-	fn studio_web_gl_unavailable(&self) -> &'static str;
-	/// `XP`
-	fn studio_xp(&self) -> &'static str;
-	/// `Hollowed`
-	fn temper_hollowed(&self) -> &'static str;
-	/// `Scorched`
-	fn temper_scorched(&self) -> &'static str;
-	/// `Shrouded`
-	fn temper_shrouded(&self) -> &'static str;
-	/// `Sworn`
-	fn temper_sworn(&self) -> &'static str;
-	/// `Hungry`
-	fn temperament_hungry(&self) -> &'static str;
-	/// `Hits deal 8% more damage. You must hold 8% steadier through a shriek.`
-	fn temperament_hungry_help(&self) -> &'static str;
-	/// `Keen`
-	fn temperament_keen(&self) -> &'static str;
-	/// `A wider reach by 0.6°. A broken husk stays down four tenths of a second less.`
-	fn temperament_keen_help(&self) -> &'static str;
-	/// `Patient`
-	fn temperament_patient(&self) -> &'static str;
-	/// `A broken husk stays down half a second longer. Every heavy swing takes two ticks longer.`
-	fn temperament_patient_help(&self) -> &'static str;
-	/// `Stalwart`
-	fn temperament_stalwart(&self) -> &'static str;
-	/// `One more resolve. Hits deal 5% less damage.`
-	fn temperament_stalwart_help(&self) -> &'static str;
-	/// `Take the oath`
-	fn threshold_oath(&self) -> &'static str;
-	/// `Be bound to a reaper`
-	fn threshold_oath_detail(&self) -> &'static str;
-	/// `Walk as a shade`
-	fn threshold_shade(&self) -> &'static str;
-	/// `A practice hunt`
-	fn threshold_shade_detail(&self) -> &'static str;
-	/// `The dead market did not stay dead. What it left behind still drifts between worlds, and someone has to bring it in.`
-	fn threshold_tagline(&self) -> &'static str;
-	/// `Absorbed`
-	fn vault_absorbed(&self) -> &'static str;
-	/// `{absorbed} of {total} absorbed`
-	fn vault_absorbed_count(&self, absorbed: i64, total: i64) -> String;
-	/// `Buy`
-	fn vault_buy(&self) -> &'static str;
-	/// `Husks in your linked wallet are real Core assets on {cluster}. Releasing one is a transaction your wallet signs; absorbing it, the burn.`
-	fn vault_cluster(&self, cluster: &str) -> String;
-	/// `Every listed husk is already yours.`
-	fn vault_empty_market(&self) -> &'static str;
-	/// `You hold nothing yet. Buy from the market or link a wallet.`
-	fn vault_empty_yours(&self) -> &'static str;
-	/// `All`
-	fn vault_filter_all(&self) -> &'static str;
-	/// `Market`
-	fn vault_filter_market(&self) -> &'static str;
-	/// `Yours`
-	fn vault_filter_yours(&self) -> &'static str;
-	/// `Held`
-	fn vault_held(&self) -> &'static str;
-	/// `In escrow`
-	fn vault_in_escrow(&self) -> &'static str;
-	/// `In your wallet`
-	fn vault_in_wallet(&self) -> &'static str;
-	/// `Loose`
-	fn vault_loose(&self) -> &'static str;
-	/// `Loose in the veil. Head straight into the hunt when you are ready.`
-	fn vault_loose_note(&self) -> &'static str;
-	/// `Mint`
-	fn vault_mint(&self) -> &'static str;
-	/// `Vault`
-	fn vault_overline(&self) -> &'static str;
-	/// `Release into the veil`
-	fn vault_release(&self) -> &'static str;
-	/// `Loose it into the veil`
-	fn vault_release_escrowed(&self) -> &'static str;
-	/// `This husk is already in the Reapers program's escrow. Releasing it tells the keeper, and it surfaces in the veil.`
-	fn vault_release_escrowed_note(&self) -> &'static str;
-	/// `Releasing cannot be undone. The NFT becomes a husk, and you will have to hunt it down.`
-	fn vault_release_note(&self) -> &'static str;
-	/// `Release from your wallet`
-	fn vault_release_wallet(&self) -> &'static str;
-	/// `Your wallet signs a transaction that moves this husk into the Reapers program's escrow. Once the cluster has finalized it, the husk is loose in the veil; absorb it, and your wallet signs its burn.`
-	fn vault_release_wallet_note(&self) -> &'static str;
-	/// `A simulated market. No real SOL changes hands and no real NFT is touched. The collections are real ones from Solana's first wave; the creatures are our own models of them, and nothing here is licensed yet.`
-	fn vault_stand_in(&self) -> &'static str;
-	/// `Simulated market — no real SOL or NFTs are touched.`
-	fn vault_stand_in_short(&self) -> &'static str;
-	/// `What you hold, and what is for sale.`
-	fn vault_title(&self) -> &'static str;
-	/// `Ward`
-	fn vault_ward(&self) -> &'static str;
-	/// `Worth`
-	fn vault_worth(&self) -> &'static str;
-	/// `{xp} xp · {anima} anima`
-	fn vault_worth_value(&self, xp: i64, anima: i64) -> String;
-	/// `Axe`
-	fn weapon_axe(&self) -> &'static str;
-	/// `Heavy. Bites the body wherever it lands, seal or not.`
-	fn weapon_axe_trait(&self) -> &'static str;
-	/// `Balance flail`
-	fn weapon_balance_flail(&self) -> &'static str;
-	/// `Bell`
-	fn weapon_bell(&self) -> &'static str;
-	/// `Chain whip`
-	fn weapon_chain_whip(&self) -> &'static str;
-	/// `Greatsword`
-	fn weapon_greatsword(&self) -> &'static str;
-	/// `Heavy. Every blow that lands stops the husk in its tracks for longer.`
-	fn weapon_greatsword_trait(&self) -> &'static str;
-	/// `Lantern pole`
-	fn weapon_lantern_pole(&self) -> &'static str;
-	/// `Scythe`
-	fn weapon_scythe(&self) -> &'static str;
-	/// `Spear`
-	fn weapon_spear(&self) -> &'static str;
+    /// `Reapers`
+    fn app_title(&self) -> &'static str;
+    /// `{amount} anima`
+    fn armory_anima(&self, amount: i64) -> String;
+    /// `{count, plural, =1{One more to go deeper} other{{count} more to go deeper}}`
+    fn armory_art_next(&self, count: i64) -> String;
+    /// `An art is never bought. Your reaper learns it by absorbing the creatures that carry it, and each one it absorbs takes it deeper. In a hunt, pick its mark beside FIRE and fire: it flies at the crosshair.`
+    fn armory_art_note(&self) -> &'static str;
+    /// `Rank {rank} of 3`
+    fn armory_art_rank(&self, rank: i64) -> String;
+    /// `Ready`
+    fn armory_art_ready(&self) -> &'static str;
+    /// `Carried by {creatures}`
+    fn armory_art_source(&self, creatures: &str) -> String;
+    /// `Make ready`
+    fn armory_art_take(&self) -> &'static str;
+    /// `Not learned`
+    fn armory_art_unlearned(&self) -> &'static str;
+    /// `Arts`
+    fn armory_arts(&self) -> &'static str;
+    /// `Buy {item}, {cost} anima`
+    fn armory_buy_action(&self, item: &str, cost: i64) -> String;
+    /// `Yours`
+    fn armory_free(&self) -> &'static str;
+    /// `Needs {cost} anima`
+    fn armory_needs_anima(&self, cost: i64) -> String;
+    /// `Level {level}`
+    fn armory_needs_level(&self, level: &str) -> String;
+    /// `An outfit changes how your reaper looks, never how it hunts.`
+    fn armory_outfit_note(&self) -> &'static str;
+    /// `Outfits`
+    fn armory_outfits(&self) -> &'static str;
+    /// `Armory`
+    fn armory_overline(&self) -> &'static str;
+    /// `Preview {item}`
+    fn armory_preview_action(&self, item: &str) -> String;
+    /// `Previewing {item}`
+    fn armory_previewing(&self, item: &str) -> String;
+    /// `Make {item} ready`
+    fn armory_ready_action(&self, item: &str) -> String;
+    /// `Reset preview`
+    fn armory_reset_preview(&self) -> &'static str;
+    /// `Strike ×{value}`
+    fn armory_strike(&self, value: &str) -> String;
+    /// `{value} strikes a second`
+    fn armory_tempo(&self, value: &str) -> String;
+    /// `Weapons`
+    fn armory_weapons(&self) -> &'static str;
+    /// `Wear`
+    fn armory_wear(&self) -> &'static str;
+    /// `Wear {item}`
+    fn armory_wear_action(&self, item: &str) -> String;
+    /// `Wield`
+    fn armory_wield(&self) -> &'static str;
+    /// `Wield {item}`
+    fn armory_wield_action(&self, item: &str) -> String;
+    /// `In hand`
+    fn armory_wielded(&self) -> &'static str;
+    /// `Worn`
+    fn armory_worn(&self) -> &'static str;
+    /// The heading of the developer's arms bench (REAPERS_ARMS_BENCH), which plays the reaper's first-person arms, weapons and capture orb on their own.
+    ///
+    /// `Arms bench`
+    fn arms_bench(&self) -> &'static str;
+    /// `The reaper's own arms, weapons and capture orb, played on their own: every motion, every blow, and every end the orb can come to.`
+    fn arms_bench_about(&self) -> &'static str;
+    /// `Absorbing`
+    fn arms_bench_absorbing(&self) -> &'static str;
+    /// A reload finished early by a well-timed press.
+    ///
+    /// `Active reload`
+    fn arms_bench_active_reload(&self) -> &'static str;
+    /// Which background the arms are drawn over.
+    ///
+    /// `Behind`
+    fn arms_bench_behind(&self) -> &'static str;
+    /// What the next blow on the bench strikes.
+    ///
+    /// `Blow`
+    fn arms_bench_blow(&self) -> &'static str;
+    /// The next blow strikes the husk's body.
+    ///
+    /// `Body`
+    fn arms_bench_body(&self) -> &'static str;
+    /// `Bone knife`
+    fn arms_bench_bone_knife(&self) -> &'static str;
+    /// The capture orb after its third pulse, before it seals.
+    ///
+    /// `Holding its breath`
+    fn arms_bench_breath(&self) -> &'static str;
+    /// `Bright room`
+    fn arms_bench_bright(&self) -> &'static str;
+    /// `Broke out on pulse {pulse}`
+    fn arms_bench_broken(&self, pulse: i64) -> String;
+    /// `Clock`
+    fn arms_bench_clock(&self) -> &'static str;
+    /// `Dark`
+    fn arms_bench_dark(&self) -> &'static str;
+    /// `Dive in`
+    fn arms_bench_dive_in(&self) -> &'static str;
+    /// `Dive out`
+    fn arms_bench_dive_out(&self) -> &'static str;
+    /// `Doing`
+    fn arms_bench_doing(&self) -> &'static str;
+    /// `Draw`
+    fn arms_bench_draw(&self) -> &'static str;
+    /// The trigger pulled on an empty drum.
+    ///
+    /// `Empty`
+    fn arms_bench_empty(&self) -> &'static str;
+    /// `Falling`
+    fn arms_bench_falling(&self) -> &'static str;
+    /// `Fire`
+    fn arms_bench_fire(&self) -> &'static str;
+    /// `Flying`
+    fn arms_bench_flying(&self) -> &'static str;
+    /// `Full speed`
+    fn arms_bench_full_speed(&self) -> &'static str;
+    /// `Grave pistol`
+    fn arms_bench_grave_pistol(&self) -> &'static str;
+    /// `Mid-grey`
+    fn arms_bench_grey(&self) -> &'static str;
+    /// Stops the bench's clock, so a blow can be stepped through a frame at a time. Debug builds only.
+    ///
+    /// `Hold`
+    fn arms_bench_hold(&self) -> &'static str;
+    /// The arms at rest, breathing.
+    ///
+    /// `Rest`
+    fn arms_bench_idle(&self) -> &'static str;
+    /// The capture orb before it is thrown.
+    ///
+    /// `In hand`
+    fn arms_bench_in_hand(&self) -> &'static str;
+    /// A reload pressed too early, which jams.
+    ///
+    /// `Jam`
+    fn arms_bench_jam(&self) -> &'static str;
+    /// Turns the view slowly from side to side, so the arms trail it.
+    ///
+    /// `Look around`
+    fn arms_bench_look_around(&self) -> &'static str;
+    /// The next blow strikes nothing.
+    ///
+    /// `Miss`
+    fn arms_bench_miss(&self) -> &'static str;
+    /// The capture orb missed the husk and went out.
+    ///
+    /// `Missed`
+    fn arms_bench_missed(&self) -> &'static str;
+    /// `Motion`
+    fn arms_bench_motion(&self) -> &'static str;
+    /// `Capture orb`
+    fn arms_bench_orb(&self) -> &'static str;
+    /// `Throw: breaks on pulse {pulse}`
+    fn arms_bench_orb_breaks(&self, pulse: i64) -> String;
+    /// `Throw: it misses`
+    fn arms_bench_orb_misses(&self) -> &'static str;
+    /// `Throw: it seals`
+    fn arms_bench_orb_seals(&self) -> &'static str;
+    /// `Parry`
+    fn arms_bench_parry(&self) -> &'static str;
+    /// `Pulse {pulse}`
+    fn arms_bench_pulse(&self, pulse: i64) -> String;
+    /// `Quarter speed`
+    fn arms_bench_quarter_speed(&self) -> &'static str;
+    /// `Raise orb`
+    fn arms_bench_raise(&self) -> &'static str;
+    /// `Reload`
+    fn arms_bench_reload(&self) -> &'static str;
+    /// `Scythe`
+    fn arms_bench_scythe(&self) -> &'static str;
+    /// The next blow strikes an open seal.
+    ///
+    /// `Seal`
+    fn arms_bench_seal(&self) -> &'static str;
+    /// `Sealed`
+    fn arms_bench_sealed(&self) -> &'static str;
+    /// `Stab`
+    fn arms_bench_stab(&self) -> &'static str;
+    /// Moves the held clock on by one sixtieth of a second. Debug builds only.
+    ///
+    /// `Step a tick`
+    fn arms_bench_step(&self) -> &'static str;
+    /// A heavy swing at a husk in arm's reach, which lands the moment FIRE is pressed.
+    ///
+    /// `Strike`
+    fn arms_bench_strike(&self) -> &'static str;
+    /// The reaper takes a blow.
+    ///
+    /// `Struck`
+    fn arms_bench_struck(&self) -> &'static str;
+    /// `Swing`
+    fn arms_bench_swing(&self) -> &'static str;
+    /// `Throw`
+    fn arms_bench_throw(&self) -> &'static str;
+    /// `Weapon`
+    fn arms_bench_weapon(&self) -> &'static str;
+    /// `Cinder`
+    fn art_cinder(&self) -> &'static str;
+    /// `Fire, lobbed. It arcs over whatever a husk hides behind, bursts, and sets it burning. A burning husk runs into the open.`
+    fn art_cinder_line(&self) -> &'static str;
+    /// `Gale`
+    fn art_gale(&self) -> &'static str;
+    /// `Wind. A wide gust that knocks a husk off its ledge or out from behind its cover, turns a charge aside, and stuns it.`
+    fn art_gale_line(&self) -> &'static str;
+    /// `Rime`
+    fn art_rime(&self) -> &'static str;
+    /// `Ice, thrown straight. It freezes a husk where it stands with every seal in view open, and your next blow shatters it. It breaks on anything in the way.`
+    fn art_rime_line(&self) -> &'static str;
+    /// `Allow the camera`
+    fn camera_allow(&self) -> &'static str;
+    /// `Allow the camera in the prompt. Reapers reads your room through it, and the husk hides in what you see.`
+    fn camera_asking_body(&self) -> &'static str;
+    /// `The camera is being asked for`
+    fn camera_asking_title(&self) -> &'static str;
+    /// `The phone will not ask again. Open Settings, allow Camera for Reapers, then come back. The hunt keeps looking for it.`
+    fn camera_blocked_body(&self) -> &'static str;
+    /// `The camera is blocked`
+    fn camera_blocked_title(&self) -> &'static str;
+    /// `Check again`
+    fn camera_check(&self) -> &'static str;
+    /// `Checking what the phone has already decided about the camera. If it does not answer, you can go on without the room's picture.`
+    fn camera_checking_body(&self) -> &'static str;
+    /// `Checking the camera`
+    fn camera_checking_title(&self) -> &'static str;
+    /// `The hunt reads your room through the camera. Allow it, or go on without the room's picture.`
+    fn camera_denied_body(&self) -> &'static str;
+    /// `The camera is off`
+    fn camera_denied_title(&self) -> &'static str;
+    /// `Camera`
+    fn camera_label(&self) -> &'static str;
+    /// `This device does not allow the camera, and its settings cannot lift that. You can still hunt without the room's picture.`
+    fn camera_restricted_body(&self) -> &'static str;
+    /// `The camera is not allowed`
+    fn camera_restricted_title(&self) -> &'static str;
+    /// `Open Settings`
+    fn camera_settings(&self) -> &'static str;
+    /// `Reapers couldn't open Settings. Open your phone's Settings, allow Camera for Reapers, then return and check again.`
+    fn camera_settings_failed(&self) -> &'static str;
+    /// `Reapers couldn't confirm camera permission. Check again or continue without the room's picture.`
+    fn camera_unavailable_body(&self) -> &'static str;
+    /// `Camera status unavailable`
+    fn camera_unavailable_title(&self) -> &'static str;
+    /// `Allow the camera in Settings, then come back. The hunt keeps looking for it.`
+    fn camera_waiting_body(&self) -> &'static str;
+    /// `Waiting for the camera`
+    fn camera_waiting_title(&self) -> &'static str;
+    /// `Continue without the camera`
+    fn camera_without(&self) -> &'static str;
+    /// `The room stays dark. The phone's turning and a finger still steer you.`
+    fn camera_without_detail(&self) -> &'static str;
+    /// `The keeper's receipt could not be read, so the husk was not burned.`
+    fn chain_bad_receipt(&self) -> &'static str;
+    /// `Your wallet did not sign. Nothing was sent.`
+    fn chain_declined(&self) -> &'static str;
+    /// The overline of a slip for a transaction on Solana's devnet.
+    ///
+    /// `Devnet`
+    fn chain_devnet(&self) -> &'static str;
+    /// `The husk is no longer in escrow.`
+    fn chain_escrow_empty(&self) -> &'static str;
+    /// `Open in Solana Explorer`
+    fn chain_explorer(&self) -> &'static str;
+    /// `The chain did not move`
+    fn chain_failed_title(&self) -> &'static str;
+    /// The overline of a slip for a transaction on a validator on the developer's machine.
+    ///
+    /// `Localnet`
+    fn chain_localnet(&self) -> &'static str;
+    /// `Connect a Solana wallet first. Your wallet signs every release and every burn.`
+    fn chain_no_wallet(&self) -> &'static str;
+    /// `That is not a husk the Reapers program accepts.`
+    fn chain_not_an_nft(&self) -> &'static str;
+    /// `The transaction was sent but is not final yet. Look at your husks again in a moment before trying again.`
+    fn chain_not_finalized(&self) -> &'static str;
+    /// `Your wallet does not own that husk.`
+    fn chain_not_owner(&self) -> &'static str;
+    /// `Releasing and burning husks are paused for now.`
+    fn chain_paused(&self) -> &'static str;
+    /// `The Reapers program refused the transaction. Nothing changed.`
+    fn chain_program_refused(&self) -> &'static str;
+    /// `The cluster refused the transaction. Nothing changed.`
+    fn chain_rejected(&self) -> &'static str;
+    /// `The cluster could not be reached. Try again in a moment.`
+    fn chain_unreachable(&self) -> &'static str;
+    /// `The receipt names another husk, so this one was not burned.`
+    fn chain_wrong_husk(&self) -> &'static str;
+    /// `The receipt was not signed by the keeper the Reapers program trusts, so the husk was not burned.`
+    fn chain_wrong_keeper(&self) -> &'static str;
+    /// `The receipt is made out to another wallet, so the husk was not burned.`
+    fn chain_wrong_player(&self) -> &'static str;
+    /// `Your wallet signed as another account than the one you linked. Nothing was sent.`
+    fn chain_wrong_wallet(&self) -> &'static str;
+    /// `Chooser`
+    fn class_chooser(&self) -> &'static str;
+    /// `The one who picks who falls, then strikes once.`
+    fn class_chooser_line(&self) -> &'static str;
+    /// `Ferryman`
+    fn class_ferryman(&self) -> &'static str;
+    /// `The one who carries the dead across and cannot be moved.`
+    fn class_ferryman_line(&self) -> &'static str;
+    /// `Harvester`
+    fn class_harvester(&self) -> &'static str;
+    /// `The field hand of death, who cuts down many at once.`
+    fn class_harvester_line(&self) -> &'static str;
+    /// `Hollow`
+    fn class_hollow(&self) -> &'static str;
+    /// `The rider with no head, who has already lost what you fear to lose.`
+    fn class_hollow_line(&self) -> &'static str;
+    /// `Mourner`
+    fn class_mourner(&self) -> &'static str;
+    /// `The voice that announces a death before it arrives.`
+    fn class_mourner_line(&self) -> &'static str;
+    /// `Weigher`
+    fn class_weigher(&self) -> &'static str;
+    /// `The judge who measures a spirit before taking it.`
+    fn class_weigher_line(&self) -> &'static str;
+    /// `Nothing yet. Every husk you capture is written here.`
+    fn codex_empty(&self) -> &'static str;
+    /// `Finish the burn`
+    fn codex_finish_burn(&self) -> &'static str;
+    /// `You reaped this husk, but its burn did not land, so it is still in the Reapers program's escrow. Your wallet signs the same receipt again; nothing is paid twice.`
+    fn codex_finish_burn_note(&self) -> &'static str;
+    /// `Open the vault`
+    fn codex_go_vault(&self) -> &'static str;
+    /// `Husks that got away`
+    fn codex_lost(&self) -> &'static str;
+    /// `Codex`
+    fn codex_overline(&self) -> &'static str;
+    /// `{count} of {total}`
+    fn codex_set(&self, count: i64, total: i64) -> String;
+    /// `Set complete · strike +3%`
+    fn codex_set_complete(&self) -> &'static str;
+    /// `{remaining, plural, =1{1 more completes the set} other{{remaining} more complete the set}}`
+    fn codex_set_progress(&self, remaining: i64) -> String;
+    /// `Everything you have absorbed.`
+    fn codex_title(&self) -> &'static str;
+    /// A codex entry whose husk was absorbed but is still in the Reapers program's escrow, because its burn did not land.
+    ///
+    /// `Not yet burned`
+    fn codex_unburned(&self) -> &'static str;
+    /// `Lihe Yang and others. Released under the Apache License 2.0. It runs on this phone; no picture leaves it.`
+    fn colophon_depth_credit(&self) -> &'static str;
+    /// `Depth Anything V2, small, metric, indoor`
+    fn colophon_depth_piece(&self) -> &'static str;
+    /// `Sound effects`
+    fn colophon_effects(&self) -> &'static str;
+    /// `Ben Jaszczak and the Free Firearm Sound Library team; Kenney.nl; rubberduck; SpringySpringo. CC0 1.0.`
+    fn colophon_effects_credit(&self) -> &'static str;
+    /// `Sound effects`
+    fn colophon_effects_heading(&self) -> &'static str;
+    /// `Firearms, foley and creatures`
+    fn colophon_effects_piece(&self) -> &'static str;
+    /// `On every press and strike`
+    fn colophon_effects_place(&self) -> &'static str;
+    /// `On the hunt`
+    fn colophon_hunt(&self) -> &'static str;
+    /// `"Penumbra" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License. http://creativecommons.org/licenses/by/4.0/`
+    fn colophon_hunt_credit(&self) -> &'static str;
+    /// `Penumbra`
+    fn colophon_hunt_piece(&self) -> &'static str;
+    /// `Music`
+    fn colophon_music(&self) -> &'static str;
+    /// `Music`
+    fn colophon_music_heading(&self) -> &'static str;
+    /// `Colophon`
+    fn colophon_overline(&self) -> &'static str;
+    /// `In a rift`
+    fn colophon_rift(&self) -> &'static str;
+    /// `"Oppressive Gloom" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License. http://creativecommons.org/licenses/by/4.0/`
+    fn colophon_rift_credit(&self) -> &'static str;
+    /// `Oppressive Gloom`
+    fn colophon_rift_piece(&self) -> &'static str;
+    /// `In the sanctum`
+    fn colophon_sanctum(&self) -> &'static str;
+    /// `"Ossuary 1 - A Beginning" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License. http://creativecommons.org/licenses/by/4.0/`
+    fn colophon_sanctum_credit(&self) -> &'static str;
+    /// `Ossuary 1 - A Beginning`
+    fn colophon_sanctum_piece(&self) -> &'static str;
+    /// `How far away things are`
+    fn colophon_sight(&self) -> &'static str;
+    /// `Reading the room`
+    fn colophon_sight_heading(&self) -> &'static str;
+    /// `What this is made of`
+    fn colophon_title(&self) -> &'static str;
+    /// `Set in`
+    fn colophon_type(&self) -> &'static str;
+    /// `Hand-drawn cuts of Recursive and Noto Sans by the Skribble authors, all three released under the SIL Open Font License 1.1.`
+    fn colophon_type_credit(&self) -> &'static str;
+    /// `Type`
+    fn colophon_type_heading(&self) -> &'static str;
+    /// `Skribble Black, Skribble Noto Sketch and Skribble Mono Gentle`
+    fn colophon_type_piece(&self) -> &'static str;
+    /// `Anima`
+    fn common_anima(&self) -> &'static str;
+    /// `Back`
+    fn common_back(&self) -> &'static str;
+    /// `Close`
+    fn common_close(&self) -> &'static str;
+    /// `Understood`
+    fn common_dismiss(&self) -> &'static str;
+    /// `Experience`
+    fn common_experience(&self) -> &'static str;
+    /// `Something came loose`
+    fn common_failed_title(&self) -> &'static str;
+    /// `Level`
+    fn common_level(&self) -> &'static str;
+    /// `Parting the veil…`
+    fn common_loading(&self) -> &'static str;
+    /// `Off`
+    fn common_off(&self) -> &'static str;
+    /// `On`
+    fn common_on(&self) -> &'static str;
+    /// `Refused`
+    fn common_refused_title(&self) -> &'static str;
+    /// `Try again`
+    fn common_retry(&self) -> &'static str;
+    /// `{amount} SOL`
+    fn common_sol(&self, amount: &str) -> String;
+    /// `The keeper of the books could not be reached. Try again to recover your place in the veil.`
+    fn common_unreachable(&self) -> &'static str;
+    /// `Needs {soul}`
+    fn dial_needs(&self, soul: i64) -> String;
+    /// `Soul`
+    fn dial_soul(&self) -> &'static str;
+    /// `Easy`
+    fn difficulty_easy(&self) -> &'static str;
+    /// `Hard`
+    fn difficulty_hard(&self) -> &'static str;
+    /// `Normal`
+    fn difficulty_normal(&self) -> &'static str;
+    /// `Fair ×1`
+    fn feeding_fair(&self) -> &'static str;
+    /// `A feast ×2`
+    fn feeding_feast(&self) -> &'static str;
+    /// `Meagre ×0.85`
+    fn feeding_meagre(&self) -> &'static str;
+    /// `Rich ×1.25`
+    fn feeding_rich(&self) -> &'static str;
+    /// `Aftermath`
+    fn gift_aftermath(&self) -> &'static str;
+    /// `After an unflinching hold, your next cleave leaves the other seals open for at least {seconds}s.`
+    fn gift_aftermath_effect(&self, seconds: &str) -> String;
+    /// `The harvest remembers what survived. Those touched by the blade remain within its reach.`
+    fn gift_aftermath_lore(&self) -> &'static str;
+    /// `The Anchor`
+    fn gift_anchor(&self) -> &'static str;
+    /// `An unflinching hold restores one lost resolve, {uses, plural, =1{once} other{up to {uses} times}} per hunt.`
+    fn gift_anchor_effect(&self, uses: i64) -> String;
+    /// `The crossing has no shore beneath it. The ferryman learns to make a shore of stillness.`
+    fn gift_anchor_lore(&self) -> &'static str;
+    /// `The Echo`
+    fn gift_echo(&self) -> &'static str;
+    /// `An unflinching hold restores your cadence from the warning, plus {beats}. Cadence still caps at ten.`
+    fn gift_echo_effect(&self, beats: i64) -> String;
+    /// `A shriek cannot drown out an absence. Beneath the noise, the old rhythm waits.`
+    fn gift_echo_lore(&self) -> &'static str;
+    /// `Equilibrium`
+    fn gift_equilibrium(&self) -> &'static str;
+    /// `Three in-order strikes reopen every seal for {seconds}s.`
+    fn gift_equilibrium_effect(&self, seconds: &str) -> String;
+    /// `Three true measures bring the scales level. For a moment, every debt lies open.`
+    fn gift_equilibrium_lore(&self) -> &'static str;
+    /// `First Light`
+    fn gift_first_light(&self) -> &'static str;
+    /// `Your first ambush strike deals {bonus}% extra damage.`
+    fn gift_first_light_effect(&self, bonus: i64) -> String;
+    /// `The chooser sees a death before anyone else does. The first light is also the first wound.`
+    fn gift_first_light_lore(&self) -> &'static str;
+    /// `Foreknowledge`
+    fn gift_foreknowledge(&self) -> &'static str;
+    /// `An ambush keeps the seals open for {seconds}s longer.`
+    fn gift_foreknowledge_effect(&self, seconds: &str) -> String;
+    /// `A careful keeper opens the ledger before the dead arrive. The first reading leaves nothing concealed.`
+    fn gift_foreknowledge_lore(&self) -> &'static str;
+    /// `The Last Furrow`
+    fn gift_furrow(&self) -> &'static str;
+    /// `Your ambush cleave catches other open seals for {share}% of its blow.`
+    fn gift_furrow_effect(&self, share: i64) -> String;
+    /// `Nothing in the field dies alone. The first cut follows the roots beneath it.`
+    fn gift_furrow_lore(&self) -> &'static str;
+    /// `The Gathering`
+    fn gift_gathering(&self) -> &'static str;
+    /// `Every third hit in cadence reopens its seal for {seconds}s.`
+    fn gift_gathering_effect(&self, seconds: &str) -> String;
+    /// `One stalk, then another. The hand finds a rhythm that the field cannot close against.`
+    fn gift_gathering_lore(&self) -> &'static str;
+    /// `Old Hunger`
+    fn gift_hunger(&self) -> &'static str;
+    /// `An ambush starts your cadence at {beats}.`
+    fn gift_hunger_effect(&self, beats: i64) -> String;
+    /// `The empty collar remembers every meal it missed. Silence gives that hunger a head start.`
+    fn gift_hunger_lore(&self) -> &'static str;
+    /// `Hush`
+    fn gift_hush(&self) -> &'static str;
+    /// `An ambush delays the first shriek by {seconds}s.`
+    fn gift_hush_effect(&self, seconds: &str) -> String;
+    /// `Before a death is announced, the mourner grants a little silence. Even the dead must wait their turn.`
+    fn gift_hush_lore(&self) -> &'static str;
+    /// `Keening`
+    fn gift_keening(&self) -> &'static str;
+    /// `After an unflinching hold, your next hit deals {bonus}% more damage.`
+    fn gift_keening_effect(&self, bonus: i64) -> String;
+    /// `The mourner listens until the cry has passed. The next toll carries what was heard.`
+    fn gift_keening_lore(&self) -> &'static str;
+    /// `The Last Word`
+    fn gift_last_word(&self) -> &'static str;
+    /// `At three hits in cadence, seal strikes against a husk below 35% ward deal {bonus}% more damage.`
+    fn gift_last_word_effect(&self, bonus: i64) -> String;
+    /// `A spirit may argue until the end. The chooser saves the last word for what remains.`
+    fn gift_last_word_lore(&self) -> &'static str;
+    /// `Safe Passage`
+    fn gift_passage(&self) -> &'static str;
+    /// `An ambush shields you from one charge. The husk is stunned for {seconds}s.`
+    fn gift_passage_effect(&self, seconds: &str) -> String;
+    /// `A ferryman promises arrival. Even a furious passenger cannot overturn that promise.`
+    fn gift_passage_lore(&self) -> &'static str;
+    /// `The Refrain`
+    fn gift_refrain(&self) -> &'static str;
+    /// `Every third hit in cadence adds {seconds}s to your reap window, up to six times per hunt.`
+    fn gift_refrain_effect(&self, seconds: &str) -> String;
+    /// `A bell cannot call a name only once. Each refrain gives the departing soul longer to answer.`
+    fn gift_refrain_lore(&self) -> &'static str;
+    /// `Reprisal`
+    fn gift_reprisal(&self) -> &'static str;
+    /// `A parry readies Chosen Blow, with a further {bonus}% damage.`
+    fn gift_reprisal_effect(&self, bonus: i64) -> String;
+    /// `A death that reaches for the chooser has chosen itself. The answer arrives on the returning blade.`
+    fn gift_reprisal_lore(&self) -> &'static str;
+    /// `Returning Light`
+    fn gift_return_light(&self) -> &'static str;
+    /// `Five hits in cadence prepare a light that forgives your next flinch, {uses, plural, =1{once} other{up to {uses} times}} per hunt.`
+    fn gift_return_light_effect(&self, uses: i64) -> String;
+    /// `Every stroke of the pole leaves a little light behind. Enough light can guide a trembling hand home.`
+    fn gift_return_light_lore(&self) -> &'static str;
+    /// `Unbroken`
+    fn gift_unbroken(&self) -> &'static str;
+    /// `{uses, plural, =1{One miss preserves} other{Up to {uses} misses preserve}} cadence each hunt. Its timer keeps running.`
+    fn gift_unbroken_effect(&self, uses: i64) -> String;
+    /// `There is no head to lose. Even a wandering hand cannot break the chain at once.`
+    fn gift_unbroken_lore(&self) -> &'static str;
+    /// `The Verdict`
+    fn gift_verdict(&self) -> &'static str;
+    /// `After an unflinching hold, your next in-order strike deals {bonus}% more damage.`
+    fn gift_verdict_effect(&self, bonus: i64) -> String;
+    /// `Judgement begins when the room falls silent. Only the right seal can carry the sentence.`
+    fn gift_verdict_lore(&self) -> &'static str;
+    /// `{name} is part of you now.`
+    fn hunt_absorbed(&self, name: &str) -> String;
+    /// `Ambush`
+    fn hunt_ambush(&self) -> &'static str;
+    /// `+10%`
+    fn hunt_ambush_bonus(&self) -> &'static str;
+    /// `{art} runs deeper: rank {rank} of 3.`
+    fn hunt_art_deepened(&self, art: &str, rank: i64) -> String;
+    /// `Your reaper has learned {art}. In a hunt, pick its mark beside FIRE and fire to throw it.`
+    fn hunt_art_learned(&self, art: &str) -> String;
+    /// `Missed`
+    fn hunt_art_missed(&self) -> &'static str;
+    /// `Raise the blade`
+    fn hunt_begin(&self) -> &'static str;
+    /// `Ward broken`
+    fn hunt_broken(&self) -> &'static str;
+    /// `Down`
+    fn hunt_broken_window(&self) -> &'static str;
+    /// `It burns`
+    fn hunt_burning(&self) -> &'static str;
+    /// `Captured`
+    fn hunt_captured(&self) -> &'static str;
+    /// `Captured`
+    fn hunt_captured_label(&self) -> &'static str;
+    /// `Testing difficulty`
+    fn hunt_difficulty(&self) -> &'static str;
+    /// `Dives {charges}`
+    fn hunt_dives(&self, charges: i64) -> String;
+    /// `Drawing`
+    fn hunt_drawing(&self) -> &'static str;
+    /// Inside FIRE when the pistol has no rounds left.
+    ///
+    /// `Empty`
+    fn hunt_empty(&self) -> &'static str;
+    /// `It was left lying without an orb too often, and got up and ran. It is still out there.`
+    fn hunt_escaped_lapsed(&self) -> &'static str;
+    /// `You flinched until nothing was left to hold it with. It is still out there.`
+    fn hunt_escaped_resolve(&self) -> &'static str;
+    /// `The fight ran too long and the husk found a way out. It is still out there.`
+    fn hunt_escaped_time(&self) -> &'static str;
+    /// `It slipped away`
+    fn hunt_escaped_title(&self) -> &'static str;
+    /// `Feeding`
+    fn hunt_feeding(&self) -> &'static str;
+    /// `Fire`
+    fn hunt_fire(&self) -> &'static str;
+    /// `Fire the {weapon}`
+    fn hunt_fire_semantics(&self, weapon: &str) -> String;
+    /// `Flinched`
+    fn hunt_flinched(&self) -> &'static str;
+    /// `Frozen`
+    fn hunt_frozen(&self) -> &'static str;
+    /// `An excellent capture`
+    fn hunt_grade_excellent(&self) -> &'static str;
+    /// `A great capture`
+    fn hunt_grade_great(&self) -> &'static str;
+    /// `A plain capture`
+    fn hunt_grade_plain(&self) -> &'static str;
+    /// `Blown into the open`
+    fn hunt_gusted(&self) -> &'static str;
+    /// `Unflinching`
+    fn hunt_held_firm(&self) -> &'static str;
+    /// `Ward −{damage}`
+    fn hunt_hit(&self, damage: i64) -> String;
+    /// The figure printed on a blow's tag: the ward it took, with a true minus.
+    ///
+    /// `−{damage}`
+    fn hunt_hit_figure(&self, damage: i64) -> String;
+    /// `Seal ×2 · ward −{damage}`
+    fn hunt_hit_seal(&self, damage: i64) -> String;
+    /// The chip under a blow's tag when it struck an open seal. It gives no multiplier, which a shatter or a perk can raise past two.
+    ///
+    /// `Seal`
+    fn hunt_hit_seal_chip(&self) -> &'static str;
+    /// `When its ring turns gold, hold ORB and let go as the ring closes on it. That is the capture.`
+    fn hunt_how_capture(&self) -> &'static str;
+    /// `When its ring turns red and it runs at you, swing the phone hard across it.`
+    fn hunt_how_charge(&self) -> &'static str;
+    /// `Keep it in the crosshair and press FIRE. A lit seal takes twice the harm. Keep the crosshair on a jumping husk so its seals open as it lands.`
+    fn hunt_how_fire(&self) -> &'static str;
+    /// `When its ring turns amber, freeze. Do not move and do not fire.`
+    fn hunt_how_hold(&self) -> &'static str;
+    /// `Trace its sigil: rest the ring on each light in turn until it catches.`
+    fn hunt_how_sigil(&self) -> &'static str;
+    /// `Find it and hold the crosshair on it, still, to ambush it.`
+    fn hunt_how_stalk(&self) -> &'static str;
+    /// `How a hunt runs`
+    fn hunt_how_title(&self) -> &'static str;
+    /// `Tap a weapon's mark to draw it: the pistol, the bone knife, your class weapon or your art.`
+    fn hunt_how_weapons(&self) -> &'static str;
+    /// `In reach`
+    fn hunt_in_reach(&self) -> &'static str;
+    /// `Jammed`
+    fn hunt_jammed(&self) -> &'static str;
+    /// `Lower the blade`
+    fn hunt_leave(&self) -> &'static str;
+    /// `Lost`
+    fn hunt_lost_label(&self) -> &'static str;
+    /// `Miss · keep it in the crosshair`
+    fn hunt_missed(&self) -> &'static str;
+    /// `Steady`
+    fn hunt_motion_steady(&self) -> &'static str;
+    /// `Ease your movement`
+    fn hunt_motion_unsteady(&self) -> &'static str;
+    /// `It sees you`
+    fn hunt_noticed(&self) -> &'static str;
+    /// `Orb`
+    fn hunt_orb(&self) -> &'static str;
+    /// `It holds its breath`
+    fn hunt_orb_breath(&self) -> &'static str;
+    /// `It broke free`
+    fn hunt_orb_broke_free(&self) -> &'static str;
+    /// `It is drawn in`
+    fn hunt_orb_drawing(&self) -> &'static str;
+    /// `The orb falls`
+    fn hunt_orb_falling(&self) -> &'static str;
+    /// `The orb is away`
+    fn hunt_orb_flight(&self) -> &'static str;
+    /// `In flight`
+    fn hunt_orb_in_flight(&self) -> &'static str;
+    /// `Need {cost} soul`
+    fn hunt_orb_low_soul(&self, cost: i64) -> String;
+    /// `The orb missed`
+    fn hunt_orb_missed(&self) -> &'static str;
+    /// `Not now`
+    fn hunt_orb_not_fighting(&self) -> &'static str;
+    /// `Weaken it first`
+    fn hunt_orb_not_weakened(&self) -> &'static str;
+    /// `{soul} / {cost}`
+    fn hunt_orb_progress(&self, soul: i64, cost: i64) -> String;
+    /// `Pulse {pulse} of three`
+    fn hunt_orb_pulse(&self, pulse: i64) -> String;
+    /// Over ORB when an orb can be thrown.
+    ///
+    /// `Hold to throw`
+    fn hunt_orb_ready(&self) -> &'static str;
+    /// `Release ORB, then press and hold it again to resume your throw.`
+    fn hunt_orb_resume(&self) -> &'static str;
+    /// `Orb, {soul} soul. Hold to ready it and let go to throw.`
+    fn hunt_orb_semantics(&self, soul: i64) -> String;
+    /// `Out of reach`
+    fn hunt_out_of_reach(&self) -> &'static str;
+    /// `Turned aside`
+    fn hunt_parried(&self) -> &'static str;
+    /// `Hunt this stray again`
+    fn hunt_practice_again(&self) -> &'static str;
+    /// `Longest run of hits`
+    fn hunt_practice_cadence(&self) -> &'static str;
+    /// `Ordinary stray`
+    fn hunt_practice_choice_stray(&self) -> &'static str;
+    /// `Practice opponent`
+    fn hunt_practice_choose(&self) -> &'static str;
+    /// `A stray, so nothing was gained and nothing was owed.`
+    fn hunt_practice_done(&self) -> &'static str;
+    /// `Practice against {project} on {chain}: a simulated {kind}, with no wallet`
+    fn hunt_practice_guest_action(
+        &self,
+        project: &str,
+        chain: &str,
+        kind: &str,
+    ) -> String;
+    /// `Hunt {project} on {chain} again`
+    fn hunt_practice_guest_again(&self, project: &str, chain: &str) -> String;
+    /// `The stand-in was dispersed. Nothing was gained, and no wallet was used.`
+    fn hunt_practice_guest_done(&self) -> &'static str;
+    /// `{project} on {chain} · simulated {kind}`
+    fn hunt_practice_guest_identity(
+        &self,
+        project: &str,
+        chain: &str,
+        kind: &str,
+    ) -> String;
+    /// `A guest, for practice`
+    fn hunt_practice_guest_label(&self) -> &'static str;
+    /// `{project} · {chain}`
+    fn hunt_practice_guest_name(&self, project: &str, chain: &str) -> String;
+    /// `A simulated {kind}. No wallet, no rewards.`
+    fn hunt_practice_guest_note(&self, kind: &str) -> String;
+    /// `Unbroken holds`
+    fn hunt_practice_holds(&self) -> &'static str;
+    /// `A stray is close. Rest the ring on the light and the stray will show itself.`
+    fn hunt_practice_how(&self) -> &'static str;
+    /// `aerial bird`
+    fn hunt_practice_kind_air(&self) -> &'static str;
+    /// `ground robot`
+    fn hunt_practice_kind_ground(&self) -> &'static str;
+    /// `A stray, for practice`
+    fn hunt_practice_label(&self) -> &'static str;
+    /// `Charges turned aside`
+    fn hunt_practice_parries(&self) -> &'static str;
+    /// `MekaVerse is the ground robot; Chikn is the aerial bird. Both are simulated, with no wallet and no rewards.`
+    fn hunt_practice_stray_note(&self) -> &'static str;
+    /// `It is down. Throw an orb.`
+    fn hunt_prompt_broken(&self) -> &'static str;
+    /// `The orb holds it. Wait.`
+    fn hunt_prompt_capture(&self) -> &'static str;
+    /// `It is coming. Swing across it.`
+    fn hunt_prompt_charge(&self) -> &'static str;
+    /// `Keep it in the crosshair and fire.`
+    fn hunt_prompt_fire(&self) -> &'static str;
+    /// `It is behind something. Wait for it, or throw.`
+    fn hunt_prompt_hidden(&self) -> &'static str;
+    /// `Do not flinch`
+    fn hunt_prompt_hold(&self) -> &'static str;
+    /// `It is weak, but you need more soul. Keep hitting it.`
+    fn hunt_prompt_low_soul(&self) -> &'static str;
+    /// `It is up out of reach. Shoot what shows.`
+    fn hunt_prompt_perched(&self) -> &'static str;
+    /// `Fire at the lit seals.`
+    fn hunt_prompt_seals(&self) -> &'static str;
+    /// `Turn slowly. It has not seen you.`
+    fn hunt_prompt_stalk(&self) -> &'static str;
+    /// `Drag to look around. Move slowly: it has not seen you.`
+    fn hunt_prompt_stalk_drag(&self) -> &'static str;
+    /// `Hold steady on it.`
+    fn hunt_prompt_steady(&self) -> &'static str;
+    /// `It is stunned. Dive in with the knife.`
+    fn hunt_prompt_stunned(&self) -> &'static str;
+    /// `It is weak. Hold ORB, let go as the ring closes.`
+    fn hunt_prompt_throw(&self) -> &'static str;
+    /// `Slow down. It can feel you moving.`
+    fn hunt_prompt_too_fast(&self) -> &'static str;
+    /// `Track the jump to open seals.`
+    fn hunt_prompt_track_leap(&self) -> &'static str;
+    /// `It is drawing breath.`
+    fn hunt_prompt_windup(&self) -> &'static str;
+    /// `Receipt`
+    fn hunt_receipt(&self) -> &'static str;
+    /// `Burned by your wallet`
+    fn hunt_receipt_cluster(&self) -> &'static str;
+    /// `Signed by the keeper`
+    fn hunt_receipt_signed(&self) -> &'static str;
+    /// `Burned on the simnet`
+    fn hunt_receipt_simnet(&self) -> &'static str;
+    /// `Unsigned, played offline`
+    fn hunt_receipt_unsigned(&self) -> &'static str;
+    /// `It gathers itself`
+    fn hunt_recovered(&self) -> &'static str;
+    /// `Now`
+    fn hunt_reload_now(&self) -> &'static str;
+    /// `Reloading`
+    fn hunt_reloading(&self) -> &'static str;
+    /// `Resolve {left} of {most}`
+    fn hunt_resolve_of(&self, left: i64, most: i64) -> String;
+    /// `Retreat`
+    fn hunt_retreat(&self) -> &'static str;
+    /// `Red · swing to parry`
+    fn hunt_ring_charging(&self) -> &'static str;
+    /// `Amber · hold still`
+    fn hunt_ring_drawing_breath(&self) -> &'static str;
+    /// `{rounds} / {magazine}`
+    fn hunt_rounds(&self, rounds: i64, magazine: i64) -> String;
+    /// Inside FIRE: rounds left in a magazine an active reload made hit harder.
+    ///
+    /// `{rounds} / {magazine} · boosted`
+    fn hunt_rounds_boosted(&self, rounds: i64, magazine: i64) -> String;
+    /// `Stand still to hunt, and stay aware of what is around you. You only need to turn on the spot.`
+    fn hunt_safety(&self) -> &'static str;
+    /// `{seconds}s`
+    fn hunt_seconds(&self, seconds: i64) -> String;
+    /// `Your hunt is recorded, but the keeper did not answer. Try again to settle it, or lower the blade to leave.`
+    fn hunt_settle_failed_body(&self) -> &'static str;
+    /// `The reckoning could not land`
+    fn hunt_settle_failed_title(&self) -> &'static str;
+    /// `Shattered`
+    fn hunt_shattered(&self) -> &'static str;
+    /// Beside the crosshair when a press now would strike an open seal.
+    ///
+    /// `Seal · twice the harm`
+    fn hunt_sight_seal(&self) -> &'static str;
+    /// Beside the crosshair when the husk is in it but too far for the blade or the class weapon.
+    ///
+    /// `Too far`
+    fn hunt_sight_too_far(&self) -> &'static str;
+    /// `Husk sighted`
+    fn hunt_sighted_label(&self) -> &'static str;
+    /// `Bone knife`
+    fn hunt_slot_knife(&self) -> &'static str;
+    /// `No art`
+    fn hunt_slot_no_art(&self) -> &'static str;
+    /// `Pistol`
+    fn hunt_slot_pistol(&self) -> &'static str;
+    /// `{weapon}, slot {slot}`
+    fn hunt_slot_semantics(&self, weapon: &str, slot: i64) -> String;
+    /// `Return to where you started and hold your phone within reach of that spot.`
+    fn hunt_stance_pause(&self) -> &'static str;
+    /// `Steadfast`
+    fn hunt_steadfast(&self) -> &'static str;
+    /// `It struck you`
+    fn hunt_struck(&self) -> &'static str;
+    /// A lesson, while the pistol reloads: FIRE inside the bright band on the ring round FIRE finishes it early.
+    ///
+    /// `Reload: press FIRE when the ring is in the bright band`
+    fn hunt_teach_band(&self) -> &'static str;
+    /// A lesson: the pistol is empty, and FIRE starts its reload.
+    ///
+    /// `Empty: press FIRE to reload`
+    fn hunt_teach_empty(&self) -> &'static str;
+    /// The first practice hunt's first lesson, on the words slip at the top of the screen. It goes once a blow lands.
+    ///
+    /// `Centre it and press FIRE`
+    fn hunt_teach_fire(&self) -> &'static str;
+    /// A lesson: FIRE before the bright band jammed the reload.
+    ///
+    /// `Too soon, so it jammed. Wait for the bright band`
+    fn hunt_teach_jammed(&self) -> &'static str;
+    /// A lesson, while ORB is held: letting go as the shrinking ring reaches the husk is the best throw.
+    ///
+    /// `Let go of ORB as the ring closes on it`
+    fn hunt_teach_let_go(&self) -> &'static str;
+    /// A lesson: the husk is weak enough for an orb.
+    ///
+    /// `It's weak: hold ORB`
+    fn hunt_teach_orb(&self) -> &'static str;
+    /// `Excellent throw`
+    fn hunt_throw_excellent(&self) -> &'static str;
+    /// `Great throw`
+    fn hunt_throw_great(&self) -> &'static str;
+    /// `Plain throw`
+    fn hunt_throw_plain(&self) -> &'static str;
+    /// `Throws {charges}`
+    fn hunt_throws(&self, charges: i64) -> String;
+    /// `Tracking paused. Hold your phone still and look around until tracking returns.`
+    fn hunt_tracking_pause(&self) -> &'static str;
+    /// `Ward`
+    fn hunt_ward(&self) -> &'static str;
+    /// `This build of the page drew {drawn} strokes and asked for {asked}. {total} have been drawn since the game started.`
+    fn kit_ink(&self, drawn: i64, asked: i64, total: i64) -> String;
+    /// `Every control and mark of the interface, in every state it can be in, on the vigil page. Debug builds only.`
+    fn kit_intro(&self) -> &'static str;
+    /// `Light`
+    fn kit_light(&self) -> &'static str;
+    /// `Second Ink`
+    fn kit_overline(&self) -> &'static str;
+    /// `Keep it`
+    fn kit_sample_cancel(&self) -> &'static str;
+    /// `Haptics`
+    fn kit_sample_checkbox(&self) -> &'static str;
+    /// `The keeper could not be reached.`
+    fn kit_sample_error(&self) -> &'static str;
+    /// `Name`
+    fn kit_sample_field(&self) -> &'static str;
+    /// `A name needs at least one letter.`
+    fn kit_sample_field_error(&self) -> &'static str;
+    /// `Umbra of the Slow Water`
+    fn kit_sample_field_value(&self) -> &'static str;
+    /// `2 nearby`
+    fn kit_sample_nearby(&self) -> &'static str;
+    /// `Go hunting`
+    fn kit_sample_primary(&self) -> &'static str;
+    /// `Night`
+    fn kit_sample_radio(&self) -> &'static str;
+    /// `Needs 40 soul`
+    fn kit_sample_reason(&self) -> &'static str;
+    /// `Resolve 1 of 6`
+    fn kit_sample_resolve(&self) -> &'static str;
+    /// `Back to the sanctum`
+    fn kit_sample_secondary(&self) -> &'static str;
+    /// `Release Penguin #1 into the veil? It becomes a husk, and you will have to hunt it down.`
+    fn kit_sample_sheet(&self) -> &'static str;
+    /// `Sworn to the Ferryman. This light is borrowed.`
+    fn kit_sample_slip(&self) -> &'static str;
+    /// `Loose`
+    fn kit_sample_status(&self) -> &'static str;
+    /// `Steady print`
+    fn kit_sample_switch(&self) -> &'static str;
+    /// `Sub-tabs, chips and stats`
+    fn kit_section_chrome(&self) -> &'static str;
+    /// `Soul dial`
+    fn kit_section_dial(&self) -> &'static str;
+    /// `Fields`
+    fn kit_section_fields(&self) -> &'static str;
+    /// `Ink`
+    fn kit_section_ink(&self) -> &'static str;
+    /// `Lamp`
+    fn kit_section_lamp(&self) -> &'static str;
+    /// `Meter`
+    fn kit_section_meter(&self) -> &'static str;
+    /// `On paper`
+    fn kit_section_paper(&self) -> &'static str;
+    /// `Primary`
+    fn kit_section_primary(&self) -> &'static str;
+    /// `Quiet`
+    fn kit_section_quiet(&self) -> &'static str;
+    /// `Rows`
+    fn kit_section_rows(&self) -> &'static str;
+    /// `Secondary and destructive`
+    fn kit_section_secondary(&self) -> &'static str;
+    /// `Sheet`
+    fn kit_section_sheet(&self) -> &'static str;
+    /// `Slips and notices`
+    fn kit_section_slips(&self) -> &'static str;
+    /// `Stamps and marks`
+    fn kit_section_stamps(&self) -> &'static str;
+    /// `Tabs`
+    fn kit_section_tabs(&self) -> &'static str;
+    /// `Tally`
+    fn kit_section_tally(&self) -> &'static str;
+    /// `Switches, checkboxes and radios`
+    fn kit_section_toggles(&self) -> &'static str;
+    /// `Type`
+    fn kit_section_type(&self) -> &'static str;
+    /// `Active`
+    fn kit_state_active(&self) -> &'static str;
+    /// `Busy`
+    fn kit_state_busy(&self) -> &'static str;
+    /// `Critical, a loss`
+    fn kit_state_critical(&self) -> &'static str;
+    /// `Destructive`
+    fn kit_state_destructive(&self) -> &'static str;
+    /// `Disabled`
+    fn kit_state_disabled(&self) -> &'static str;
+    /// `Draining`
+    fn kit_state_draining(&self) -> &'static str;
+    /// `Empty`
+    fn kit_state_empty(&self) -> &'static str;
+    /// `Entering`
+    fn kit_state_entering(&self) -> &'static str;
+    /// `Error`
+    fn kit_state_error(&self) -> &'static str;
+    /// `Filled`
+    fn kit_state_filled(&self) -> &'static str;
+    /// `Focused`
+    fn kit_state_focused(&self) -> &'static str;
+    /// `Full`
+    fn kit_state_full(&self) -> &'static str;
+    /// `Leaving`
+    fn kit_state_leaving(&self) -> &'static str;
+    /// `The newest in the spot`
+    fn kit_state_newest(&self) -> &'static str;
+    /// `Off`
+    fn kit_state_off(&self) -> &'static str;
+    /// `On`
+    fn kit_state_on(&self) -> &'static str;
+    /// `Open`
+    fn kit_state_open(&self) -> &'static str;
+    /// `Pressed`
+    fn kit_state_pressed(&self) -> &'static str;
+    /// `Ready`
+    fn kit_state_ready(&self) -> &'static str;
+    /// `Rest`
+    fn kit_state_rest(&self) -> &'static str;
+    /// `Under 40`
+    fn kit_state_under(&self) -> &'static str;
+    /// `Critical, a ward`
+    fn kit_state_ward(&self) -> &'static str;
+    /// `Waxing`
+    fn kit_state_waxing(&self) -> &'static str;
+    /// `Status marks`
+    fn kit_status_dot(&self) -> &'static str;
+    /// `The kit`
+    fn kit_title(&self) -> &'static str;
+    /// `The hunt began with an ambush`
+    fn ledger_ambush(&self) -> &'static str;
+    /// `Expected XP for this scenario: {xp}. Anima: {anima}. Expectation uses each rounded reward and its weight.`
+    fn ledger_average(&self, xp: &str, anima: i64) -> String;
+    /// `All eighteen gifts have exercised combat triggers. The committed pacing trials span 1,152 encounters across 72 birth builds and two growth stages. One rare-husk bot scenario exposes large starting differences; it does not establish player enjoyment or balance. Phone playtests must test defensive value, comfort and comprehension.`
+    fn ledger_balance_body(&self) -> &'static str;
+    /// `Evidence before balance claims`
+    fn ledger_balance_title(&self) -> &'static str;
+    /// `Strike from levels alone`
+    fn ledger_base_strike(&self) -> &'static str;
+    /// `Offices are drawn equally. Names, body variants and continuous traits are drawn at birth. Gifts and temperaments are derived from those permanent fields; they are not separate rarity prizes. An omen changes appearance only.`
+    fn ledger_birth_body(&self) -> &'static str;
+    /// `The shuffle`
+    fn ledger_birth_odds(&self) -> &'static str;
+    /// `{name} · {calling}
+    /// {gift} · {temperament} · {omen}`
+    fn ledger_birth_preview(
+        &self,
+        name: &str,
+        calling: &str,
+        gift: &str,
+        temperament: &str,
+        omen: &str,
+    ) -> String;
+    /// `Choose an office`
+    fn ledger_calling(&self) -> &'static str;
+    /// `Chance`
+    fn ledger_chance(&self) -> &'static str;
+    /// `{chance}% · ×{factor} XP · {xp} XP`
+    fn ledger_chance_row(&self, chance: &str, factor: &str, xp: i64) -> String;
+    /// `Current rules · illustrative controls · nothing is saved or traded here.`
+    fn ledger_current(&self) -> &'static str;
+    /// `These are the design decisions behind the implementation, with unresolved choices kept visible. The repository’s research record separates developer evidence from our inferences.`
+    fn ledger_decision_body(&self) -> &'static str;
+    /// `Decisions`
+    fn ledger_decisions(&self) -> &'static str;
+    /// `Why the rules are this way.`
+    fn ledger_design_heading(&self) -> &'static str;
+    /// `Draw an illustrative birth`
+    fn ledger_draw(&self) -> &'static str;
+    /// `An encounter has its own draw`
+    fn ledger_encounter(&self) -> &'static str;
+    /// `A released husk surfaces after {min}–{max} seconds in the prototype. Its seed varies seals, movement and warnings. Retrying that same released husk keeps its encounter seed; a new release receives a new one.`
+    fn ledger_encounter_body(&self, min: i64, max: i64) -> String;
+    /// `What equipment changes`
+    fn ledger_equipment(&self) -> &'static str;
+    /// `Any class can learn another weapon. Weapon temper multiplies strikes; outfits change the silhouette and light. Unlocking a level permits a purchase with earned anima; it does not give the item for free.`
+    fn ledger_equipment_help(&self) -> &'static str;
+    /// `Evolution`
+    fn ledger_evolution(&self) -> &'static str;
+    /// `Feeding varies the speed of XP growth. Skill and remembered practice decide awakenings. The initial system avoids a failed upgrade roll that consumes progress. Permanent random evolution remains undecided.`
+    fn ledger_fair_body(&self) -> &'static str;
+    /// `Luck without an invisible veto`
+    fn ledger_fair_title(&self) -> &'static str;
+    /// `Feeding odds`
+    fn ledger_feeding_odds(&self) -> &'static str;
+    /// `Choose a birth gift`
+    fn ledger_gift(&self) -> &'static str;
+    /// `Capture grade`
+    fn ledger_grade(&self) -> &'static str;
+    /// `A fixed identity makes a reaper recognisable and tradeable. Cosmetic rarity grants no stronger gift. The R1 mapping is permanent; future mappings require a new version.`
+    fn ledger_identity_body(&self) -> &'static str;
+    /// `Birth is a promise`
+    fn ledger_identity_title(&self) -> &'static str;
+    /// `How a reaper becomes itself. Explore the rules in the game today, the role of luck, and the work ahead for an NFT world.`
+    fn ledger_intro(&self) -> &'static str;
+    /// `Reaper level`
+    fn ledger_level(&self) -> &'static str;
+    /// `Level`
+    fn ledger_level_column(&self) -> &'static str;
+    /// `Experience strengthens strikes. An awakening needs both the required level and remembered successful hunts in the gift’s path. Raising a level slider does not earn those memories.`
+    fn ledger_level_help(&self) -> &'static str;
+    /// `Two equally clean absorptions can feed differently. Birth, encounters and feeding use fresh random draws. Once chosen, a draw is recorded so the keeper can check the same hunt and preserve its history.`
+    fn ledger_luck_body(&self) -> &'static str;
+    /// `Chance gives the same hunt a different ending.`
+    fn ledger_luck_heading(&self) -> &'static str;
+    /// `One successful absorption can grant one mark per demonstrated path. Repeated holds in one fight cannot farm marks. Escapes, abandoned hunts, practice and rifts grant no soul memories. Old saves keep their XP and begin with zero remembered deeds.`
+    fn ledger_memory_body(&self) -> &'static str;
+    /// `History means something`
+    fn ledger_memory_title(&self) -> &'static str;
+    /// `First release and age/markets; Core collection and mint process; husk rights and standards; iOS wallet/distribution; store signing; domains, RPC, backups and receipt custody; privacy, retention and deletion; real-phone playtests. Add these before public NFT trading and burning.`
+    fn ledger_needs_body(&self) -> &'static str;
+    /// `Open decisions for the builder`
+    fn ledger_needs_title(&self) -> &'static str;
+    /// `The reaper NFT is the continuing character. Its permanent birth identity stays fixed. Its earned XP, equipment, codex and memories follow that asset to its next owner. A player can hold several reapers; each grows separately. A starter remains non-tradable.`
+    fn ledger_nft_body(&self) -> &'static str;
+    /// `Solana Kit verifies wallet signatures and finalized Metaplex Core ownership. The configured collection and permanent genome contract govern imports. Canonical server records preserve growth on transfer. The real wallet balance is separate from the prototype’s simulated market.`
+    fn ledger_nft_current_body(&self) -> &'static str;
+    /// `Implemented foundation`
+    fn ledger_nft_current_title(&self) -> &'static str;
+    /// `Why growth should be worth keeping`
+    fn ledger_nft_economy(&self) -> &'static str;
+    /// `The value we can design is attachment, distinct play and a legible history. Buying a grown reaper buys its earned progression, so purchasing can confer an advantage. Burned supply does not guarantee demand, liquidity or resale value. No earnings, prices or investment returns are promised.`
+    fn ledger_nft_economy_body(&self) -> &'static str;
+    /// `An NFT with a life, not just a portrait.`
+    fn ledger_nft_heading(&self) -> &'static str;
+    /// `Proposed additions: story passages reacting to remembered deeds, richer cosmetic history, collection-specific encounters and optional cooperative specialisms. A new genome version can introduce future birth rules while preserving existing identities. PvP, token rewards and random mutations are not committed features.`
+    fn ledger_nft_later_body(&self) -> &'static str;
+    /// `Later: a history worth reading`
+    fn ledger_nft_later_title(&self) -> &'static str;
+    /// `Proposed first playable NFT release: support a small set of approved collections and let players bring an NFT they already own. Verify the rights, traits and asset standard. Escrow it before a hunt; confirm a receipt-bound burn before transferable rewards settle. Failed or expired transactions need recovery.`
+    fn ledger_nft_next_body(&self) -> &'static str;
+    /// `Next: bring an owned husk`
+    fn ledger_nft_next_title(&self) -> &'static str;
+    /// `Rifts can give old collections a second shared story. Before rewarding NFT reapers, group combat needs authoritative results and safe locations. New creatures require authored models and collection permission. This phase has no promised date.`
+    fn ledger_nft_rifts_body(&self) -> &'static str;
+    /// `Then: a shared veil`
+    fn ledger_nft_rifts_title(&self) -> &'static str;
+    /// `Real husk purchases are not implemented; a devnet build escrows and burns real demo husks with the player's wallet, and production blocks the simulated substitutes. iOS wallet transport, distribution and production operations still need decisions and engineering.`
+    fn ledger_nft_status(&self) -> &'static str;
+    /// `NFT future`
+    fn ledger_nfts(&self) -> &'static str;
+    /// `Awakenings currently deepen a permanent gift at clear milestones. There are no random permanent mutations in this version. Random evolution is an open product decision; it must be designed and versioned before it changes existing NFTs.`
+    fn ledger_no_mutation(&self) -> &'static str;
+    /// `Cosmetic omen odds`
+    fn ledger_omen_odds(&self) -> &'static str;
+    /// `{chance}% of birth draws`
+    fn ledger_omen_row(&self, chance: &str) -> String;
+    /// `Read the design decisions`
+    fn ledger_open(&self) -> &'static str;
+    /// `Outfit · level {level} · {price} anima`
+    fn ledger_outfit_gate(&self, level: i64, price: i64) -> String;
+    /// `Try remembered hunts`
+    fn ledger_path_marks(&self) -> &'static str;
+    /// `Stillness, a careful ambush, a held shriek and one well-timed orb make the hunt physically different. Gifts strengthen those existing verbs instead of adding a spell bar.`
+    fn ledger_physical_body(&self) -> &'static str;
+    /// `The phone is the blade`
+    fn ledger_physical_title(&self) -> &'static str;
+    /// `XP to the next level is 90 + 55 × (level − 1) + 6 × (level − 1)². Level strikes scale by 1 + {step}% × (level − 1); equipment, completed sets, temperament and triggered gifts then apply their own effects.`
+    fn ledger_progression_formula(&self, step: i64) -> String;
+    /// `Hades connects myth to repeatable builds. Destiny’s shared verbs and Guild Wars 2’s triggered traits informed powers with readable conditions. Disco Elysium informed action-shaped memory. Shadow of War informed persistent identity; Baldur’s Gate 3 informed a birth perspective. Slay the Spire informed testing the numbers with feedback. These are design inferences, not copied systems.`
+    fn ledger_research_body(&self) -> &'static str;
+    /// `Learned from other worlds`
+    fn ledger_research_title(&self) -> &'static str;
+    /// `Roll an illustrative feeding`
+    fn ledger_roll(&self) -> &'static str;
+    /// `Choose a husk and cut, then roll. These are local demonstrations, never a purchase or a reward claim.`
+    fn ledger_roll_empty(&self) -> &'static str;
+    /// `One illustration. The percentages above are the odds; a few draws are not a prediction. Feeding changes XP only. The same successful hunt still earns its demonstrated memory marks.`
+    fn ledger_roll_notice(&self) -> &'static str;
+    /// `{feeding} · {xp} XP · {anima} anima`
+    fn ledger_roll_result(&self, feeding: &str, xp: i64, anima: i64) -> String;
+    /// `Try one successful absorption`
+    fn ledger_scenario(&self) -> &'static str;
+    /// `A completed collection set adds {bonus}% to strikes. Anima belongs to the account; XP, equipment, codex and memories belong to the individual reaper.`
+    fn ledger_set_bonus(&self, bonus: i64) -> String;
+    /// `The interactive values read the shared game rules, not a second calculator. Durable records: docs/gameplay.md; docs/research/reaper-identity-and-growth.md; docs/research/soul-pacing-trials.md; docs/solana.md; docs/launch-readiness.md. The six offices, eighteen gifts and their lore are original Reapers fiction.`
+    fn ledger_sources_body(&self) -> &'static str;
+    /// `Research, code and source of truth`
+    fn ledger_sources_title(&self) -> &'static str;
+    /// `Level strike`
+    fn ledger_strike_column(&self) -> &'static str;
+    /// `Every level, written out`
+    fn ledger_table(&self) -> &'static str;
+    /// `The Book of Becoming`
+    fn ledger_title(&self) -> &'static str;
+    /// `Total XP to reach this level`
+    fn ledger_total_xp(&self) -> &'static str;
+    /// `Temperaments carry a benefit and a cost. The complete current gift, its lore and all three future effects are below.`
+    fn ledger_tradeoff(&self) -> &'static str;
+    /// `Every birth combines an office, one of its three gifts and a temperament. The fixed genome also carries its name, silhouette, colour and aura. Rare cosmetics do not grant stronger powers.`
+    fn ledger_traits(&self) -> &'static str;
+    /// `Who controls the luck?`
+    fn ledger_trust(&self) -> &'static str;
+    /// `Online feeding is drawn once by the keeper after an accepted absorption. The receipt records and signs the outcome. This proves what that keeper signed; it does not prove the keeper chose the seed without bias. Publicly verifiable randomness and a commitment protocol are future work. Offline draws are local and cannot be imported as verified NFT growth.`
+    fn ledger_trust_body(&self) -> &'static str;
+    /// `Weapon temper · level {level} · {price} anima · ×{factor} strike`
+    fn ledger_weapon_gate(&self, level: i64, price: i64, factor: &str) -> String;
+    /// `Total XP`
+    fn ledger_xp_column(&self) -> &'static str;
+    /// `Chaff`
+    fn light_chaff(&self) -> &'static str;
+    /// `Cobalt`
+    fn light_cobalt(&self) -> &'static str;
+    /// `Lantern`
+    fn light_lantern(&self) -> &'static str;
+    /// `Mauve`
+    fn light_mauve(&self) -> &'static str;
+    /// `Verdigris`
+    fn light_verdigris(&self) -> &'static str;
+    /// `Wisp`
+    fn light_wisp(&self) -> &'static str;
+    /// `Waiting for a more precise location. An open view of the sky helps; the husk will stand ahead of you meanwhile.`
+    fn location_inaccurate(&self) -> &'static str;
+    /// `Absolute cinema`
+    fn motion_absolute_cinema(&self) -> &'static str;
+    /// `Anime power charge`
+    fn motion_anime_charge(&self) -> &'static str;
+    /// `Bow`
+    fn motion_bow(&self) -> &'static str;
+    /// `Combat`
+    fn motion_combat(&self) -> &'static str;
+    /// `Walk very slowly`
+    fn motion_creep(&self) -> &'static str;
+    /// `Cry`
+    fn motion_cry(&self) -> &'static str;
+    /// `Phantom dash`
+    fn motion_dash(&self) -> &'static str;
+    /// `Dash left`
+    fn motion_dash_left(&self) -> &'static str;
+    /// `Dash right`
+    fn motion_dash_right(&self) -> &'static str;
+    /// `Dodge left`
+    fn motion_dodge_left(&self) -> &'static str;
+    /// `Dodge right`
+    fn motion_dodge_right(&self) -> &'static str;
+    /// `Recoil in fear`
+    fn motion_fear(&self) -> &'static str;
+    /// `Finishers`
+    fn motion_finisher(&self) -> &'static str;
+    /// `Finisher · Impale`
+    fn motion_finisher_impale(&self) -> &'static str;
+    /// `Finisher · Palm burst`
+    fn motion_finisher_palm(&self) -> &'static str;
+    /// `Finisher · Reaping arc`
+    fn motion_finisher_reap(&self) -> &'static str;
+    /// `Finisher · Soul crush`
+    fn motion_finisher_soul_crush(&self) -> &'static str;
+    /// `Finisher · Rising uppercut`
+    fn motion_finisher_uppercut(&self) -> &'static str;
+    /// `GigaChad stance`
+    fn motion_gigachad(&self) -> &'static str;
+    /// `Idle`
+    fn motion_idle(&self) -> &'static str;
+    /// `Explore walks, glides, reactions, memes and finishers. These are performance previews; they do not change combat or your save.`
+    fn motion_intro(&self) -> &'static str;
+    /// `Jump`
+    fn motion_jump(&self) -> &'static str;
+    /// `Land`
+    fn motion_land(&self) -> &'static str;
+    /// `Laugh`
+    fn motion_laugh(&self) -> &'static str;
+    /// `Looping`
+    fn motion_loop(&self) -> &'static str;
+    /// `Memes`
+    fn motion_meme(&self) -> &'static str;
+    /// `Movement`
+    fn motion_movement(&self) -> &'static str;
+    /// Shown in the studio where the Flutter studio had a timeline and an 'Inspect contact pose' button, which leptoskit_3d cannot honour: it has no seek.
+    ///
+    /// `Clips play on the renderer's own clock here, so the timeline cannot be scrubbed and a contact pose cannot be held. Pausing returns a clip to its first frame; play starts it again.`
+    fn motion_no_seek(&self) -> &'static str;
+    /// `Plays once`
+    fn motion_once(&self) -> &'static str;
+    /// `Parry`
+    fn motion_parry(&self) -> &'static str;
+    /// `Pause animation`
+    fn motion_pause(&self) -> &'static str;
+    /// `Play animation`
+    fn motion_play(&self) -> &'static str;
+    /// `Angry pose`
+    fn motion_rage(&self) -> &'static str;
+    /// `{speed}×`
+    fn motion_rate(&self, speed: &str) -> String;
+    /// `Reactions`
+    fn motion_reaction(&self) -> &'static str;
+    /// `Reduced motion is enabled. Each clip is held at its first frame.`
+    fn motion_reduced_held(&self) -> &'static str;
+    /// `Replay`
+    fn motion_replay(&self) -> &'static str;
+    /// `Run`
+    fn motion_run(&self) -> &'static str;
+    /// `Animation`
+    fn motion_select(&self) -> &'static str;
+    /// `Unbothered shrug`
+    fn motion_shrug(&self) -> &'static str;
+    /// `Sigma chin lift`
+    fn motion_sigma(&self) -> &'static str;
+    /// `Weapon slash`
+    fn motion_slash(&self) -> &'static str;
+    /// `Playback speed`
+    fn motion_speed(&self) -> &'static str;
+    /// `Sprint`
+    fn motion_sprint(&self) -> &'static str;
+    /// `T-pose dominance`
+    fn motion_t_pose(&self) -> &'static str;
+    /// `Weapon thrust`
+    fn motion_thrust(&self) -> &'static str;
+    /// `{seconds} s · {mode}`
+    fn motion_timing(&self, seconds: &str, mode: &str) -> String;
+    /// `Animations · 32 states`
+    fn motion_title(&self) -> &'static str;
+    /// `Weapon stowed for this performance`
+    fn motion_unarmed(&self) -> &'static str;
+    /// `Victory`
+    fn motion_victory(&self) -> &'static str;
+    /// `Walk`
+    fn motion_walk(&self) -> &'static str;
+    /// `Impale needs a spear. Reaping arc needs a scythe or chain whip. Choose a held object in Appearance to try those weapons.`
+    fn motion_weapon_hint(&self) -> &'static str;
+    /// `Primary navigation`
+    fn nav_primary(&self) -> &'static str;
+    /// `The shuffle draws one for you, once. Its class, its face, its light and its name are bound to you from then on. What you make of it is yours.`
+    fn oath_body(&self) -> &'static str;
+    /// `The shuffle has drawn`
+    fn oath_drawn_overline(&self) -> &'static str;
+    /// `Enter the sanctum`
+    fn oath_enter(&self) -> &'static str;
+    /// `Omen`
+    fn oath_omen(&self) -> &'static str;
+    /// `The oath`
+    fn oath_overline(&self) -> &'static str;
+    /// `Class perk`
+    fn oath_perk(&self) -> &'static str;
+    /// `I am bound`
+    fn oath_speak(&self) -> &'static str;
+    /// `You do not choose your reaper.`
+    fn oath_title(&self) -> &'static str;
+    /// `The shuffle turns…`
+    fn oath_turning(&self) -> &'static str;
+    /// `Weapon`
+    fn oath_weapon(&self) -> &'static str;
+    /// `Ashen`
+    fn omen_ashen(&self) -> &'static str;
+    /// `Eclipsed`
+    fn omen_eclipsed(&self) -> &'static str;
+    /// `Gilded`
+    fn omen_gilded(&self) -> &'static str;
+    /// `None`
+    fn omen_none(&self) -> &'static str;
+    /// `Parts of you are simply gone. The light is all that is left.`
+    fn outfit_hollowed_line(&self) -> &'static str;
+    /// `Charred cloth and pitted metal, still smouldering.`
+    fn outfit_scorched_line(&self) -> &'static str;
+    /// `Undyed cloth, rope and wood.`
+    fn outfit_shrouded_line(&self) -> &'static str;
+    /// `Dyed dark, shod in iron, carved with marks.`
+    fn outfit_sworn_line(&self) -> &'static str;
+    /// `Chain`
+    fn perk_chain(&self) -> &'static str;
+    /// `Cadence builds twice as far.`
+    fn perk_chain_line(&self) -> &'static str;
+    /// `Chosen blow`
+    fn perk_chosen_blow(&self) -> &'static str;
+    /// `Hold firm through a shriek and your next hit lands three times as hard.`
+    fn perk_chosen_blow_line(&self) -> &'static str;
+    /// `Cleave`
+    fn perk_cleave(&self) -> &'static str;
+    /// `A hit on an open seal also lands on every other open seal, for two fifths of the blow.`
+    fn perk_cleave_line(&self) -> &'static str;
+    /// `Measure`
+    fn perk_measure(&self) -> &'static str;
+    /// `Seals are numbered. A hit on the one that opened first lands a fifth harder.`
+    fn perk_measure_line(&self) -> &'static str;
+    /// `Steadfast`
+    fn perk_steadfast(&self) -> &'static str;
+    /// `The first flinch of a hunt costs nothing.`
+    fn perk_steadfast_line(&self) -> &'static str;
+    /// `Toll`
+    fn perk_toll(&self) -> &'static str;
+    /// `Each shriek you hold through keeps a broken husk down longer.`
+    fn perk_toll_line(&self) -> &'static str;
+    /// `Point the phone at the stray.`
+    fn practice_find_aim(&self) -> &'static str;
+    /// `Lower the phone until the stray is in view.`
+    fn practice_find_down(&self) -> &'static str;
+    /// `Turn left until the stray is in view.`
+    fn practice_find_left(&self) -> &'static str;
+    /// `Hold the phone level and the stray will show.`
+    fn practice_find_level(&self) -> &'static str;
+    /// `Turn right until the stray is in view.`
+    fn practice_find_right(&self) -> &'static str;
+    /// `Raise the phone until the stray is in view.`
+    fn practice_find_up(&self) -> &'static str;
+    /// `Bring the ring onto the light.`
+    fn practice_scan_aim(&self) -> &'static str;
+    /// `Hold still. It is coming.`
+    fn practice_scan_hold(&self) -> &'static str;
+    /// `Frame a clear table edge and the floor, tilt down slightly, and hold still.`
+    fn practice_scan_room(&self) -> &'static str;
+    /// `Finding where you face. Point the phone at the room ahead.`
+    fn practice_scan_starting(&self) -> &'static str;
+    /// `The stray is close.`
+    fn practice_scan_title(&self) -> &'static str;
+    /// `Allow the camera in the prompt so the depth bench can read the room.`
+    fn probe_camera_prompt(&self) -> &'static str;
+    /// `Allow Camera for Reapers in your phone's Settings, then return to the bench.`
+    fn probe_camera_settings(&self) -> &'static str;
+    /// `Depth`
+    fn probe_depth(&self) -> &'static str;
+    /// `measured`
+    fn probe_depth_measured(&self) -> &'static str;
+    /// `none`
+    fn probe_depth_none(&self) -> &'static str;
+    /// `Facing`
+    fn probe_facing(&self) -> &'static str;
+    /// `{yaw}° right, {pitch}° up, turning {speed} rad/s`
+    fn probe_facing_value(&self, yaw: &str, pitch: &str, speed: &str) -> String;
+    /// `Floor below`
+    fn probe_floor(&self) -> &'static str;
+    /// `no floor plane yet`
+    fn probe_floor_none(&self) -> &'static str;
+    /// `{metres} m`
+    fn probe_floor_value(&self, metres: &str) -> String;
+    /// `Following`
+    fn probe_following(&self) -> &'static str;
+    /// `Start to follow the platform.`
+    fn probe_idle(&self) -> &'static str;
+    /// `What the platform's AR measures of the room: the hunt's grid of rays, cast against its depth once a second.`
+    fn probe_intro(&self) -> &'static str;
+    /// `Last look`
+    fn probe_last_look(&self) -> &'static str;
+    /// `{hits} of {total} rays hit, in {millis} ms`
+    fn probe_last_look_value(&self, hits: i64, total: i64, millis: i64) -> String;
+    /// `Lens`
+    fn probe_lens(&self) -> &'static str;
+    /// `not reported`
+    fn probe_lens_none(&self) -> &'static str;
+    /// `{degrees}° tall`
+    fn probe_lens_value(&self, degrees: &str) -> String;
+    /// `{columns} by {rows} rays`
+    fn probe_rays_label(&self, columns: i64, rows: i64) -> String;
+    /// `Start`
+    fn probe_start(&self) -> &'static str;
+    /// `Stop`
+    fn probe_stop(&self) -> &'static str;
+    /// `Depth bench`
+    fn probe_title(&self) -> &'static str;
+    /// `nothing: a finger would steer`
+    fn probe_track_drag(&self) -> &'static str;
+    /// `the rotation sensor (turns, no position)`
+    fn probe_track_turning(&self) -> &'static str;
+    /// `the platform's AR (camera and position)`
+    fn probe_track_world(&self) -> &'static str;
+    /// `No look yet: it needs a phone whose AR measures depth (ARKit on LiDAR iPhones, ARCore's Depth API).`
+    fn probe_waiting(&self) -> &'static str;
+    /// `Common`
+    fn rarity_common(&self) -> &'static str;
+    /// `Epic`
+    fn rarity_epic(&self) -> &'static str;
+    /// `Rare`
+    fn rarity_rare(&self) -> &'static str;
+    /// `Uncommon`
+    fn rarity_uncommon(&self) -> &'static str;
+    /// `You already hold that, or have absorbed it.`
+    fn refusal_already_held(&self) -> &'static str;
+    /// `You already own that.`
+    fn refusal_already_owned(&self) -> &'static str;
+    /// `Reaper NFT trading is waiting for the collection to open.`
+    fn refusal_chain_unconfigured(&self) -> &'static str;
+    /// `The record of that hunt does not hold up.`
+    fn refusal_hunt_unproven(&self) -> &'static str;
+    /// `The hunt rules have changed. Update Reapers before trying another hunt.`
+    fn refusal_hunt_version_unsupported(&self) -> &'static str;
+    /// `You have not gathered enough anima.`
+    fn refusal_insufficient_anima(&self) -> &'static str;
+    /// `Your wallet does not hold enough SOL.`
+    fn refusal_insufficient_funds(&self) -> &'static str;
+    /// `Your reaper is not strong enough yet.`
+    fn refusal_level_too_low(&self) -> &'static str;
+    /// `NFT hunting hasn’t opened here yet. You can practise with your reaper.`
+    fn refusal_market_unavailable(&self) -> &'static str;
+    /// `This rift only answers a reaper who carries one of its dead. Absorb an NFT from its collection first.`
+    fn refusal_not_attuned(&self) -> &'static str;
+    /// `That is not in your vault.`
+    fn refusal_not_in_vault(&self) -> &'static str;
+    /// `The market does not list that.`
+    fn refusal_not_listed(&self) -> &'static str;
+    /// `You have not bought that.`
+    fn refusal_not_owned(&self) -> &'static str;
+    /// `That husk has not surfaced yet.`
+    fn refusal_not_surfaced(&self) -> &'static str;
+    /// `You are already bound. The oath is taken once.`
+    fn refusal_oath_already_taken(&self) -> &'static str;
+    /// `Only the oathbound may do that.`
+    fn refusal_oath_required(&self) -> &'static str;
+    /// `Finish your loose hunts before switching reapers.`
+    fn refusal_reaper_busy(&self) -> &'static str;
+    /// `NFT reapers can hunt solo. Rifts will open once their results can be verified.`
+    fn refusal_rift_unproven(&self) -> &'static str;
+    /// `Your reaper roster is full. Transfer an NFT before importing another.`
+    fn refusal_roster_full(&self) -> &'static str;
+    /// `That husk is no longer loose.`
+    fn refusal_unknown_sighting(&self) -> &'static str;
+    /// `Three husks are already loose. Bring one in first.`
+    fn refusal_veil_crowded(&self) -> &'static str;
+    /// `The wallet proof could not be verified. Connect your wallet again.`
+    fn refusal_wallet_unproven(&self) -> &'static str;
+    /// `Begins in {seconds}`
+    fn rift_begins(&self, seconds: i64) -> String;
+    /// `You were cast out. The circle fights on.`
+    fn rift_cast_out(&self) -> &'static str;
+    /// `The circle`
+    fn rift_circle(&self) -> &'static str;
+    /// `Your cut is made. Hold for the circle.`
+    fn rift_cut_made(&self) -> &'static str;
+    /// `The cut got away from you. Hold for the circle.`
+    fn rift_cut_missed(&self) -> &'static str;
+    /// `Cuts {made} of {needed}`
+    fn rift_cuts(&self, made: i64, needed: i64) -> String;
+    /// `Finding the rift…`
+    fn rift_entering(&self) -> &'static str;
+    /// `The circle could not close it this time. Nothing was lost but the chance.`
+    fn rift_failed_body(&self) -> &'static str;
+    /// `The rift stays open`
+    fn rift_failed_title(&self) -> &'static str;
+    /// `Finding where you stand, so the rift can take its place.`
+    fn rift_finding(&self) -> &'static str;
+    /// `Rift`
+    fn rift_label(&self) -> &'static str;
+    /// `Leave the circle`
+    fn rift_leave(&self) -> &'static str;
+    /// `The way to it closed: {reason}`
+    fn rift_lost_body(&self, reason: &str) -> String;
+    /// `The rift is gone`
+    fn rift_lost_title(&self) -> &'static str;
+    /// `Cast out`
+    fn rift_member_cast_out(&self) -> &'static str;
+    /// `Cut`
+    fn rift_member_cut(&self) -> &'static str;
+    /// `This phone has no compass to say which way the rift lies, so it stands dead ahead of you.`
+    fn rift_no_compass(&self) -> &'static str;
+    /// `{ready} of {total} ready`
+    fn rift_ready_count(&self, ready: i64, total: i64) -> String;
+    /// `{site} is quiet again.`
+    fn rift_sealed_body(&self, site: &str) -> String;
+    /// `The rift is shut`
+    fn rift_sealed_title(&self) -> &'static str;
+    /// `{name} · {identity}`
+    fn rift_seat_identity(&self, name: &str, identity: &str) -> String;
+    /// `Ready`
+    fn rift_seat_ready(&self) -> &'static str;
+    /// `Shade`
+    fn rift_seat_shade(&self) -> &'static str;
+    /// `Arriving`
+    fn rift_seat_waiting(&self) -> &'static str;
+    /// `You`
+    fn rift_seat_you(&self) -> &'static str;
+    /// `Stand ready`
+    fn rift_stand_ready(&self) -> &'static str;
+    /// `This phone cannot say where it is, so the rift stands dead ahead of you.`
+    fn rift_unplaced(&self) -> &'static str;
+    /// `Waiting for the circle`
+    fn rift_waiting(&self) -> &'static str;
+    /// `Absorb one of the {collection} and it will open for you.`
+    fn rifts_attune(&self, collection: &str) -> String;
+    /// `{open} of {total} attuned`
+    fn rifts_attuned_count(&self, open: i64, total: i64) -> String;
+    /// `No collection needed`
+    fn rifts_demo_detail(&self) -> &'static str;
+    /// `Demo build. Every reaper who joins this site on this server fights the same enemy. Empty seats become shades. It is development only: rewards stay in the simulated economy and nothing is paid on a chain.`
+    fn rifts_demo_note(&self) -> &'static str;
+    /// `Join the demo circle`
+    fn rifts_demo_open(&self) -> &'static str;
+    /// `How rifts work`
+    fn rifts_how_title(&self) -> &'static str;
+    /// `A rift takes a circle of four. Absorb one husk of a collection to open its site.`
+    fn rifts_lead(&self) -> &'static str;
+    /// `Location helps your circle face the same husk, only while a rift is open and on screen. Online play shares your latest reading, never a trail. It is optional.`
+    fn rifts_location_note(&self) -> &'static str;
+    /// `Enter`
+    fn rifts_open(&self) -> &'static str;
+    /// `Rifts`
+    fn rifts_overline(&self) -> &'static str;
+    /// `{city} · {collection}`
+    fn rifts_site(&self, city: &str, collection: &str) -> String;
+    /// `A rift takes a circle of four. Stand at its site and it is there. Anywhere else, it takes its place 25 metres in front of the first reaper to arrive, and everyone who joins sees it in that same spot. Shades take the places nobody else does.`
+    fn rifts_stand_in(&self) -> &'static str;
+    /// `Some husks are too much for one reaper.`
+    fn rifts_title(&self) -> &'static str;
+    /// `Hunting tonight`
+    fn roster_active(&self) -> &'static str;
+    /// `Enter a valid Solana address.`
+    fn roster_address_invalid(&self) -> &'static str;
+    /// `Reaper NFT address`
+    fn roster_asset(&self) -> &'static str;
+    /// `Wallet SOL`
+    fn roster_balance(&self) -> &'static str;
+    /// `Find another reaper`
+    fn roster_buy(&self) -> &'static str;
+    /// `Buy from the collection’s marketplace, then import your NFT here. Your wallet handles payment.`
+    fn roster_buy_help(&self) -> &'static str;
+    /// `Connect Solana wallet`
+    fn roster_connect(&self) -> &'static str;
+    /// `Import owned reaper`
+    fn roster_import(&self) -> &'static str;
+    /// `Paste the address of a Reapers NFT already owned by your linked wallet.`
+    fn roster_import_help(&self) -> &'static str;
+    /// `Choose who hunts tonight. Every reaper carries its own growth.`
+    fn roster_intro(&self) -> &'static str;
+    /// `{calling} · {light}`
+    fn roster_light(&self, calling: &str, light: &str) -> String;
+    /// `Connecting proves control of your wallet. It does not spend SOL or transfer an NFT.`
+    fn roster_link_help(&self) -> &'static str;
+    /// `Link your wallet before importing an NFT.`
+    fn roster_link_required(&self) -> &'static str;
+    /// `Linked wallet`
+    fn roster_linked(&self) -> &'static str;
+    /// `Network`
+    fn roster_network(&self) -> &'static str;
+    /// `Solana NFT`
+    fn roster_nft(&self) -> &'static str;
+    /// `NFT ownership needs the online keeper. You can explore specimens in the studio while playing offline.`
+    fn roster_offline(&self) -> &'static str;
+    /// `Roster`
+    fn roster_overline(&self) -> &'static str;
+    /// `Refresh ownership`
+    fn roster_refresh(&self) -> &'static str;
+    /// `This is a simnet build. Your wallet is a burner made on this phone, and nothing is sent to a cluster. Every purchase, release and burn is in the simnet ledger.`
+    fn roster_simnet(&self) -> &'static str;
+    /// `Oathbound · not tradable`
+    fn roster_starter(&self) -> &'static str;
+    /// `Your reapers`
+    fn roster_title(&self) -> &'static str;
+    /// `NFT imports are unavailable until a reaper collection is configured. Your starter remains yours.`
+    fn roster_unconfigured(&self) -> &'static str;
+    /// `Connect on an Android phone with a Solana wallet installed, or in a browser with a Solana wallet extension.`
+    fn roster_wallet_unsupported(&self) -> &'static str;
+    /// `Armory`
+    fn sanctum_armory(&self) -> &'static str;
+    /// `Codex`
+    fn sanctum_codex(&self) -> &'static str;
+    /// `Colophon`
+    fn sanctum_colophon(&self) -> &'static str;
+    /// `Music, sound effects and credits`
+    fn sanctum_colophon_detail(&self) -> &'static str;
+    /// `Go hunting`
+    fn sanctum_go_hunting(&self) -> &'static str;
+    /// `Level {level} · the lamp is full`
+    fn sanctum_lamp_full(&self, level: &str) -> String;
+    /// `{earned}/{needed} XP to {level} · the lamp is waxing`
+    fn sanctum_lamp_waxing(&self, earned: i64, needed: i64, level: &str) -> String;
+    /// `Loose in the veil`
+    fn sanctum_loose(&self) -> &'static str;
+    /// `{first} is loose in the veil.`
+    fn sanctum_loose_one(&self, first: &str) -> String;
+    /// `Release an NFT from your vault`
+    fn sanctum_loose_slot(&self) -> &'static str;
+    /// `{first}, {second} and {third} are loose in the veil.`
+    fn sanctum_loose_three(&self, first: &str, second: &str, third: &str) -> String;
+    /// `{first} and {second} are loose in the veil.`
+    fn sanctum_loose_two(&self, first: &str, second: &str) -> String;
+    /// `{count} nearby`
+    fn sanctum_nearby(&self, count: i64) -> String;
+    /// `Nothing is loose. Release an NFT from your vault to hunt it.`
+    fn sanctum_nothing_loose(&self) -> &'static str;
+    /// `Sanctum`
+    fn sanctum_overline(&self) -> &'static str;
+    /// `Practice hunt`
+    fn sanctum_practice(&self) -> &'static str;
+    /// `A stray`
+    fn sanctum_practice_detail(&self) -> &'static str;
+    /// `Rifts`
+    fn sanctum_rifts(&self) -> &'static str;
+    /// `{count, plural, =1{1 reaper} other{{count} reapers}}`
+    fn sanctum_roster(&self, count: i64) -> String;
+    /// `Husk sighted: {name}`
+    fn sanctum_sighted_banner(&self, name: &str) -> String;
+    /// `Simnet ledger`
+    fn sanctum_simnet(&self) -> &'static str;
+    /// `{count, plural, =1{1 transaction} other{{count} transactions}}`
+    fn sanctum_simnet_detail(&self, count: i64) -> String;
+    /// `Capture`
+    fn sanctum_stat_capture(&self) -> &'static str;
+    /// `Reach`
+    fn sanctum_stat_reach(&self) -> &'static str;
+    /// `Resilience`
+    fn sanctum_stat_resilience(&self) -> &'static str;
+    /// `Strike`
+    fn sanctum_stat_strike(&self) -> &'static str;
+    /// `Reaper studio`
+    fn sanctum_studio(&self) -> &'static str;
+    /// `Explore traits and growth`
+    fn sanctum_studio_detail(&self) -> &'static str;
+    /// `Surfacing in {seconds}s`
+    fn sanctum_surfacing(&self, seconds: i64) -> String;
+    /// `{seconds}s`
+    fn sanctum_surfacing_soon(&self, seconds: i64) -> String;
+    /// `Taken`
+    fn sanctum_taken(&self) -> &'static str;
+    /// `Vault`
+    fn sanctum_vault(&self) -> &'static str;
+    /// `Bring the ring onto the next light.`
+    fn scan_aim(&self) -> &'static str;
+    /// `Drag down to the next light.`
+    fn scan_drag_down(&self) -> &'static str;
+    /// `Drag left to the next light.`
+    fn scan_drag_left(&self) -> &'static str;
+    /// `Drag right to the next light.`
+    fn scan_drag_right(&self) -> &'static str;
+    /// `Drag up to the next light.`
+    fn scan_drag_up(&self) -> &'static str;
+    /// `Floor {metres} m below the phone`
+    fn scan_floor_found(&self, metres: &str) -> String;
+    /// `It is here`
+    fn scan_found(&self) -> &'static str;
+    /// `Hold still. The next light is filling.`
+    fn scan_hold(&self) -> &'static str;
+    /// `Lower the phone to the next light.`
+    fn scan_look_down(&self) -> &'static str;
+    /// `Raise the phone to the next light.`
+    fn scan_look_up(&self) -> &'static str;
+    /// `Hunt anyway`
+    fn scan_skip(&self) -> &'static str;
+    /// `Finding where you face. Keep the phone pointed where you will hunt.`
+    fn scan_starting(&self) -> &'static str;
+    /// `Something is nearby.`
+    fn scan_title(&self) -> &'static str;
+    /// `Turn left to the next light.`
+    fn scan_turn_left(&self) -> &'static str;
+    /// `Turn right to the next light.`
+    fn scan_turn_right(&self) -> &'static str;
+    /// `Hold still. It cannot catch while you move.`
+    fn sigil_steady(&self) -> &'static str;
+    /// `Accounts`
+    fn simnet_accounts(&self) -> &'static str;
+    /// `Addresses`
+    fn simnet_addresses(&self) -> &'static str;
+    /// `A faucet pays an airdrop; it cannot be sent again.`
+    fn simnet_airdrop_cannot_replay(&self) -> &'static str;
+    /// `Amount`
+    fn simnet_amount(&self) -> &'static str;
+    /// `The validator returned an invalid blockhash.`
+    fn simnet_bad_blockhash(&self) -> &'static str;
+    /// `{amount} SOL · simnet`
+    fn simnet_balance(&self, amount: &str) -> String;
+    /// `Burned`
+    fn simnet_burned(&self) -> &'static str;
+    /// `Keep playing`
+    fn simnet_cancel(&self) -> &'static str;
+    /// `Confirmed`
+    fn simnet_confirmed(&self) -> &'static str;
+    /// `Nothing yet. Bind a reaper and the faucet drops your SOL.`
+    fn simnet_empty(&self) -> &'static str;
+    /// `Finalized`
+    fn simnet_finalized(&self) -> &'static str;
+    /// `Airdrop`
+    fn simnet_instruction_airdrop(&self) -> &'static str;
+    /// `Burn`
+    fn simnet_instruction_burn(&self) -> &'static str;
+    /// `Buy`
+    fn simnet_instruction_buy(&self) -> &'static str;
+    /// `Escrow`
+    fn simnet_instruction_escrow(&self) -> &'static str;
+    /// `A pretend devnet that lives on this phone. Every purchase, release and absorption is a transaction signed by a burner wallet made here. Nothing is sent to any cluster, no real SOL moves and no real NFT is touched.`
+    fn simnet_intro(&self) -> &'static str;
+    /// `Local validator`
+    fn simnet_local_rpc(&self) -> &'static str;
+    /// `Airdrop {amount} SOL`
+    fn simnet_local_rpc_airdrop(&self, amount: &str) -> String;
+    /// `A real requestAirdrop against the local validator. It pays the burner wallet there only: the game's own SOL is not changed and nothing goes to a public cluster.`
+    fn simnet_local_rpc_airdrop_body(&self) -> &'static str;
+    /// `Airdropped`
+    fn simnet_local_rpc_airdropped(&self) -> &'static str;
+    /// `Wallet at RPC`
+    fn simnet_local_rpc_balance(&self) -> &'static str;
+    /// `A real Solana RPC, usually Surfpool on this machine. Health, balance and the faucet below are real calls to it. The game's buy, escrow and burn stay demo receipts: no Reapers program is deployed, so those are never broadcast.`
+    fn simnet_local_rpc_body(&self) -> &'static str;
+    /// `Check`
+    fn simnet_local_rpc_check(&self) -> &'static str;
+    /// `Checking…`
+    fn simnet_local_rpc_checking(&self) -> &'static str;
+    /// `The local RPC is not configured: {reason}`
+    fn simnet_local_rpc_config(&self, reason: &str) -> String;
+    /// `RPC`
+    fn simnet_local_rpc_endpoint(&self) -> &'static str;
+    /// `The local RPC failed: {reason}`
+    fn simnet_local_rpc_failure(&self, reason: &str) -> String;
+    /// `Genesis`
+    fn simnet_local_rpc_genesis(&self) -> &'static str;
+    /// `Health`
+    fn simnet_local_rpc_health(&self) -> &'static str;
+    /// `Reachable`
+    fn simnet_local_rpc_healthy(&self) -> &'static str;
+    /// `Airdrop signature`
+    fn simnet_local_rpc_signature(&self) -> &'static str;
+    /// `Unreachable`
+    fn simnet_local_rpc_unreachable(&self) -> &'static str;
+    /// `Simnet · devnet rehearsal`
+    fn simnet_network_name(&self) -> &'static str;
+    /// `Simnet`
+    fn simnet_overline(&self) -> &'static str;
+    /// `Receipt`
+    fn simnet_receipt(&self) -> &'static str;
+    /// `The burn carries the 98-byte receipt the keeper signed. On a real cluster the program asks Solana's Ed25519 program to check it before it burns the NFT. This is that check, run on the phone.`
+    fn simnet_receipt_body(&self) -> &'static str;
+    /// `Ed25519 check fails`
+    fn simnet_receipt_fails(&self) -> &'static str;
+    /// `Ed25519 check passes`
+    fn simnet_receipt_passes(&self) -> &'static str;
+    /// `Start over`
+    fn simnet_reset(&self) -> &'static str;
+    /// `This makes a new burner wallet and a new reaper for the next player. The simnet ledger and everything this reaper has done are forgotten. The offline game's save is not touched.`
+    fn simnet_reset_body(&self) -> &'static str;
+    /// `New wallet`
+    fn simnet_reset_detail(&self) -> &'static str;
+    /// `Escrow`
+    fn simnet_role_escrow(&self) -> &'static str;
+    /// `Faucet`
+    fn simnet_role_faucet(&self) -> &'static str;
+    /// `Receipt key`
+    fn simnet_role_keeper(&self) -> &'static str;
+    /// `Market`
+    fn simnet_role_market(&self) -> &'static str;
+    /// `Mint`
+    fn simnet_role_mint(&self) -> &'static str;
+    /// `Program`
+    fn simnet_role_program(&self) -> &'static str;
+    /// `Wallet`
+    fn simnet_role_wallet(&self) -> &'static str;
+    /// Button in a simnet transaction sheet that signs the transaction again over the local validator's blockhash and sends it there.
+    ///
+    /// `Send to the local validator`
+    fn simnet_send_local(&self) -> &'static str;
+    /// `Sending…`
+    fn simnet_sending(&self) -> &'static str;
+    /// Shown once a transaction sent to the local validator has confirmed.
+    ///
+    /// `Confirmed on the local validator`
+    fn simnet_sent_local(&self) -> &'static str;
+    /// `Signature`
+    fn simnet_signature(&self) -> &'static str;
+    /// `Slot`
+    fn simnet_slot(&self) -> &'static str;
+    /// `Slot {slot}`
+    fn simnet_slot_value(&self, slot: i64) -> String;
+    /// `Status`
+    fn simnet_status(&self) -> &'static str;
+    /// `The chain, rehearsed`
+    fn simnet_title(&self) -> &'static str;
+    /// `Transactions`
+    fn simnet_transactions(&self) -> &'static str;
+    /// `The simnet ledger is only active on simnet builds.`
+    fn simnet_unavailable_body(&self) -> &'static str;
+    /// `Ledger unavailable`
+    fn simnet_unavailable_title(&self) -> &'static str;
+    /// `Burner wallet`
+    fn simnet_wallet(&self) -> &'static str;
+    /// Label of the row in a simnet transaction sheet that shows the signed Solana wire transaction.
+    ///
+    /// `Solana transaction`
+    fn simnet_wire(&self) -> &'static str;
+    /// Shown instead of a wire transaction for an airdrop, which no wallet signs.
+    ///
+    /// `None: a faucet pays an airdrop`
+    fn simnet_wire_none(&self) -> &'static str;
+    /// Size of a signed Solana wire transaction in the simnet explorer.
+    ///
+    /// `{bytes} bytes, signed`
+    fn simnet_wire_value(&self, bytes: i64) -> String;
+    /// `{gift} · {temperament}`
+    fn soul_birth_link(&self, gift: &str, temperament: &str) -> String;
+    /// `Every awakening earned. Your birth gift stays yours.`
+    fn soul_complete(&self) -> &'static str;
+    /// `The soul remembers this hunt: {paths}.`
+    fn soul_deeds_earned(&self, paths: &str) -> String;
+    /// `Try a gift`
+    fn soul_gift_choice(&self) -> &'static str;
+    /// `Your gift is fixed at birth. The way you hunt teaches it to grow. Every reaper keeps its own memories.`
+    fn soul_intro(&self) -> &'static str;
+    /// `What the gift remembers`
+    fn soul_lore(&self) -> &'static str;
+    /// `Hunts remembered`
+    fn soul_marks(&self) -> &'static str;
+    /// `One mark per path per absorption. Escapes and abandoned hunts grant none. Old hunts keep their XP; memories begin with your next hunt.`
+    fn soul_memory_help(&self) -> &'static str;
+    /// `Level {level} · {marks, plural, =1{1 {path} mark} other{{marks} {path} marks}}`
+    fn soul_milestone(&self, level: i64, marks: i64, path: &str) -> String;
+    /// `Next awakening: level {level} and {marks, plural, =1{1 {path} mark} other{{marks} {path} marks}}. You have {earned}.`
+    fn soul_next(&self, level: i64, marks: i64, path: &str, earned: i64) -> String;
+    /// `These memories are an unsaved specimen. Real memories come from the keeper’s replay of your hunts.`
+    fn soul_preview_help(&self) -> &'static str;
+    /// `Preview hunt: {path}`
+    fn soul_preview_mark(&self, path: &str) -> String;
+    /// `Clear specimen memories`
+    fn soul_preview_reset(&self) -> &'static str;
+    /// `Awakening {rank} / {max}`
+    fn soul_rank(&self, rank: i64, max: i64) -> String;
+    /// `Your gift awakened: {gift}, awakening {rank}.`
+    fn soul_rank_earned(&self, gift: &str, rank: i64) -> String;
+    /// `Rhythm`
+    fn soul_rhythm(&self) -> &'static str;
+    /// `Absorb a husk after five landed hits in cadence.`
+    fn soul_rhythm_help(&self) -> &'static str;
+    /// `Stillness`
+    fn soul_stillness(&self) -> &'static str;
+    /// `Absorb a husk after an unflinching hold.`
+    fn soul_stillness_help(&self) -> &'static str;
+    /// `Soul`
+    fn soul_tab(&self) -> &'static str;
+    /// `{name} temperament`
+    fn soul_temperament(&self, name: &str) -> String;
+    /// `The soul remembers`
+    fn soul_title(&self) -> &'static str;
+    /// `Unseen`
+    fn soul_unseen(&self) -> &'static str;
+    /// `Absorb a husk after an ambush.`
+    fn soul_unseen_help(&self) -> &'static str;
+    /// `Opening your books…`
+    fn startup_opening_books(&self) -> &'static str;
+    /// `Your books could not be opened. Try again to recover your place in the veil.`
+    fn startup_unreadable(&self) -> &'static str;
+    /// `Absorb a specimen`
+    fn studio_absorb(&self) -> &'static str;
+    /// `Reaper studio`
+    fn studio_app_title(&self) -> &'static str;
+    /// `Choose a calling, then try its form, clothing and held object. The numbered head, shoulder and robe buttons swap actual model variations.`
+    fn studio_appearance_help(&self) -> &'static str;
+    /// `Aura`
+    fn studio_aura(&self) -> &'static str;
+    /// `Embers`
+    fn studio_aura_embers(&self) -> &'static str;
+    /// `Mist`
+    fn studio_aura_mist(&self) -> &'static str;
+    /// `Motes`
+    fn studio_aura_motes(&self) -> &'static str;
+    /// `Wisps`
+    fn studio_aura_wisps(&self) -> &'static str;
+    /// `Minted birth traits stay fixed. Form, clothing and held-object choices here are unsaved previews. Copy genome includes birth traits only.`
+    fn studio_birth_traits(&self) -> &'static str;
+    /// `Max`
+    fn studio_capped(&self) -> &'static str;
+    /// `{count} absorbed`
+    fn studio_captures(&self, count: i64) -> String;
+    /// `Calling`
+    fn studio_class(&self) -> &'static str;
+    /// `Clothing`
+    fn studio_clothing(&self) -> &'static str;
+    /// `Genome copied`
+    fn studio_copied(&self) -> &'static str;
+    /// `Copy genome`
+    fn studio_copy(&self) -> &'static str;
+    /// `Outfits change the silhouette and light. Weapons change your strikes. In the game, both cost earned anima after reaching their required level.`
+    fn studio_cosmetic(&self) -> &'static str;
+    /// `Strike damage`
+    fn studio_damage(&self) -> &'static str;
+    /// `Drag to turn your reaper`
+    fn studio_drag(&self) -> &'static str;
+    /// `Illustration: a rare husk, a clean cut and fair feeding. Real rewards depend on rarity, cut, ambush and feeding.`
+    fn studio_example(&self) -> &'static str;
+    /// `Face close-up`
+    fn studio_face_closeup(&self) -> &'static str;
+    /// `Form`
+    fn studio_form(&self) -> &'static str;
+    /// `Spirit form floats. Humanoid form walks on grounded legs. These choices are for this preview.`
+    fn studio_form_help(&self) -> &'static str;
+    /// `Full figure`
+    fn studio_full_figure(&self) -> &'static str;
+    /// The heading of the developer's gallery bench (REAPERS_GALLERY), which steps through each calling in each outfit.
+    ///
+    /// `Every reaper, every outfit`
+    fn studio_gallery(&self) -> &'static str;
+    /// `Next`
+    fn studio_gallery_next(&self) -> &'static str;
+    /// `{calling} · {outfit} · {index} of {count}`
+    fn studio_gallery_position(
+        &self,
+        calling: &str,
+        outfit: &str,
+        index: i64,
+        count: i64,
+    ) -> String;
+    /// `Previous`
+    fn studio_gallery_previous(&self) -> &'static str;
+    /// `Gauntness`
+    fn studio_gauntness(&self) -> &'static str;
+    /// `Gaze`
+    fn studio_gaze(&self) -> &'static str;
+    /// Labels the read-only field that shows the specimen's genome code, for copying by hand where the device has no clipboard.
+    ///
+    /// `Genome`
+    fn studio_genome(&self) -> &'static str;
+    /// `Growth`
+    fn studio_growth(&self) -> &'static str;
+    /// `Compared with a new reaper of this calling, carrying its starting weapon. Levels strengthen strikes; they do not widen the capture window.`
+    fn studio_growth_line(&self) -> &'static str;
+    /// `Head / face covering`
+    fn studio_head(&self) -> &'static str;
+    /// `Held object`
+    fn studio_held_object(&self) -> &'static str;
+    /// `Try any object or empty hands. Unarmed reactions temporarily hide it; the Hollow keeps its own skull.`
+    fn studio_hold_help(&self) -> &'static str;
+    /// `Hold an object`
+    fn studio_hold_object(&self) -> &'static str;
+    /// `Humanoid`
+    fn studio_humanoid(&self) -> &'static str;
+    /// `Inspect expression`
+    fn studio_inspect_expression(&self) -> &'static str;
+    /// `Shape a specimen. Explore its growth. Everything here is a preview; your bound reaper stays yours.`
+    fn studio_intro(&self) -> &'static str;
+    /// `Level`
+    fn studio_level(&self) -> &'static str;
+    /// `Level {level}`
+    fn studio_level_value(&self, level: i64) -> String;
+    /// `Long robe`
+    fn studio_long_robe(&self) -> &'static str;
+    /// `Shoulder piece`
+    fn studio_mantle(&self) -> &'static str;
+    /// `This specimen could not be drawn.`
+    fn studio_model_failed(&self) -> &'static str;
+    /// `Each owned reaper grows separately. Anima belongs to you; an NFT reaper’s experience, codex and equipment follow that asset when traded.`
+    fn studio_multiple(&self) -> &'static str;
+    /// `No robe`
+    fn studio_no_robe(&self) -> &'static str;
+    /// `Omen`
+    fn studio_omen(&self) -> &'static str;
+    /// `Outfit`
+    fn studio_outfit(&self) -> &'static str;
+    /// `Colourway`
+    fn studio_palette(&self) -> &'static str;
+    /// `Pause rotation`
+    fn studio_pause(&self) -> &'static str;
+    /// `See full potential`
+    fn studio_potential(&self) -> &'static str;
+    /// `+{xp} XP in this preview`
+    fn studio_reward(&self, xp: i64) -> String;
+    /// `Robe cut`
+    fn studio_robe(&self) -> &'static str;
+    /// `Rotate specimen`
+    fn studio_rotate(&self) -> &'static str;
+    /// `Show shoulder piece`
+    fn studio_show_mantle(&self) -> &'static str;
+    /// `Draw another specimen`
+    fn studio_shuffle(&self) -> &'static str;
+    /// `Spirit`
+    fn studio_spirit(&self) -> &'static str;
+    /// `Stature`
+    fn studio_stature(&self) -> &'static str;
+    /// `Strike growth`
+    fn studio_strength(&self) -> &'static str;
+    /// `+{percent}%`
+    fn studio_stronger(&self, percent: i64) -> String;
+    /// `Tatter`
+    fn studio_tatter(&self) -> &'static str;
+    /// `A life after death.`
+    fn studio_title(&self) -> &'static str;
+    /// `Appearance`
+    fn studio_traits(&self) -> &'static str;
+    /// `Short tunic`
+    fn studio_tunic(&self) -> &'static str;
+    /// `Level {level} · {anima} anima`
+    fn studio_unlock(&self, level: i64, anima: i64) -> String;
+    /// `{number}`
+    fn studio_variant(&self, number: i64) -> String;
+    /// `Weapon temper`
+    fn studio_weapon(&self) -> &'static str;
+    /// `XP`
+    fn studio_xp(&self) -> &'static str;
+    /// `Hollowed`
+    fn temper_hollowed(&self) -> &'static str;
+    /// `Scorched`
+    fn temper_scorched(&self) -> &'static str;
+    /// `Shrouded`
+    fn temper_shrouded(&self) -> &'static str;
+    /// `Sworn`
+    fn temper_sworn(&self) -> &'static str;
+    /// `Hungry`
+    fn temperament_hungry(&self) -> &'static str;
+    /// `Hits deal 8% more damage. You must hold 8% steadier through a shriek.`
+    fn temperament_hungry_help(&self) -> &'static str;
+    /// `Keen`
+    fn temperament_keen(&self) -> &'static str;
+    /// `A wider reach by 0.6°. A broken husk stays down four tenths of a second less.`
+    fn temperament_keen_help(&self) -> &'static str;
+    /// `Patient`
+    fn temperament_patient(&self) -> &'static str;
+    /// `A broken husk stays down half a second longer. Every heavy swing takes two ticks longer.`
+    fn temperament_patient_help(&self) -> &'static str;
+    /// `Stalwart`
+    fn temperament_stalwart(&self) -> &'static str;
+    /// `One more resolve. Hits deal 5% less damage.`
+    fn temperament_stalwart_help(&self) -> &'static str;
+    /// `Take the oath`
+    fn threshold_oath(&self) -> &'static str;
+    /// `Be bound to a reaper`
+    fn threshold_oath_detail(&self) -> &'static str;
+    /// `Walk as a shade`
+    fn threshold_shade(&self) -> &'static str;
+    /// `A practice hunt`
+    fn threshold_shade_detail(&self) -> &'static str;
+    /// `The dead market did not stay dead. What it left behind still drifts between worlds, and someone has to bring it in.`
+    fn threshold_tagline(&self) -> &'static str;
+    /// `Absorbed`
+    fn vault_absorbed(&self) -> &'static str;
+    /// `{absorbed} of {total} absorbed`
+    fn vault_absorbed_count(&self, absorbed: i64, total: i64) -> String;
+    /// `Buy`
+    fn vault_buy(&self) -> &'static str;
+    /// `Husks in your linked wallet are real Core assets on {cluster}. Releasing one is a transaction your wallet signs; absorbing it, the burn.`
+    fn vault_cluster(&self, cluster: &str) -> String;
+    /// `Every listed husk is already yours.`
+    fn vault_empty_market(&self) -> &'static str;
+    /// `You hold nothing yet. Buy from the market or link a wallet.`
+    fn vault_empty_yours(&self) -> &'static str;
+    /// `All`
+    fn vault_filter_all(&self) -> &'static str;
+    /// `Market`
+    fn vault_filter_market(&self) -> &'static str;
+    /// `Yours`
+    fn vault_filter_yours(&self) -> &'static str;
+    /// `Held`
+    fn vault_held(&self) -> &'static str;
+    /// `In escrow`
+    fn vault_in_escrow(&self) -> &'static str;
+    /// `In your wallet`
+    fn vault_in_wallet(&self) -> &'static str;
+    /// `Loose`
+    fn vault_loose(&self) -> &'static str;
+    /// `Loose in the veil. Head straight into the hunt when you are ready.`
+    fn vault_loose_note(&self) -> &'static str;
+    /// `Mint`
+    fn vault_mint(&self) -> &'static str;
+    /// `Vault`
+    fn vault_overline(&self) -> &'static str;
+    /// `Release into the veil`
+    fn vault_release(&self) -> &'static str;
+    /// `Loose it into the veil`
+    fn vault_release_escrowed(&self) -> &'static str;
+    /// `This husk is already in the Reapers program's escrow. Releasing it tells the keeper, and it surfaces in the veil.`
+    fn vault_release_escrowed_note(&self) -> &'static str;
+    /// `Releasing cannot be undone. The NFT becomes a husk, and you will have to hunt it down.`
+    fn vault_release_note(&self) -> &'static str;
+    /// `Release from your wallet`
+    fn vault_release_wallet(&self) -> &'static str;
+    /// `Your wallet signs a transaction that moves this husk into the Reapers program's escrow. Once the cluster has finalized it, the husk is loose in the veil; absorb it, and your wallet signs its burn.`
+    fn vault_release_wallet_note(&self) -> &'static str;
+    /// `A simulated market. No real SOL changes hands and no real NFT is touched. The collections are real ones from Solana's first wave; the creatures are our own models of them, and nothing here is licensed yet.`
+    fn vault_stand_in(&self) -> &'static str;
+    /// `Simulated market — no real SOL or NFTs are touched.`
+    fn vault_stand_in_short(&self) -> &'static str;
+    /// `What you hold, and what is for sale.`
+    fn vault_title(&self) -> &'static str;
+    /// `Ward`
+    fn vault_ward(&self) -> &'static str;
+    /// `Worth`
+    fn vault_worth(&self) -> &'static str;
+    /// `{xp} xp · {anima} anima`
+    fn vault_worth_value(&self, xp: i64, anima: i64) -> String;
+    /// `Axe`
+    fn weapon_axe(&self) -> &'static str;
+    /// `Heavy. Bites the body wherever it lands, seal or not.`
+    fn weapon_axe_trait(&self) -> &'static str;
+    /// `Balance flail`
+    fn weapon_balance_flail(&self) -> &'static str;
+    /// `Bell`
+    fn weapon_bell(&self) -> &'static str;
+    /// `Chain whip`
+    fn weapon_chain_whip(&self) -> &'static str;
+    /// `Greatsword`
+    fn weapon_greatsword(&self) -> &'static str;
+    /// `Heavy. Every blow that lands stops the husk in its tracks for longer.`
+    fn weapon_greatsword_trait(&self) -> &'static str;
+    /// `Lantern pole`
+    fn weapon_lantern_pole(&self) -> &'static str;
+    /// `Scythe`
+    fn weapon_scythe(&self) -> &'static str;
+    /// `Spear`
+    fn weapon_spear(&self) -> &'static str;
 }
 
 /// The `en` messages, from `locales/en.arb`. The template every other locale translates.
 pub struct En;
 
-/// The plural rules of `en`.
-static EN_PLURALS: ::std::sync::LazyLock<::leptoskit_l10n::PluralRules> =
-	::std::sync::LazyLock::new(|| {
-		::leptoskit_l10n::PluralRules::for_locale(&::leptoskit_l10n::__private::locale("en"))
-	});
-
 impl Messages for En {
-	fn app_title(&self) -> &'static str {
-		"Reapers"
-	}
-
-	fn armory_anima(&self, amount: i64) -> String {
-		format!("{amount} anima")
-	}
-
-	fn armory_art_next(&self, count: i64) -> String {
-		if count == 1 {
-			"One more to go deeper".to_owned()
-		} else {
-			format!("{count} more to go deeper")
-		}
-	}
-
-	fn armory_art_note(&self) -> &'static str {
-		"An art is never bought. Your reaper learns it by absorbing the creatures that carry it, and each one it absorbs takes it deeper. In a hunt, pick its mark beside FIRE and fire: it flies at the crosshair."
-	}
-
-	fn armory_art_rank(&self, rank: i64) -> String {
-		format!("Rank {rank} of 3")
-	}
-
-	fn armory_art_ready(&self) -> &'static str {
-		"Ready"
-	}
-
-	fn armory_art_source(&self, creatures: &str) -> String {
-		format!("Carried by {creatures}")
-	}
-
-	fn armory_art_take(&self) -> &'static str {
-		"Make ready"
-	}
-
-	fn armory_art_unlearned(&self) -> &'static str {
-		"Not learned"
-	}
-
-	fn armory_arts(&self) -> &'static str {
-		"Arts"
-	}
-
-	fn armory_buy_action(&self, item: &str, cost: i64) -> String {
-		format!("Buy {item}, {cost} anima")
-	}
-
-	fn armory_free(&self) -> &'static str {
-		"Yours"
-	}
-
-	fn armory_needs_anima(&self, cost: i64) -> String {
-		format!("Needs {cost} anima")
-	}
-
-	fn armory_needs_level(&self, level: &str) -> String {
-		format!("Level {level}")
-	}
-
-	fn armory_outfit_note(&self) -> &'static str {
-		"An outfit changes how your reaper looks, never how it hunts."
-	}
-
-	fn armory_outfits(&self) -> &'static str {
-		"Outfits"
-	}
-
-	fn armory_overline(&self) -> &'static str {
-		"Armory"
-	}
-
-	fn armory_preview_action(&self, item: &str) -> String {
-		format!("Preview {item}")
-	}
-
-	fn armory_previewing(&self, item: &str) -> String {
-		format!("Previewing {item}")
-	}
-
-	fn armory_ready_action(&self, item: &str) -> String {
-		format!("Make {item} ready")
-	}
-
-	fn armory_reset_preview(&self) -> &'static str {
-		"Reset preview"
-	}
-
-	fn armory_strike(&self, value: &str) -> String {
-		format!("Strike ×{value}")
-	}
-
-	fn armory_tempo(&self, value: &str) -> String {
-		format!("{value} strikes a second")
-	}
-
-	fn armory_weapons(&self) -> &'static str {
-		"Weapons"
-	}
-
-	fn armory_wear(&self) -> &'static str {
-		"Wear"
-	}
-
-	fn armory_wear_action(&self, item: &str) -> String {
-		format!("Wear {item}")
-	}
-
-	fn armory_wield(&self) -> &'static str {
-		"Wield"
-	}
-
-	fn armory_wield_action(&self, item: &str) -> String {
-		format!("Wield {item}")
-	}
-
-	fn armory_wielded(&self) -> &'static str {
-		"In hand"
-	}
-
-	fn armory_worn(&self) -> &'static str {
-		"Worn"
-	}
-
-	fn arms_bench(&self) -> &'static str {
-		"Arms bench"
-	}
-
-	fn arms_bench_about(&self) -> &'static str {
-		"The reaper's own arms, weapons and capture orb, played on their own: every motion, every blow, and every end the orb can come to."
-	}
-
-	fn arms_bench_absorbing(&self) -> &'static str {
-		"Absorbing"
-	}
-
-	fn arms_bench_active_reload(&self) -> &'static str {
-		"Active reload"
-	}
-
-	fn arms_bench_behind(&self) -> &'static str {
-		"Behind"
-	}
-
-	fn arms_bench_blow(&self) -> &'static str {
-		"Blow"
-	}
-
-	fn arms_bench_body(&self) -> &'static str {
-		"Body"
-	}
-
-	fn arms_bench_bone_knife(&self) -> &'static str {
-		"Bone knife"
-	}
-
-	fn arms_bench_breath(&self) -> &'static str {
-		"Holding its breath"
-	}
-
-	fn arms_bench_bright(&self) -> &'static str {
-		"Bright room"
-	}
-
-	fn arms_bench_broken(&self, pulse: i64) -> String {
-		format!("Broke out on pulse {pulse}")
-	}
-
-	fn arms_bench_clock(&self) -> &'static str {
-		"Clock"
-	}
-
-	fn arms_bench_dark(&self) -> &'static str {
-		"Dark"
-	}
-
-	fn arms_bench_dive_in(&self) -> &'static str {
-		"Dive in"
-	}
-
-	fn arms_bench_dive_out(&self) -> &'static str {
-		"Dive out"
-	}
-
-	fn arms_bench_doing(&self) -> &'static str {
-		"Doing"
-	}
-
-	fn arms_bench_draw(&self) -> &'static str {
-		"Draw"
-	}
-
-	fn arms_bench_empty(&self) -> &'static str {
-		"Empty"
-	}
-
-	fn arms_bench_falling(&self) -> &'static str {
-		"Falling"
-	}
-
-	fn arms_bench_fire(&self) -> &'static str {
-		"Fire"
-	}
-
-	fn arms_bench_flying(&self) -> &'static str {
-		"Flying"
-	}
-
-	fn arms_bench_full_speed(&self) -> &'static str {
-		"Full speed"
-	}
-
-	fn arms_bench_grave_pistol(&self) -> &'static str {
-		"Grave pistol"
-	}
-
-	fn arms_bench_grey(&self) -> &'static str {
-		"Mid-grey"
-	}
-
-	fn arms_bench_hold(&self) -> &'static str {
-		"Hold"
-	}
-
-	fn arms_bench_idle(&self) -> &'static str {
-		"Rest"
-	}
-
-	fn arms_bench_in_hand(&self) -> &'static str {
-		"In hand"
-	}
-
-	fn arms_bench_jam(&self) -> &'static str {
-		"Jam"
-	}
-
-	fn arms_bench_look_around(&self) -> &'static str {
-		"Look around"
-	}
-
-	fn arms_bench_miss(&self) -> &'static str {
-		"Miss"
-	}
-
-	fn arms_bench_missed(&self) -> &'static str {
-		"Missed"
-	}
-
-	fn arms_bench_motion(&self) -> &'static str {
-		"Motion"
-	}
-
-	fn arms_bench_orb(&self) -> &'static str {
-		"Capture orb"
-	}
-
-	fn arms_bench_orb_breaks(&self, pulse: i64) -> String {
-		format!("Throw: breaks on pulse {pulse}")
-	}
-
-	fn arms_bench_orb_misses(&self) -> &'static str {
-		"Throw: it misses"
-	}
-
-	fn arms_bench_orb_seals(&self) -> &'static str {
-		"Throw: it seals"
-	}
-
-	fn arms_bench_parry(&self) -> &'static str {
-		"Parry"
-	}
-
-	fn arms_bench_pulse(&self, pulse: i64) -> String {
-		format!("Pulse {pulse}")
-	}
-
-	fn arms_bench_quarter_speed(&self) -> &'static str {
-		"Quarter speed"
-	}
-
-	fn arms_bench_raise(&self) -> &'static str {
-		"Raise orb"
-	}
-
-	fn arms_bench_reload(&self) -> &'static str {
-		"Reload"
-	}
-
-	fn arms_bench_scythe(&self) -> &'static str {
-		"Scythe"
-	}
-
-	fn arms_bench_seal(&self) -> &'static str {
-		"Seal"
-	}
-
-	fn arms_bench_sealed(&self) -> &'static str {
-		"Sealed"
-	}
-
-	fn arms_bench_stab(&self) -> &'static str {
-		"Stab"
-	}
-
-	fn arms_bench_step(&self) -> &'static str {
-		"Step a tick"
-	}
-
-	fn arms_bench_strike(&self) -> &'static str {
-		"Strike"
-	}
-
-	fn arms_bench_struck(&self) -> &'static str {
-		"Struck"
-	}
-
-	fn arms_bench_swing(&self) -> &'static str {
-		"Swing"
-	}
-
-	fn arms_bench_throw(&self) -> &'static str {
-		"Throw"
-	}
-
-	fn arms_bench_weapon(&self) -> &'static str {
-		"Weapon"
-	}
-
-	fn art_cinder(&self) -> &'static str {
-		"Cinder"
-	}
-
-	fn art_cinder_line(&self) -> &'static str {
-		"Fire, lobbed. It arcs over whatever a husk hides behind, bursts, and sets it burning. A burning husk runs into the open."
-	}
-
-	fn art_gale(&self) -> &'static str {
-		"Gale"
-	}
-
-	fn art_gale_line(&self) -> &'static str {
-		"Wind. A wide gust that knocks a husk off its ledge or out from behind its cover, turns a charge aside, and stuns it."
-	}
-
-	fn art_rime(&self) -> &'static str {
-		"Rime"
-	}
-
-	fn art_rime_line(&self) -> &'static str {
-		"Ice, thrown straight. It freezes a husk where it stands with every seal in view open, and your next blow shatters it. It breaks on anything in the way."
-	}
-
-	fn camera_allow(&self) -> &'static str {
-		"Allow the camera"
-	}
-
-	fn camera_asking_body(&self) -> &'static str {
-		"Allow the camera in the prompt. Reapers reads your room through it, and the husk hides in what you see."
-	}
-
-	fn camera_asking_title(&self) -> &'static str {
-		"The camera is being asked for"
-	}
-
-	fn camera_blocked_body(&self) -> &'static str {
-		"The phone will not ask again. Open Settings, allow Camera for Reapers, then come back. The hunt keeps looking for it."
-	}
-
-	fn camera_blocked_title(&self) -> &'static str {
-		"The camera is blocked"
-	}
-
-	fn camera_check(&self) -> &'static str {
-		"Check again"
-	}
-
-	fn camera_checking_body(&self) -> &'static str {
-		"Checking what the phone has already decided about the camera. If it does not answer, you can go on without the room's picture."
-	}
-
-	fn camera_checking_title(&self) -> &'static str {
-		"Checking the camera"
-	}
-
-	fn camera_denied_body(&self) -> &'static str {
-		"The hunt reads your room through the camera. Allow it, or go on without the room's picture."
-	}
-
-	fn camera_denied_title(&self) -> &'static str {
-		"The camera is off"
-	}
-
-	fn camera_label(&self) -> &'static str {
-		"Camera"
-	}
-
-	fn camera_restricted_body(&self) -> &'static str {
-		"This device does not allow the camera, and its settings cannot lift that. You can still hunt without the room's picture."
-	}
-
-	fn camera_restricted_title(&self) -> &'static str {
-		"The camera is not allowed"
-	}
-
-	fn camera_settings(&self) -> &'static str {
-		"Open Settings"
-	}
-
-	fn camera_settings_failed(&self) -> &'static str {
-		"Reapers couldn't open Settings. Open your phone's Settings, allow Camera for Reapers, then return and check again."
-	}
-
-	fn camera_unavailable_body(&self) -> &'static str {
-		"Reapers couldn't confirm camera permission. Check again or continue without the room's picture."
-	}
-
-	fn camera_unavailable_title(&self) -> &'static str {
-		"Camera status unavailable"
-	}
-
-	fn camera_waiting_body(&self) -> &'static str {
-		"Allow the camera in Settings, then come back. The hunt keeps looking for it."
-	}
-
-	fn camera_waiting_title(&self) -> &'static str {
-		"Waiting for the camera"
-	}
-
-	fn camera_without(&self) -> &'static str {
-		"Continue without the camera"
-	}
-
-	fn camera_without_detail(&self) -> &'static str {
-		"The room stays dark. The phone's turning and a finger still steer you."
-	}
-
-	fn chain_bad_receipt(&self) -> &'static str {
-		"The keeper's receipt could not be read, so the husk was not burned."
-	}
-
-	fn chain_declined(&self) -> &'static str {
-		"Your wallet did not sign. Nothing was sent."
-	}
-
-	fn chain_devnet(&self) -> &'static str {
-		"Devnet"
-	}
-
-	fn chain_escrow_empty(&self) -> &'static str {
-		"The husk is no longer in escrow."
-	}
-
-	fn chain_explorer(&self) -> &'static str {
-		"Open in Solana Explorer"
-	}
-
-	fn chain_failed_title(&self) -> &'static str {
-		"The chain did not move"
-	}
-
-	fn chain_localnet(&self) -> &'static str {
-		"Localnet"
-	}
-
-	fn chain_no_wallet(&self) -> &'static str {
-		"Connect a Solana wallet first. Your wallet signs every release and every burn."
-	}
-
-	fn chain_not_an_nft(&self) -> &'static str {
-		"That is not a husk the Reapers program accepts."
-	}
-
-	fn chain_not_finalized(&self) -> &'static str {
-		"The transaction was sent but is not final yet. Look at your husks again in a moment before trying again."
-	}
-
-	fn chain_not_owner(&self) -> &'static str {
-		"Your wallet does not own that husk."
-	}
-
-	fn chain_paused(&self) -> &'static str {
-		"Releasing and burning husks are paused for now."
-	}
-
-	fn chain_program_refused(&self) -> &'static str {
-		"The Reapers program refused the transaction. Nothing changed."
-	}
-
-	fn chain_rejected(&self) -> &'static str {
-		"The cluster refused the transaction. Nothing changed."
-	}
-
-	fn chain_unreachable(&self) -> &'static str {
-		"The cluster could not be reached. Try again in a moment."
-	}
-
-	fn chain_wrong_husk(&self) -> &'static str {
-		"The receipt names another husk, so this one was not burned."
-	}
-
-	fn chain_wrong_keeper(&self) -> &'static str {
-		"The receipt was not signed by the keeper the Reapers program trusts, so the husk was not burned."
-	}
-
-	fn chain_wrong_player(&self) -> &'static str {
-		"The receipt is made out to another wallet, so the husk was not burned."
-	}
-
-	fn chain_wrong_wallet(&self) -> &'static str {
-		"Your wallet signed as another account than the one you linked. Nothing was sent."
-	}
-
-	fn class_chooser(&self) -> &'static str {
-		"Chooser"
-	}
-
-	fn class_chooser_line(&self) -> &'static str {
-		"The one who picks who falls, then strikes once."
-	}
-
-	fn class_ferryman(&self) -> &'static str {
-		"Ferryman"
-	}
-
-	fn class_ferryman_line(&self) -> &'static str {
-		"The one who carries the dead across and cannot be moved."
-	}
-
-	fn class_harvester(&self) -> &'static str {
-		"Harvester"
-	}
-
-	fn class_harvester_line(&self) -> &'static str {
-		"The field hand of death, who cuts down many at once."
-	}
-
-	fn class_hollow(&self) -> &'static str {
-		"Hollow"
-	}
-
-	fn class_hollow_line(&self) -> &'static str {
-		"The rider with no head, who has already lost what you fear to lose."
-	}
-
-	fn class_mourner(&self) -> &'static str {
-		"Mourner"
-	}
-
-	fn class_mourner_line(&self) -> &'static str {
-		"The voice that announces a death before it arrives."
-	}
-
-	fn class_weigher(&self) -> &'static str {
-		"Weigher"
-	}
-
-	fn class_weigher_line(&self) -> &'static str {
-		"The judge who measures a spirit before taking it."
-	}
-
-	fn codex_empty(&self) -> &'static str {
-		"Nothing yet. Every husk you capture is written here."
-	}
-
-	fn codex_finish_burn(&self) -> &'static str {
-		"Finish the burn"
-	}
-
-	fn codex_finish_burn_note(&self) -> &'static str {
-		"You reaped this husk, but its burn did not land, so it is still in the Reapers program's escrow. Your wallet signs the same receipt again; nothing is paid twice."
-	}
-
-	fn codex_go_vault(&self) -> &'static str {
-		"Open the vault"
-	}
-
-	fn codex_lost(&self) -> &'static str {
-		"Husks that got away"
-	}
-
-	fn codex_overline(&self) -> &'static str {
-		"Codex"
-	}
-
-	fn codex_set(&self, count: i64, total: i64) -> String {
-		format!("{count} of {total}")
-	}
-
-	fn codex_set_complete(&self) -> &'static str {
-		"Set complete · strike +3%"
-	}
-
-	fn codex_set_progress(&self, remaining: i64) -> String {
-		if remaining == 1 {
-			"1 more completes the set".to_owned()
-		} else {
-			format!("{remaining} more complete the set")
-		}
-	}
-
-	fn codex_title(&self) -> &'static str {
-		"Everything you have absorbed."
-	}
-
-	fn codex_unburned(&self) -> &'static str {
-		"Not yet burned"
-	}
-
-	fn colophon_depth_credit(&self) -> &'static str {
-		"Lihe Yang and others. Released under the Apache License 2.0. It runs on this phone; no picture leaves it."
-	}
-
-	fn colophon_depth_piece(&self) -> &'static str {
-		"Depth Anything V2, small, metric, indoor"
-	}
-
-	fn colophon_effects(&self) -> &'static str {
-		"Sound effects"
-	}
-
-	fn colophon_effects_credit(&self) -> &'static str {
-		"Ben Jaszczak and the Free Firearm Sound Library team; Kenney.nl; rubberduck; SpringySpringo. CC0 1.0."
-	}
-
-	fn colophon_effects_heading(&self) -> &'static str {
-		"Sound effects"
-	}
-
-	fn colophon_effects_piece(&self) -> &'static str {
-		"Firearms, foley and creatures"
-	}
-
-	fn colophon_effects_place(&self) -> &'static str {
-		"On every press and strike"
-	}
-
-	fn colophon_hunt(&self) -> &'static str {
-		"On the hunt"
-	}
-
-	fn colophon_hunt_credit(&self) -> &'static str {
-		"\"Penumbra\" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License. http://creativecommons.org/licenses/by/4.0/"
-	}
-
-	fn colophon_hunt_piece(&self) -> &'static str {
-		"Penumbra"
-	}
-
-	fn colophon_music(&self) -> &'static str {
-		"Music"
-	}
-
-	fn colophon_music_heading(&self) -> &'static str {
-		"Music"
-	}
-
-	fn colophon_music_off(&self) -> &'static str {
-		"Off"
-	}
-
-	fn colophon_music_on(&self) -> &'static str {
-		"On"
-	}
-
-	fn colophon_overline(&self) -> &'static str {
-		"Colophon"
-	}
-
-	fn colophon_rift(&self) -> &'static str {
-		"In a rift"
-	}
-
-	fn colophon_rift_credit(&self) -> &'static str {
-		"\"Oppressive Gloom\" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License. http://creativecommons.org/licenses/by/4.0/"
-	}
-
-	fn colophon_rift_piece(&self) -> &'static str {
-		"Oppressive Gloom"
-	}
-
-	fn colophon_sanctum(&self) -> &'static str {
-		"In the sanctum"
-	}
-
-	fn colophon_sanctum_credit(&self) -> &'static str {
-		"\"Ossuary 1 - A Beginning\" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License. http://creativecommons.org/licenses/by/4.0/"
-	}
-
-	fn colophon_sanctum_piece(&self) -> &'static str {
-		"Ossuary 1 - A Beginning"
-	}
-
-	fn colophon_sight(&self) -> &'static str {
-		"How far away things are"
-	}
-
-	fn colophon_sight_heading(&self) -> &'static str {
-		"Reading the room"
-	}
-
-	fn colophon_title(&self) -> &'static str {
-		"What this is made of"
-	}
-
-	fn colophon_type(&self) -> &'static str {
-		"Set in"
-	}
-
-	fn colophon_type_credit(&self) -> &'static str {
-		"Hand-drawn cuts of Recursive and Noto Sans by the Skribble authors, all three released under the SIL Open Font License 1.1."
-	}
-
-	fn colophon_type_heading(&self) -> &'static str {
-		"Type"
-	}
-
-	fn colophon_type_piece(&self) -> &'static str {
-		"Skribble Black, Skribble Noto Sketch and Skribble Mono Gentle"
-	}
-
-	fn common_anima(&self) -> &'static str {
-		"Anima"
-	}
-
-	fn common_back(&self) -> &'static str {
-		"Back"
-	}
-
-	fn common_close(&self) -> &'static str {
-		"Close"
-	}
-
-	fn common_dismiss(&self) -> &'static str {
-		"Understood"
-	}
-
-	fn common_experience(&self) -> &'static str {
-		"Experience"
-	}
-
-	fn common_failed_body(&self, reason: &str) -> String {
-		reason.to_string()
-	}
-
-	fn common_failed_title(&self) -> &'static str {
-		"Something came loose"
-	}
-
-	fn common_level(&self) -> &'static str {
-		"Level"
-	}
-
-	fn common_loading(&self) -> &'static str {
-		"Parting the veil…"
-	}
-
-	fn common_off(&self) -> &'static str {
-		"Off"
-	}
-
-	fn common_on(&self) -> &'static str {
-		"On"
-	}
-
-	fn common_refused_title(&self) -> &'static str {
-		"Refused"
-	}
-
-	fn common_retry(&self) -> &'static str {
-		"Try again"
-	}
-
-	fn common_sol(&self, amount: &str) -> String {
-		format!("{amount} SOL")
-	}
-
-	fn common_unreachable(&self) -> &'static str {
-		"The keeper of the books could not be reached. Try again to recover your place in the veil."
-	}
-
-	fn dial_needs(&self, soul: i64) -> String {
-		format!("Needs {soul}")
-	}
-
-	fn dial_soul(&self) -> &'static str {
-		"Soul"
-	}
-
-	fn difficulty_easy(&self) -> &'static str {
-		"Easy"
-	}
-
-	fn difficulty_hard(&self) -> &'static str {
-		"Hard"
-	}
-
-	fn difficulty_normal(&self) -> &'static str {
-		"Normal"
-	}
-
-	fn feeding_fair(&self) -> &'static str {
-		"Fair ×1"
-	}
-
-	fn feeding_feast(&self) -> &'static str {
-		"A feast ×2"
-	}
-
-	fn feeding_meagre(&self) -> &'static str {
-		"Meagre ×0.85"
-	}
-
-	fn feeding_rich(&self) -> &'static str {
-		"Rich ×1.25"
-	}
-
-	fn gift_aftermath(&self) -> &'static str {
-		"Aftermath"
-	}
-
-	fn gift_aftermath_effect(&self, seconds: &str) -> String {
-		format!(
-			"After an unflinching hold, your next cleave leaves the other seals open for at least {seconds}s."
-		)
-	}
-
-	fn gift_aftermath_lore(&self) -> &'static str {
-		"The harvest remembers what survived. Those touched by the blade remain within its reach."
-	}
-
-	fn gift_anchor(&self) -> &'static str {
-		"The Anchor"
-	}
-
-	fn gift_anchor_effect(&self, uses: i64) -> String {
-		let uses_form = if EN_PLURALS.category(uses) == ::leptoskit_l10n::PluralCategory::One {
-			"once".to_owned()
-		} else {
-			format!("up to {uses} times")
-		};
-		format!("An unflinching hold restores one lost resolve, {uses_form} per hunt.")
-	}
-
-	fn gift_anchor_lore(&self) -> &'static str {
-		"The crossing has no shore beneath it. The ferryman learns to make a shore of stillness."
-	}
-
-	fn gift_echo(&self) -> &'static str {
-		"The Echo"
-	}
-
-	fn gift_echo_effect(&self, beats: i64) -> String {
-		format!(
-			"An unflinching hold restores your cadence from the warning, plus {beats}. Cadence still caps at ten."
-		)
-	}
-
-	fn gift_echo_lore(&self) -> &'static str {
-		"A shriek cannot drown out an absence. Beneath the noise, the old rhythm waits."
-	}
-
-	fn gift_equilibrium(&self) -> &'static str {
-		"Equilibrium"
-	}
-
-	fn gift_equilibrium_effect(&self, seconds: &str) -> String {
-		format!("Three in-order strikes reopen every seal for {seconds}s.")
-	}
-
-	fn gift_equilibrium_lore(&self) -> &'static str {
-		"Three true measures bring the scales level. For a moment, every debt lies open."
-	}
-
-	fn gift_first_light(&self) -> &'static str {
-		"First Light"
-	}
-
-	fn gift_first_light_effect(&self, bonus: i64) -> String {
-		format!("Your first ambush strike deals {bonus}% extra damage.")
-	}
-
-	fn gift_first_light_lore(&self) -> &'static str {
-		"The chooser sees a death before anyone else does. The first light is also the first wound."
-	}
-
-	fn gift_foreknowledge(&self) -> &'static str {
-		"Foreknowledge"
-	}
-
-	fn gift_foreknowledge_effect(&self, seconds: &str) -> String {
-		format!("An ambush keeps the seals open for {seconds}s longer.")
-	}
-
-	fn gift_foreknowledge_lore(&self) -> &'static str {
-		"A careful keeper opens the ledger before the dead arrive. The first reading leaves nothing concealed."
-	}
-
-	fn gift_furrow(&self) -> &'static str {
-		"The Last Furrow"
-	}
-
-	fn gift_furrow_effect(&self, share: i64) -> String {
-		format!("Your ambush cleave catches other open seals for {share}% of its blow.")
-	}
-
-	fn gift_furrow_lore(&self) -> &'static str {
-		"Nothing in the field dies alone. The first cut follows the roots beneath it."
-	}
-
-	fn gift_gathering(&self) -> &'static str {
-		"The Gathering"
-	}
-
-	fn gift_gathering_effect(&self, seconds: &str) -> String {
-		format!("Every third hit in cadence reopens its seal for {seconds}s.")
-	}
-
-	fn gift_gathering_lore(&self) -> &'static str {
-		"One stalk, then another. The hand finds a rhythm that the field cannot close against."
-	}
-
-	fn gift_hunger(&self) -> &'static str {
-		"Old Hunger"
-	}
-
-	fn gift_hunger_effect(&self, beats: i64) -> String {
-		format!("An ambush starts your cadence at {beats}.")
-	}
-
-	fn gift_hunger_lore(&self) -> &'static str {
-		"The empty collar remembers every meal it missed. Silence gives that hunger a head start."
-	}
-
-	fn gift_hush(&self) -> &'static str {
-		"Hush"
-	}
-
-	fn gift_hush_effect(&self, seconds: &str) -> String {
-		format!("An ambush delays the first shriek by {seconds}s.")
-	}
-
-	fn gift_hush_lore(&self) -> &'static str {
-		"Before a death is announced, the mourner grants a little silence. Even the dead must wait their turn."
-	}
-
-	fn gift_keening(&self) -> &'static str {
-		"Keening"
-	}
-
-	fn gift_keening_effect(&self, bonus: i64) -> String {
-		format!("After an unflinching hold, your next hit deals {bonus}% more damage.")
-	}
-
-	fn gift_keening_lore(&self) -> &'static str {
-		"The mourner listens until the cry has passed. The next toll carries what was heard."
-	}
-
-	fn gift_last_word(&self) -> &'static str {
-		"The Last Word"
-	}
-
-	fn gift_last_word_effect(&self, bonus: i64) -> String {
-		format!(
-			"At three hits in cadence, seal strikes against a husk below 35% ward deal {bonus}% more damage."
-		)
-	}
-
-	fn gift_last_word_lore(&self) -> &'static str {
-		"A spirit may argue until the end. The chooser saves the last word for what remains."
-	}
-
-	fn gift_passage(&self) -> &'static str {
-		"Safe Passage"
-	}
-
-	fn gift_passage_effect(&self, seconds: &str) -> String {
-		format!("An ambush shields you from one charge. The husk is stunned for {seconds}s.")
-	}
-
-	fn gift_passage_lore(&self) -> &'static str {
-		"A ferryman promises arrival. Even a furious passenger cannot overturn that promise."
-	}
-
-	fn gift_refrain(&self) -> &'static str {
-		"The Refrain"
-	}
-
-	fn gift_refrain_effect(&self, seconds: &str) -> String {
-		format!(
-			"Every third hit in cadence adds {seconds}s to your reap window, up to six times per hunt."
-		)
-	}
-
-	fn gift_refrain_lore(&self) -> &'static str {
-		"A bell cannot call a name only once. Each refrain gives the departing soul longer to answer."
-	}
-
-	fn gift_reprisal(&self) -> &'static str {
-		"Reprisal"
-	}
-
-	fn gift_reprisal_effect(&self, bonus: i64) -> String {
-		format!("A parry readies Chosen Blow, with a further {bonus}% damage.")
-	}
-
-	fn gift_reprisal_lore(&self) -> &'static str {
-		"A death that reaches for the chooser has chosen itself. The answer arrives on the returning blade."
-	}
-
-	fn gift_return_light(&self) -> &'static str {
-		"Returning Light"
-	}
-
-	fn gift_return_light_effect(&self, uses: i64) -> String {
-		let uses_form = if uses == 1 {
-			"once".to_owned()
-		} else {
-			format!("up to {uses} times")
-		};
-		format!(
-			"Five hits in cadence prepare a light that forgives your next flinch, {uses_form} per hunt."
-		)
-	}
-
-	fn gift_return_light_lore(&self) -> &'static str {
-		"Every stroke of the pole leaves a little light behind. Enough light can guide a trembling hand home."
-	}
-
-	fn gift_unbroken(&self) -> &'static str {
-		"Unbroken"
-	}
-
-	fn gift_unbroken_effect(&self, uses: i64) -> String {
-		let uses_form = if uses == 1 {
-			"One miss preserves".to_owned()
-		} else {
-			format!("Up to {uses} misses preserve")
-		};
-		format!("{uses_form} cadence each hunt. Its timer keeps running.")
-	}
-
-	fn gift_unbroken_lore(&self) -> &'static str {
-		"There is no head to lose. Even a wandering hand cannot break the chain at once."
-	}
-
-	fn gift_verdict(&self) -> &'static str {
-		"The Verdict"
-	}
-
-	fn gift_verdict_effect(&self, bonus: i64) -> String {
-		format!("After an unflinching hold, your next in-order strike deals {bonus}% more damage.")
-	}
-
-	fn gift_verdict_lore(&self) -> &'static str {
-		"Judgement begins when the room falls silent. Only the right seal can carry the sentence."
-	}
-
-	fn hunt_absorbed(&self, name: &str) -> String {
-		format!("{name} is part of you now.")
-	}
-
-	fn hunt_ambush(&self) -> &'static str {
-		"Ambush"
-	}
-
-	fn hunt_ambush_bonus(&self) -> &'static str {
-		"+10%"
-	}
-
-	fn hunt_art_deepened(&self, art: &str, rank: i64) -> String {
-		format!("{art} runs deeper: rank {rank} of 3.")
-	}
-
-	fn hunt_art_learned(&self, art: &str) -> String {
-		format!(
-			"Your reaper has learned {art}. In a hunt, pick its mark beside FIRE and fire to throw it."
-		)
-	}
-
-	fn hunt_art_missed(&self) -> &'static str {
-		"Missed"
-	}
-
-	fn hunt_begin(&self) -> &'static str {
-		"Raise the blade"
-	}
-
-	fn hunt_broken(&self) -> &'static str {
-		"Ward broken"
-	}
-
-	fn hunt_broken_window(&self) -> &'static str {
-		"Down"
-	}
-
-	fn hunt_burning(&self) -> &'static str {
-		"It burns"
-	}
-
-	fn hunt_captured(&self) -> &'static str {
-		"Captured"
-	}
-
-	fn hunt_captured_label(&self) -> &'static str {
-		"Captured"
-	}
-
-	fn hunt_difficulty(&self) -> &'static str {
-		"Testing difficulty"
-	}
-
-	fn hunt_dives(&self, charges: i64) -> String {
-		format!("Dives {charges}")
-	}
-
-	fn hunt_drawing(&self) -> &'static str {
-		"Drawing"
-	}
-
-	fn hunt_empty(&self) -> &'static str {
-		"Empty"
-	}
-
-	fn hunt_escaped_lapsed(&self) -> &'static str {
-		"It was left lying without an orb too often, and got up and ran. It is still out there."
-	}
-
-	fn hunt_escaped_resolve(&self) -> &'static str {
-		"You flinched until nothing was left to hold it with. It is still out there."
-	}
-
-	fn hunt_escaped_time(&self) -> &'static str {
-		"The fight ran too long and the husk found a way out. It is still out there."
-	}
-
-	fn hunt_escaped_title(&self) -> &'static str {
-		"It slipped away"
-	}
-
-	fn hunt_failed_body(&self, reason: &str) -> String {
-		format!("The hunt could not be started: {reason}")
-	}
-
-	fn hunt_failed_title(&self) -> &'static str {
-		"The veil would not part"
-	}
-
-	fn hunt_feeding(&self) -> &'static str {
-		"Feeding"
-	}
-
-	fn hunt_fire(&self) -> &'static str {
-		"Fire"
-	}
-
-	fn hunt_fire_semantics(&self, weapon: &str) -> String {
-		format!("Fire the {weapon}")
-	}
-
-	fn hunt_flinched(&self) -> &'static str {
-		"Flinched"
-	}
-
-	fn hunt_frozen(&self) -> &'static str {
-		"Frozen"
-	}
-
-	fn hunt_grade_excellent(&self) -> &'static str {
-		"An excellent capture"
-	}
-
-	fn hunt_grade_great(&self) -> &'static str {
-		"A great capture"
-	}
-
-	fn hunt_grade_plain(&self) -> &'static str {
-		"A plain capture"
-	}
-
-	fn hunt_gusted(&self) -> &'static str {
-		"Blown into the open"
-	}
-
-	fn hunt_held_firm(&self) -> &'static str {
-		"Unflinching"
-	}
-
-	fn hunt_hit(&self, damage: i64) -> String {
-		format!("Ward −{damage}")
-	}
-
-	fn hunt_hit_figure(&self, damage: i64) -> String {
-		format!("−{damage}")
-	}
-
-	fn hunt_hit_seal(&self, damage: i64) -> String {
-		format!("Seal ×2 · ward −{damage}")
-	}
-
-	fn hunt_hit_seal_chip(&self) -> &'static str {
-		"Seal"
-	}
-
-	fn hunt_how_capture(&self) -> &'static str {
-		"When its ring turns gold, hold ORB and let go as the ring closes on it. That is the capture."
-	}
-
-	fn hunt_how_charge(&self) -> &'static str {
-		"When its ring turns red and it runs at you, swing the phone hard across it."
-	}
-
-	fn hunt_how_fire(&self) -> &'static str {
-		"Keep it in the crosshair and press FIRE. A lit seal takes twice the harm. Keep the crosshair on a jumping husk so its seals open as it lands."
-	}
-
-	fn hunt_how_hold(&self) -> &'static str {
-		"When its ring turns amber, freeze. Do not move and do not fire."
-	}
-
-	fn hunt_how_sigil(&self) -> &'static str {
-		"Trace its sigil: rest the ring on each light in turn until it catches."
-	}
-
-	fn hunt_how_stalk(&self) -> &'static str {
-		"Find it and hold the crosshair on it, still, to ambush it."
-	}
-
-	fn hunt_how_title(&self) -> &'static str {
-		"How a hunt runs"
-	}
-
-	fn hunt_how_weapons(&self) -> &'static str {
-		"Tap a weapon's mark to draw it: the pistol, the bone knife, your class weapon or your art."
-	}
-
-	fn hunt_in_reach(&self) -> &'static str {
-		"In reach"
-	}
-
-	fn hunt_jammed(&self) -> &'static str {
-		"Jammed"
-	}
-
-	fn hunt_leave(&self) -> &'static str {
-		"Lower the blade"
-	}
-
-	fn hunt_lost_label(&self) -> &'static str {
-		"Lost"
-	}
-
-	fn hunt_missed(&self) -> &'static str {
-		"Miss · keep it in the crosshair"
-	}
-
-	fn hunt_motion_steady(&self) -> &'static str {
-		"Steady"
-	}
-
-	fn hunt_motion_unsteady(&self) -> &'static str {
-		"Ease your movement"
-	}
-
-	fn hunt_noticed(&self) -> &'static str {
-		"It sees you"
-	}
-
-	fn hunt_orb(&self) -> &'static str {
-		"Orb"
-	}
-
-	fn hunt_orb_breath(&self) -> &'static str {
-		"It holds its breath"
-	}
-
-	fn hunt_orb_broke_free(&self) -> &'static str {
-		"It broke free"
-	}
-
-	fn hunt_orb_drawing(&self) -> &'static str {
-		"It is drawn in"
-	}
-
-	fn hunt_orb_falling(&self) -> &'static str {
-		"The orb falls"
-	}
-
-	fn hunt_orb_flight(&self) -> &'static str {
-		"The orb is away"
-	}
-
-	fn hunt_orb_in_flight(&self) -> &'static str {
-		"In flight"
-	}
-
-	fn hunt_orb_low_soul(&self, cost: i64) -> String {
-		format!("Need {cost} soul")
-	}
-
-	fn hunt_orb_missed(&self) -> &'static str {
-		"The orb missed"
-	}
-
-	fn hunt_orb_not_fighting(&self) -> &'static str {
-		"Not now"
-	}
-
-	fn hunt_orb_not_weakened(&self) -> &'static str {
-		"Weaken it first"
-	}
-
-	fn hunt_orb_progress(&self, soul: i64, cost: i64) -> String {
-		format!("{soul} / {cost}")
-	}
-
-	fn hunt_orb_pulse(&self, pulse: i64) -> String {
-		format!("Pulse {pulse} of three")
-	}
-
-	fn hunt_orb_ready(&self) -> &'static str {
-		"Hold to throw"
-	}
-
-	fn hunt_orb_resume(&self) -> &'static str {
-		"Release ORB, then press and hold it again to resume your throw."
-	}
-
-	fn hunt_orb_semantics(&self, soul: i64) -> String {
-		format!("Orb, {soul} soul. Hold to ready it and let go to throw.")
-	}
-
-	fn hunt_out_of_reach(&self) -> &'static str {
-		"Out of reach"
-	}
-
-	fn hunt_parried(&self) -> &'static str {
-		"Turned aside"
-	}
-
-	fn hunt_practice_again(&self) -> &'static str {
-		"Hunt this stray again"
-	}
-
-	fn hunt_practice_cadence(&self) -> &'static str {
-		"Longest run of hits"
-	}
-
-	fn hunt_practice_choice_stray(&self) -> &'static str {
-		"Ordinary stray"
-	}
-
-	fn hunt_practice_choose(&self) -> &'static str {
-		"Practice opponent"
-	}
-
-	fn hunt_practice_done(&self) -> &'static str {
-		"A stray, so nothing was gained and nothing was owed."
-	}
-
-	fn hunt_practice_guest_action(&self, project: &str, chain: &str, kind: &str) -> String {
-		format!("Practice against {project} on {chain}: a simulated {kind}, with no wallet")
-	}
-
-	fn hunt_practice_guest_again(&self, project: &str, chain: &str) -> String {
-		format!("Hunt {project} on {chain} again")
-	}
-
-	fn hunt_practice_guest_done(&self) -> &'static str {
-		"The stand-in was dispersed. Nothing was gained, and no wallet was used."
-	}
-
-	fn hunt_practice_guest_identity(&self, project: &str, chain: &str, kind: &str) -> String {
-		format!("{project} on {chain} · simulated {kind}")
-	}
-
-	fn hunt_practice_guest_label(&self) -> &'static str {
-		"A guest, for practice"
-	}
-
-	fn hunt_practice_guest_name(&self, project: &str, chain: &str) -> String {
-		format!("{project} · {chain}")
-	}
-
-	fn hunt_practice_guest_note(&self, kind: &str) -> String {
-		format!("A simulated {kind}. No wallet, no rewards.")
-	}
-
-	fn hunt_practice_holds(&self) -> &'static str {
-		"Unbroken holds"
-	}
-
-	fn hunt_practice_how(&self) -> &'static str {
-		"A stray is close. Rest the ring on the light and the stray will show itself."
-	}
-
-	fn hunt_practice_kind_air(&self) -> &'static str {
-		"aerial bird"
-	}
-
-	fn hunt_practice_kind_ground(&self) -> &'static str {
-		"ground robot"
-	}
-
-	fn hunt_practice_label(&self) -> &'static str {
-		"A stray, for practice"
-	}
-
-	fn hunt_practice_parries(&self) -> &'static str {
-		"Charges turned aside"
-	}
-
-	fn hunt_practice_stray_note(&self) -> &'static str {
-		"MekaVerse is the ground robot; Chikn is the aerial bird. Both are simulated, with no wallet and no rewards."
-	}
-
-	fn hunt_prompt_broken(&self) -> &'static str {
-		"It is down. Throw an orb."
-	}
-
-	fn hunt_prompt_capture(&self) -> &'static str {
-		"The orb holds it. Wait."
-	}
-
-	fn hunt_prompt_charge(&self) -> &'static str {
-		"It is coming. Swing across it."
-	}
-
-	fn hunt_prompt_fire(&self) -> &'static str {
-		"Keep it in the crosshair and fire."
-	}
-
-	fn hunt_prompt_hidden(&self) -> &'static str {
-		"It is behind something. Wait for it, or throw."
-	}
-
-	fn hunt_prompt_hold(&self) -> &'static str {
-		"Do not flinch"
-	}
-
-	fn hunt_prompt_low_soul(&self) -> &'static str {
-		"It is weak, but you need more soul. Keep hitting it."
-	}
-
-	fn hunt_prompt_perched(&self) -> &'static str {
-		"It is up out of reach. Shoot what shows."
-	}
-
-	fn hunt_prompt_seals(&self) -> &'static str {
-		"Fire at the lit seals."
-	}
-
-	fn hunt_prompt_stalk(&self) -> &'static str {
-		"Turn slowly. It has not seen you."
-	}
-
-	fn hunt_prompt_stalk_drag(&self) -> &'static str {
-		"Drag to look around. Move slowly: it has not seen you."
-	}
-
-	fn hunt_prompt_steady(&self) -> &'static str {
-		"Hold steady on it."
-	}
-
-	fn hunt_prompt_stunned(&self) -> &'static str {
-		"It is stunned. Dive in with the knife."
-	}
-
-	fn hunt_prompt_throw(&self) -> &'static str {
-		"It is weak. Hold ORB, let go as the ring closes."
-	}
-
-	fn hunt_prompt_too_fast(&self) -> &'static str {
-		"Slow down. It can feel you moving."
-	}
-
-	fn hunt_prompt_track_leap(&self) -> &'static str {
-		"Track the jump to open seals."
-	}
-
-	fn hunt_prompt_windup(&self) -> &'static str {
-		"It is drawing breath."
-	}
-
-	fn hunt_receipt(&self) -> &'static str {
-		"Receipt"
-	}
-
-	fn hunt_receipt_cluster(&self) -> &'static str {
-		"Burned by your wallet"
-	}
-
-	fn hunt_receipt_signed(&self) -> &'static str {
-		"Signed by the keeper"
-	}
-
-	fn hunt_receipt_simnet(&self) -> &'static str {
-		"Burned on the simnet"
-	}
-
-	fn hunt_receipt_unsigned(&self) -> &'static str {
-		"Unsigned, played offline"
-	}
-
-	fn hunt_recovered(&self) -> &'static str {
-		"It gathers itself"
-	}
-
-	fn hunt_reload_now(&self) -> &'static str {
-		"Now"
-	}
-
-	fn hunt_reload_perfect(&self) -> &'static str {
-		"Perfect reload"
-	}
-
-	fn hunt_reloading(&self) -> &'static str {
-		"Reloading"
-	}
-
-	fn hunt_resolve_of(&self, left: i64, most: i64) -> String {
-		format!("Resolve {left} of {most}")
-	}
-
-	fn hunt_retreat(&self) -> &'static str {
-		"Retreat"
-	}
-
-	fn hunt_ring_charging(&self) -> &'static str {
-		"Red · swing to parry"
-	}
-
-	fn hunt_ring_drawing_breath(&self) -> &'static str {
-		"Amber · hold still"
-	}
-
-	fn hunt_rounds(&self, rounds: i64, magazine: i64) -> String {
-		format!("{rounds} / {magazine}")
-	}
-
-	fn hunt_rounds_boosted(&self, rounds: i64, magazine: i64) -> String {
-		format!("{rounds} / {magazine} · boosted")
-	}
-
-	fn hunt_safety(&self) -> &'static str {
-		"Stand still to hunt, and stay aware of what is around you. You only need to turn on the spot."
-	}
-
-	fn hunt_seconds(&self, seconds: i64) -> String {
-		format!("{seconds}s")
-	}
-
-	fn hunt_settle_failed_body(&self) -> &'static str {
-		"Your hunt is recorded, but the keeper did not answer. Try again to settle it, or lower the blade to leave."
-	}
-
-	fn hunt_settle_failed_title(&self) -> &'static str {
-		"The reckoning could not land"
-	}
-
-	fn hunt_shattered(&self) -> &'static str {
-		"Shattered"
-	}
-
-	fn hunt_sight_seal(&self) -> &'static str {
-		"Seal · twice the harm"
-	}
-
-	fn hunt_sight_too_far(&self) -> &'static str {
-		"Too far"
-	}
-
-	fn hunt_sighted_label(&self) -> &'static str {
-		"Husk sighted"
-	}
-
-	fn hunt_slot_knife(&self) -> &'static str {
-		"Bone knife"
-	}
-
-	fn hunt_slot_no_art(&self) -> &'static str {
-		"No art"
-	}
-
-	fn hunt_slot_pistol(&self) -> &'static str {
-		"Pistol"
-	}
-
-	fn hunt_slot_semantics(&self, weapon: &str, slot: i64) -> String {
-		format!("{weapon}, slot {slot}")
-	}
-
-	fn hunt_soul(&self, soul: i64) -> String {
-		format!("Soul {soul}")
-	}
-
-	fn hunt_stance_pause(&self) -> &'static str {
-		"Return to where you started and hold your phone within reach of that spot."
-	}
-
-	fn hunt_steadfast(&self) -> &'static str {
-		"Steadfast"
-	}
-
-	fn hunt_struck(&self) -> &'static str {
-		"It struck you"
-	}
-
-	fn hunt_teach_band(&self) -> &'static str {
-		"Reload: press FIRE when the ring is in the bright band"
-	}
-
-	fn hunt_teach_empty(&self) -> &'static str {
-		"Empty: press FIRE to reload"
-	}
-
-	fn hunt_teach_fire(&self) -> &'static str {
-		"Centre it and press FIRE"
-	}
-
-	fn hunt_teach_jammed(&self) -> &'static str {
-		"Too soon, so it jammed. Wait for the bright band"
-	}
-
-	fn hunt_teach_let_go(&self) -> &'static str {
-		"Let go of ORB as the ring closes on it"
-	}
-
-	fn hunt_teach_orb(&self) -> &'static str {
-		"It's weak: hold ORB"
-	}
-
-	fn hunt_throw_excellent(&self) -> &'static str {
-		"Excellent throw"
-	}
-
-	fn hunt_throw_great(&self) -> &'static str {
-		"Great throw"
-	}
-
-	fn hunt_throw_plain(&self) -> &'static str {
-		"Plain throw"
-	}
-
-	fn hunt_throws(&self, charges: i64) -> String {
-		format!("Throws {charges}")
-	}
-
-	fn hunt_tracking_pause(&self) -> &'static str {
-		"Tracking paused. Hold your phone still and look around until tracking returns."
-	}
-
-	fn hunt_ward(&self) -> &'static str {
-		"Ward"
-	}
-
-	fn kit_ink(&self, drawn: i64, asked: i64, total: i64) -> String {
-		format!(
-			"This build of the page drew {drawn} strokes and asked for {asked}. {total} have been drawn since the game started."
-		)
-	}
-
-	fn kit_intro(&self) -> &'static str {
-		"Every control and mark of the interface, in every state it can be in, on the vigil page. Debug builds only."
-	}
-
-	fn kit_light(&self) -> &'static str {
-		"Light"
-	}
-
-	fn kit_overline(&self) -> &'static str {
-		"Second Ink"
-	}
-
-	fn kit_sample_cancel(&self) -> &'static str {
-		"Keep it"
-	}
-
-	fn kit_sample_checkbox(&self) -> &'static str {
-		"Haptics"
-	}
-
-	fn kit_sample_error(&self) -> &'static str {
-		"The keeper could not be reached."
-	}
-
-	fn kit_sample_field(&self) -> &'static str {
-		"Name"
-	}
-
-	fn kit_sample_field_error(&self) -> &'static str {
-		"A name needs at least one letter."
-	}
-
-	fn kit_sample_field_value(&self) -> &'static str {
-		"Umbra of the Slow Water"
-	}
-
-	fn kit_sample_nearby(&self) -> &'static str {
-		"2 nearby"
-	}
-
-	fn kit_sample_primary(&self) -> &'static str {
-		"Go hunting"
-	}
-
-	fn kit_sample_radio(&self) -> &'static str {
-		"Night"
-	}
-
-	fn kit_sample_reason(&self) -> &'static str {
-		"Needs 40 soul"
-	}
-
-	fn kit_sample_resolve(&self) -> &'static str {
-		"Resolve 1 of 6"
-	}
-
-	fn kit_sample_secondary(&self) -> &'static str {
-		"Back to the sanctum"
-	}
-
-	fn kit_sample_sheet(&self) -> &'static str {
-		"Release Penguin #1 into the veil? It becomes a husk, and you will have to hunt it down."
-	}
-
-	fn kit_sample_slip(&self) -> &'static str {
-		"Sworn to the Ferryman. This light is borrowed."
-	}
-
-	fn kit_sample_status(&self) -> &'static str {
-		"Loose"
-	}
-
-	fn kit_sample_switch(&self) -> &'static str {
-		"Steady print"
-	}
-
-	fn kit_section_chrome(&self) -> &'static str {
-		"Sub-tabs, chips and stats"
-	}
-
-	fn kit_section_dial(&self) -> &'static str {
-		"Soul dial"
-	}
-
-	fn kit_section_fields(&self) -> &'static str {
-		"Fields"
-	}
-
-	fn kit_section_ink(&self) -> &'static str {
-		"Ink"
-	}
-
-	fn kit_section_lamp(&self) -> &'static str {
-		"Lamp"
-	}
-
-	fn kit_section_meter(&self) -> &'static str {
-		"Meter"
-	}
-
-	fn kit_section_paper(&self) -> &'static str {
-		"On paper"
-	}
-
-	fn kit_section_primary(&self) -> &'static str {
-		"Primary"
-	}
-
-	fn kit_section_quiet(&self) -> &'static str {
-		"Quiet"
-	}
-
-	fn kit_section_rows(&self) -> &'static str {
-		"Rows"
-	}
-
-	fn kit_section_secondary(&self) -> &'static str {
-		"Secondary and destructive"
-	}
-
-	fn kit_section_sheet(&self) -> &'static str {
-		"Sheet"
-	}
-
-	fn kit_section_slips(&self) -> &'static str {
-		"Slips and notices"
-	}
-
-	fn kit_section_stamps(&self) -> &'static str {
-		"Stamps and marks"
-	}
-
-	fn kit_section_tabs(&self) -> &'static str {
-		"Tabs"
-	}
-
-	fn kit_section_tally(&self) -> &'static str {
-		"Tally"
-	}
-
-	fn kit_section_toggles(&self) -> &'static str {
-		"Switches, checkboxes and radios"
-	}
-
-	fn kit_section_type(&self) -> &'static str {
-		"Type"
-	}
-
-	fn kit_state_active(&self) -> &'static str {
-		"Active"
-	}
-
-	fn kit_state_busy(&self) -> &'static str {
-		"Busy"
-	}
-
-	fn kit_state_critical(&self) -> &'static str {
-		"Critical, a loss"
-	}
-
-	fn kit_state_destructive(&self) -> &'static str {
-		"Destructive"
-	}
-
-	fn kit_state_disabled(&self) -> &'static str {
-		"Disabled"
-	}
-
-	fn kit_state_draining(&self) -> &'static str {
-		"Draining"
-	}
-
-	fn kit_state_empty(&self) -> &'static str {
-		"Empty"
-	}
-
-	fn kit_state_entering(&self) -> &'static str {
-		"Entering"
-	}
-
-	fn kit_state_error(&self) -> &'static str {
-		"Error"
-	}
-
-	fn kit_state_filled(&self) -> &'static str {
-		"Filled"
-	}
-
-	fn kit_state_focused(&self) -> &'static str {
-		"Focused"
-	}
-
-	fn kit_state_full(&self) -> &'static str {
-		"Full"
-	}
-
-	fn kit_state_leaving(&self) -> &'static str {
-		"Leaving"
-	}
-
-	fn kit_state_newest(&self) -> &'static str {
-		"The newest in the spot"
-	}
-
-	fn kit_state_off(&self) -> &'static str {
-		"Off"
-	}
-
-	fn kit_state_on(&self) -> &'static str {
-		"On"
-	}
-
-	fn kit_state_open(&self) -> &'static str {
-		"Open"
-	}
-
-	fn kit_state_pressed(&self) -> &'static str {
-		"Pressed"
-	}
-
-	fn kit_state_ready(&self) -> &'static str {
-		"Ready"
-	}
-
-	fn kit_state_rest(&self) -> &'static str {
-		"Rest"
-	}
-
-	fn kit_state_under(&self) -> &'static str {
-		"Under 40"
-	}
-
-	fn kit_state_ward(&self) -> &'static str {
-		"Critical, a ward"
-	}
-
-	fn kit_state_waxing(&self) -> &'static str {
-		"Waxing"
-	}
-
-	fn kit_status_dot(&self) -> &'static str {
-		"Status marks"
-	}
-
-	fn kit_title(&self) -> &'static str {
-		"The kit"
-	}
-
-	fn ledger_ambush(&self) -> &'static str {
-		"The hunt began with an ambush"
-	}
-
-	fn ledger_average(&self, xp: &str, anima: i64) -> String {
-		format!(
-			"Expected XP for this scenario: {xp}. Anima: {anima}. Expectation uses each rounded reward and its weight."
-		)
-	}
-
-	fn ledger_balance_body(&self) -> &'static str {
-		"All eighteen gifts have exercised combat triggers. The committed pacing trials span 1,152 encounters across 72 birth builds and two growth stages. One rare-husk bot scenario exposes large starting differences; it does not establish player enjoyment or balance. Phone playtests must test defensive value, comfort and comprehension."
-	}
-
-	fn ledger_balance_title(&self) -> &'static str {
-		"Evidence before balance claims"
-	}
-
-	fn ledger_base_strike(&self) -> &'static str {
-		"Strike from levels alone"
-	}
-
-	fn ledger_birth_body(&self) -> &'static str {
-		"Offices are drawn equally. Names, body variants and continuous traits are drawn at birth. Gifts and temperaments are derived from those permanent fields; they are not separate rarity prizes. An omen changes appearance only."
-	}
-
-	fn ledger_birth_odds(&self) -> &'static str {
-		"The shuffle"
-	}
-
-	fn ledger_birth_preview(
-		&self,
-		name: &str,
-		calling: &str,
-		gift: &str,
-		temperament: &str,
-		omen: &str,
-	) -> String {
-		format!("{name} · {calling}\n{gift} · {temperament} · {omen}")
-	}
-
-	fn ledger_calling(&self) -> &'static str {
-		"Choose an office"
-	}
-
-	fn ledger_chance(&self) -> &'static str {
-		"Chance"
-	}
-
-	fn ledger_chance_row(&self, chance: &str, factor: &str, xp: i64) -> String {
-		format!("{chance}% · ×{factor} XP · {xp} XP")
-	}
-
-	fn ledger_current(&self) -> &'static str {
-		"Current rules · illustrative controls · nothing is saved or traded here."
-	}
-
-	fn ledger_decision_body(&self) -> &'static str {
-		"These are the design decisions behind the implementation, with unresolved choices kept visible. The repository’s research record separates developer evidence from our inferences."
-	}
-
-	fn ledger_decisions(&self) -> &'static str {
-		"Decisions"
-	}
-
-	fn ledger_design_heading(&self) -> &'static str {
-		"Why the rules are this way."
-	}
-
-	fn ledger_draw(&self) -> &'static str {
-		"Draw an illustrative birth"
-	}
-
-	fn ledger_encounter(&self) -> &'static str {
-		"An encounter has its own draw"
-	}
-
-	fn ledger_encounter_body(&self, min: i64, max: i64) -> String {
-		format!(
-			"A released husk surfaces after {min}–{max} seconds in the prototype. Its seed varies seals, movement and warnings. Retrying that same released husk keeps its encounter seed; a new release receives a new one."
-		)
-	}
-
-	fn ledger_equipment(&self) -> &'static str {
-		"What equipment changes"
-	}
-
-	fn ledger_equipment_help(&self) -> &'static str {
-		"Any class can learn another weapon. Weapon temper multiplies strikes; outfits change the silhouette and light. Unlocking a level permits a purchase with earned anima; it does not give the item for free."
-	}
-
-	fn ledger_evolution(&self) -> &'static str {
-		"Evolution"
-	}
-
-	fn ledger_fair_body(&self) -> &'static str {
-		"Feeding varies the speed of XP growth. Skill and remembered practice decide awakenings. The initial system avoids a failed upgrade roll that consumes progress. Permanent random evolution remains undecided."
-	}
-
-	fn ledger_fair_title(&self) -> &'static str {
-		"Luck without an invisible veto"
-	}
-
-	fn ledger_feeding_odds(&self) -> &'static str {
-		"Feeding odds"
-	}
-
-	fn ledger_gift(&self) -> &'static str {
-		"Choose a birth gift"
-	}
-
-	fn ledger_grade(&self) -> &'static str {
-		"Capture grade"
-	}
-
-	fn ledger_identity_body(&self) -> &'static str {
-		"A fixed identity makes a reaper recognisable and tradeable. Cosmetic rarity grants no stronger gift. The R1 mapping is permanent; future mappings require a new version."
-	}
-
-	fn ledger_identity_title(&self) -> &'static str {
-		"Birth is a promise"
-	}
-
-	fn ledger_intro(&self) -> &'static str {
-		"How a reaper becomes itself. Explore the rules in the game today, the role of luck, and the work ahead for an NFT world."
-	}
-
-	fn ledger_level(&self) -> &'static str {
-		"Reaper level"
-	}
-
-	fn ledger_level_column(&self) -> &'static str {
-		"Level"
-	}
-
-	fn ledger_level_help(&self) -> &'static str {
-		"Experience strengthens strikes. An awakening needs both the required level and remembered successful hunts in the gift’s path. Raising a level slider does not earn those memories."
-	}
-
-	fn ledger_luck_body(&self) -> &'static str {
-		"Two equally clean absorptions can feed differently. Birth, encounters and feeding use fresh random draws. Once chosen, a draw is recorded so the keeper can check the same hunt and preserve its history."
-	}
-
-	fn ledger_luck_heading(&self) -> &'static str {
-		"Chance gives the same hunt a different ending."
-	}
-
-	fn ledger_memory_body(&self) -> &'static str {
-		"One successful absorption can grant one mark per demonstrated path. Repeated holds in one fight cannot farm marks. Escapes, abandoned hunts, practice and rifts grant no soul memories. Old saves keep their XP and begin with zero remembered deeds."
-	}
-
-	fn ledger_memory_title(&self) -> &'static str {
-		"History means something"
-	}
-
-	fn ledger_needs_body(&self) -> &'static str {
-		"First release and age/markets; Core collection and mint process; husk rights and standards; iOS wallet/distribution; store signing; domains, RPC, backups and receipt custody; privacy, retention and deletion; real-phone playtests. Add these before public NFT trading and burning."
-	}
-
-	fn ledger_needs_title(&self) -> &'static str {
-		"Open decisions for the builder"
-	}
-
-	fn ledger_nft_body(&self) -> &'static str {
-		"The reaper NFT is the continuing character. Its permanent birth identity stays fixed. Its earned XP, equipment, codex and memories follow that asset to its next owner. A player can hold several reapers; each grows separately. A starter remains non-tradable."
-	}
-
-	fn ledger_nft_current_body(&self) -> &'static str {
-		"Solana Kit verifies wallet signatures and finalized Metaplex Core ownership. The configured collection and permanent genome contract govern imports. Canonical server records preserve growth on transfer. The real wallet balance is separate from the prototype’s simulated market."
-	}
-
-	fn ledger_nft_current_title(&self) -> &'static str {
-		"Implemented foundation"
-	}
-
-	fn ledger_nft_economy(&self) -> &'static str {
-		"Why growth should be worth keeping"
-	}
-
-	fn ledger_nft_economy_body(&self) -> &'static str {
-		"The value we can design is attachment, distinct play and a legible history. Buying a grown reaper buys its earned progression, so purchasing can confer an advantage. Burned supply does not guarantee demand, liquidity or resale value. No earnings, prices or investment returns are promised."
-	}
-
-	fn ledger_nft_heading(&self) -> &'static str {
-		"An NFT with a life, not just a portrait."
-	}
-
-	fn ledger_nft_later_body(&self) -> &'static str {
-		"Proposed additions: story passages reacting to remembered deeds, richer cosmetic history, collection-specific encounters and optional cooperative specialisms. A new genome version can introduce future birth rules while preserving existing identities. PvP, token rewards and random mutations are not committed features."
-	}
-
-	fn ledger_nft_later_title(&self) -> &'static str {
-		"Later: a history worth reading"
-	}
-
-	fn ledger_nft_next_body(&self) -> &'static str {
-		"Proposed first playable NFT release: support a small set of approved collections and let players bring an NFT they already own. Verify the rights, traits and asset standard. Escrow it before a hunt; confirm a receipt-bound burn before transferable rewards settle. Failed or expired transactions need recovery."
-	}
-
-	fn ledger_nft_next_title(&self) -> &'static str {
-		"Next: bring an owned husk"
-	}
-
-	fn ledger_nft_rifts_body(&self) -> &'static str {
-		"Rifts can give old collections a second shared story. Before rewarding NFT reapers, group combat needs authoritative results and safe locations. New creatures require authored models and collection permission. This phase has no promised date."
-	}
-
-	fn ledger_nft_rifts_title(&self) -> &'static str {
-		"Then: a shared veil"
-	}
-
-	fn ledger_nft_status(&self) -> &'static str {
-		"Real husk purchases are not implemented; a devnet build escrows and burns real demo husks with the player's wallet, and production blocks the simulated substitutes. iOS wallet transport, distribution and production operations still need decisions and engineering."
-	}
-
-	fn ledger_nfts(&self) -> &'static str {
-		"NFT future"
-	}
-
-	fn ledger_no_mutation(&self) -> &'static str {
-		"Awakenings currently deepen a permanent gift at clear milestones. There are no random permanent mutations in this version. Random evolution is an open product decision; it must be designed and versioned before it changes existing NFTs."
-	}
-
-	fn ledger_omen_odds(&self) -> &'static str {
-		"Cosmetic omen odds"
-	}
-
-	fn ledger_omen_row(&self, chance: &str) -> String {
-		format!("{chance}% of birth draws")
-	}
-
-	fn ledger_open(&self) -> &'static str {
-		"Read the design decisions"
-	}
-
-	fn ledger_outfit_gate(&self, level: i64, price: i64) -> String {
-		format!("Outfit · level {level} · {price} anima")
-	}
-
-	fn ledger_path_marks(&self) -> &'static str {
-		"Try remembered hunts"
-	}
-
-	fn ledger_physical_body(&self) -> &'static str {
-		"Stillness, a careful ambush, a held shriek and one well-timed orb make the hunt physically different. Gifts strengthen those existing verbs instead of adding a spell bar."
-	}
-
-	fn ledger_physical_title(&self) -> &'static str {
-		"The phone is the blade"
-	}
-
-	fn ledger_progression_formula(&self, step: i64) -> String {
-		format!(
-			"XP to the next level is 90 + 55 × (level − 1) + 6 × (level − 1)². Level strikes scale by 1 + {step}% × (level − 1); equipment, completed sets, temperament and triggered gifts then apply their own effects."
-		)
-	}
-
-	fn ledger_research_body(&self) -> &'static str {
-		"Hades connects myth to repeatable builds. Destiny’s shared verbs and Guild Wars 2’s triggered traits informed powers with readable conditions. Disco Elysium informed action-shaped memory. Shadow of War informed persistent identity; Baldur’s Gate 3 informed a birth perspective. Slay the Spire informed testing the numbers with feedback. These are design inferences, not copied systems."
-	}
-
-	fn ledger_research_title(&self) -> &'static str {
-		"Learned from other worlds"
-	}
-
-	fn ledger_roll(&self) -> &'static str {
-		"Roll an illustrative feeding"
-	}
-
-	fn ledger_roll_empty(&self) -> &'static str {
-		"Choose a husk and cut, then roll. These are local demonstrations, never a purchase or a reward claim."
-	}
-
-	fn ledger_roll_notice(&self) -> &'static str {
-		"One illustration. The percentages above are the odds; a few draws are not a prediction. Feeding changes XP only. The same successful hunt still earns its demonstrated memory marks."
-	}
-
-	fn ledger_roll_result(&self, feeding: &str, xp: i64, anima: i64) -> String {
-		format!("{feeding} · {xp} XP · {anima} anima")
-	}
-
-	fn ledger_scenario(&self) -> &'static str {
-		"Try one successful absorption"
-	}
-
-	fn ledger_set_bonus(&self, bonus: i64) -> String {
-		format!(
-			"A completed collection set adds {bonus}% to strikes. Anima belongs to the account; XP, equipment, codex and memories belong to the individual reaper."
-		)
-	}
-
-	fn ledger_sources_body(&self) -> &'static str {
-		"The interactive values read the shared game rules, not a second calculator. Durable records: docs/gameplay.md; docs/research/reaper-identity-and-growth.md; docs/research/soul-pacing-trials.md; docs/solana.md; docs/launch-readiness.md. The six offices, eighteen gifts and their lore are original Reapers fiction."
-	}
-
-	fn ledger_sources_title(&self) -> &'static str {
-		"Research, code and source of truth"
-	}
-
-	fn ledger_strike_column(&self) -> &'static str {
-		"Level strike"
-	}
-
-	fn ledger_table(&self) -> &'static str {
-		"Every level, written out"
-	}
-
-	fn ledger_title(&self) -> &'static str {
-		"The Book of Becoming"
-	}
-
-	fn ledger_total_xp(&self) -> &'static str {
-		"Total XP to reach this level"
-	}
-
-	fn ledger_tradeoff(&self) -> &'static str {
-		"Temperaments carry a benefit and a cost. The complete current gift, its lore and all three future effects are below."
-	}
-
-	fn ledger_traits(&self) -> &'static str {
-		"Every birth combines an office, one of its three gifts and a temperament. The fixed genome also carries its name, silhouette, colour and aura. Rare cosmetics do not grant stronger powers."
-	}
-
-	fn ledger_trust(&self) -> &'static str {
-		"Who controls the luck?"
-	}
-
-	fn ledger_trust_body(&self) -> &'static str {
-		"Online feeding is drawn once by the keeper after an accepted absorption. The receipt records and signs the outcome. This proves what that keeper signed; it does not prove the keeper chose the seed without bias. Publicly verifiable randomness and a commitment protocol are future work. Offline draws are local and cannot be imported as verified NFT growth."
-	}
-
-	fn ledger_weapon_gate(&self, level: i64, price: i64, factor: &str) -> String {
-		format!("Weapon temper · level {level} · {price} anima · ×{factor} strike")
-	}
-
-	fn ledger_xp_column(&self) -> &'static str {
-		"Total XP"
-	}
-
-	fn light_chaff(&self) -> &'static str {
-		"Chaff"
-	}
-
-	fn light_cobalt(&self) -> &'static str {
-		"Cobalt"
-	}
-
-	fn light_lantern(&self) -> &'static str {
-		"Lantern"
-	}
-
-	fn light_mauve(&self) -> &'static str {
-		"Mauve"
-	}
-
-	fn light_verdigris(&self) -> &'static str {
-		"Verdigris"
-	}
-
-	fn light_wisp(&self) -> &'static str {
-		"Wisp"
-	}
-
-	fn location_blocked(&self) -> &'static str {
-		"Location permission is off for Reapers. You can allow it in Settings, or play with the husk ahead of you."
-	}
-
-	fn location_denied(&self) -> &'static str {
-		"Location permission was declined. The husk will stand ahead of you. Allow location to share its place with your circle."
-	}
-
-	fn location_inaccurate(&self) -> &'static str {
-		"Waiting for a more precise location. An open view of the sky helps; the husk will stand ahead of you meanwhile."
-	}
-
-	fn location_services(&self) -> &'static str {
-		"Location services are off. Turn them on to find where your circle stands."
-	}
-
-	fn location_settings(&self) -> &'static str {
-		"Open Settings"
-	}
-
-	fn location_settings_failed(&self) -> &'static str {
-		"Settings could not be opened. Open your device Settings to allow location for Reapers."
-	}
-
-	fn location_sharing_failed(&self) -> &'static str {
-		"Your location could not reach the keeper. The next fresh reading will try again."
-	}
-
-	fn location_stale(&self) -> &'static str {
-		"Your location reading is too old. Waiting for a fresh reading before placing the rift."
-	}
-
-	fn location_unavailable(&self) -> &'static str {
-		"Your location could not be read. You can try again or keep playing."
-	}
-
-	fn location_unsupported(&self) -> &'static str {
-		"This device cannot read its location. The husk will stand ahead of you."
-	}
-
-	fn motion_absolute_cinema(&self) -> &'static str {
-		"Absolute cinema"
-	}
-
-	fn motion_anime_charge(&self) -> &'static str {
-		"Anime power charge"
-	}
-
-	fn motion_bow(&self) -> &'static str {
-		"Bow"
-	}
-
-	fn motion_combat(&self) -> &'static str {
-		"Combat"
-	}
-
-	fn motion_creep(&self) -> &'static str {
-		"Walk very slowly"
-	}
-
-	fn motion_cry(&self) -> &'static str {
-		"Cry"
-	}
-
-	fn motion_dash(&self) -> &'static str {
-		"Phantom dash"
-	}
-
-	fn motion_dash_left(&self) -> &'static str {
-		"Dash left"
-	}
-
-	fn motion_dash_right(&self) -> &'static str {
-		"Dash right"
-	}
-
-	fn motion_dodge_left(&self) -> &'static str {
-		"Dodge left"
-	}
-
-	fn motion_dodge_right(&self) -> &'static str {
-		"Dodge right"
-	}
-
-	fn motion_fear(&self) -> &'static str {
-		"Recoil in fear"
-	}
-
-	fn motion_finisher(&self) -> &'static str {
-		"Finishers"
-	}
-
-	fn motion_finisher_impale(&self) -> &'static str {
-		"Finisher · Impale"
-	}
-
-	fn motion_finisher_palm(&self) -> &'static str {
-		"Finisher · Palm burst"
-	}
-
-	fn motion_finisher_reap(&self) -> &'static str {
-		"Finisher · Reaping arc"
-	}
-
-	fn motion_finisher_soul_crush(&self) -> &'static str {
-		"Finisher · Soul crush"
-	}
-
-	fn motion_finisher_uppercut(&self) -> &'static str {
-		"Finisher · Rising uppercut"
-	}
-
-	fn motion_gigachad(&self) -> &'static str {
-		"GigaChad stance"
-	}
-
-	fn motion_idle(&self) -> &'static str {
-		"Idle"
-	}
-
-	fn motion_impact(&self) -> &'static str {
-		"Inspect contact pose"
-	}
-
-	fn motion_intro(&self) -> &'static str {
-		"Explore walks, glides, reactions, memes and finishers. These are performance previews; they do not change combat or your save."
-	}
-
-	fn motion_jump(&self) -> &'static str {
-		"Jump"
-	}
-
-	fn motion_land(&self) -> &'static str {
-		"Land"
-	}
-
-	fn motion_laugh(&self) -> &'static str {
-		"Laugh"
-	}
-
-	fn motion_loop(&self) -> &'static str {
-		"Looping"
-	}
-
-	fn motion_meme(&self) -> &'static str {
-		"Memes"
-	}
-
-	fn motion_movement(&self) -> &'static str {
-		"Movement"
-	}
-
-	fn motion_no_seek(&self) -> &'static str {
-		"Clips play on the renderer's own clock here, so the timeline cannot be scrubbed and a contact pose cannot be held. Pausing returns a clip to its first frame; play starts it again."
-	}
-
-	fn motion_once(&self) -> &'static str {
-		"Plays once"
-	}
-
-	fn motion_parry(&self) -> &'static str {
-		"Parry"
-	}
-
-	fn motion_pause(&self) -> &'static str {
-		"Pause animation"
-	}
-
-	fn motion_play(&self) -> &'static str {
-		"Play animation"
-	}
-
-	fn motion_position(&self, seconds: &str) -> String {
-		format!("{seconds} seconds")
-	}
-
-	fn motion_progress(&self, percent: i64) -> String {
-		format!("Animation timeline {percent}%")
-	}
-
-	fn motion_rage(&self) -> &'static str {
-		"Angry pose"
-	}
-
-	fn motion_rate(&self, speed: &str) -> String {
-		format!("{speed}×")
-	}
-
-	fn motion_reaction(&self) -> &'static str {
-		"Reactions"
-	}
-
-	fn motion_reduced(&self) -> &'static str {
-		"Reduced motion is enabled. Scrub the timeline to inspect each pose."
-	}
-
-	fn motion_reduced_held(&self) -> &'static str {
-		"Reduced motion is enabled. Each clip is held at its first frame."
-	}
-
-	fn motion_replay(&self) -> &'static str {
-		"Replay"
-	}
-
-	fn motion_run(&self) -> &'static str {
-		"Run"
-	}
-
-	fn motion_select(&self) -> &'static str {
-		"Animation"
-	}
-
-	fn motion_shrug(&self) -> &'static str {
-		"Unbothered shrug"
-	}
-
-	fn motion_sigma(&self) -> &'static str {
-		"Sigma chin lift"
-	}
-
-	fn motion_slash(&self) -> &'static str {
-		"Weapon slash"
-	}
-
-	fn motion_speed(&self) -> &'static str {
-		"Playback speed"
-	}
-
-	fn motion_sprint(&self) -> &'static str {
-		"Sprint"
-	}
-
-	fn motion_t_pose(&self) -> &'static str {
-		"T-pose dominance"
-	}
-
-	fn motion_thrust(&self) -> &'static str {
-		"Weapon thrust"
-	}
-
-	fn motion_timing(&self, seconds: &str, mode: &str) -> String {
-		format!("{seconds} s · {mode}")
-	}
-
-	fn motion_title(&self) -> &'static str {
-		"Animations · 32 states"
-	}
-
-	fn motion_unarmed(&self) -> &'static str {
-		"Weapon stowed for this performance"
-	}
-
-	fn motion_victory(&self) -> &'static str {
-		"Victory"
-	}
-
-	fn motion_walk(&self) -> &'static str {
-		"Walk"
-	}
-
-	fn motion_weapon_hint(&self) -> &'static str {
-		"Impale needs a spear. Reaping arc needs a scythe or chain whip. Choose a held object in Appearance to try those weapons."
-	}
-
-	fn nav_primary(&self) -> &'static str {
-		"Primary navigation"
-	}
-
-	fn oath_body(&self) -> &'static str {
-		"The shuffle draws one for you, once. Its class, its face, its light and its name are bound to you from then on. What you make of it is yours."
-	}
-
-	fn oath_drawn_overline(&self) -> &'static str {
-		"The shuffle has drawn"
-	}
-
-	fn oath_enter(&self) -> &'static str {
-		"Enter the sanctum"
-	}
-
-	fn oath_omen(&self) -> &'static str {
-		"Omen"
-	}
-
-	fn oath_overline(&self) -> &'static str {
-		"The oath"
-	}
-
-	fn oath_perk(&self) -> &'static str {
-		"Class perk"
-	}
-
-	fn oath_speak(&self) -> &'static str {
-		"I am bound"
-	}
-
-	fn oath_title(&self) -> &'static str {
-		"You do not choose your reaper."
-	}
-
-	fn oath_turning(&self) -> &'static str {
-		"The shuffle turns…"
-	}
-
-	fn oath_weapon(&self) -> &'static str {
-		"Weapon"
-	}
-
-	fn omen_ashen(&self) -> &'static str {
-		"Ashen"
-	}
-
-	fn omen_eclipsed(&self) -> &'static str {
-		"Eclipsed"
-	}
-
-	fn omen_gilded(&self) -> &'static str {
-		"Gilded"
-	}
-
-	fn omen_none(&self) -> &'static str {
-		"None"
-	}
-
-	fn outfit_hollowed_line(&self) -> &'static str {
-		"Parts of you are simply gone. The light is all that is left."
-	}
-
-	fn outfit_scorched_line(&self) -> &'static str {
-		"Charred cloth and pitted metal, still smouldering."
-	}
-
-	fn outfit_shrouded_line(&self) -> &'static str {
-		"Undyed cloth, rope and wood."
-	}
-
-	fn outfit_sworn_line(&self) -> &'static str {
-		"Dyed dark, shod in iron, carved with marks."
-	}
-
-	fn perk_chain(&self) -> &'static str {
-		"Chain"
-	}
-
-	fn perk_chain_line(&self) -> &'static str {
-		"Cadence builds twice as far."
-	}
-
-	fn perk_chosen_blow(&self) -> &'static str {
-		"Chosen blow"
-	}
-
-	fn perk_chosen_blow_line(&self) -> &'static str {
-		"Hold firm through a shriek and your next hit lands three times as hard."
-	}
-
-	fn perk_cleave(&self) -> &'static str {
-		"Cleave"
-	}
-
-	fn perk_cleave_line(&self) -> &'static str {
-		"A hit on an open seal also lands on every other open seal, for two fifths of the blow."
-	}
-
-	fn perk_measure(&self) -> &'static str {
-		"Measure"
-	}
-
-	fn perk_measure_line(&self) -> &'static str {
-		"Seals are numbered. A hit on the one that opened first lands a fifth harder."
-	}
-
-	fn perk_steadfast(&self) -> &'static str {
-		"Steadfast"
-	}
-
-	fn perk_steadfast_line(&self) -> &'static str {
-		"The first flinch of a hunt costs nothing."
-	}
-
-	fn perk_toll(&self) -> &'static str {
-		"Toll"
-	}
-
-	fn perk_toll_line(&self) -> &'static str {
-		"Each shriek you hold through keeps a broken husk down longer."
-	}
-
-	fn practice_find_aim(&self) -> &'static str {
-		"Point the phone at the stray."
-	}
-
-	fn practice_find_down(&self) -> &'static str {
-		"Lower the phone until the stray is in view."
-	}
-
-	fn practice_find_left(&self) -> &'static str {
-		"Turn left until the stray is in view."
-	}
-
-	fn practice_find_level(&self) -> &'static str {
-		"Hold the phone level and the stray will show."
-	}
-
-	fn practice_find_right(&self) -> &'static str {
-		"Turn right until the stray is in view."
-	}
-
-	fn practice_find_up(&self) -> &'static str {
-		"Raise the phone until the stray is in view."
-	}
-
-	fn practice_scan_aim(&self) -> &'static str {
-		"Bring the ring onto the light."
-	}
-
-	fn practice_scan_hold(&self) -> &'static str {
-		"Hold still. It is coming."
-	}
-
-	fn practice_scan_room(&self) -> &'static str {
-		"Frame a clear table edge and the floor, tilt down slightly, and hold still."
-	}
-
-	fn practice_scan_starting(&self) -> &'static str {
-		"Finding where you face. Point the phone at the room ahead."
-	}
-
-	fn practice_scan_title(&self) -> &'static str {
-		"The stray is close."
-	}
-
-	fn probe_camera_prompt(&self) -> &'static str {
-		"Allow the camera in the prompt so the depth bench can read the room."
-	}
-
-	fn probe_camera_settings(&self) -> &'static str {
-		"Allow Camera for Reapers in your phone's Settings, then return to the bench."
-	}
-
-	fn probe_depth(&self) -> &'static str {
-		"Depth"
-	}
-
-	fn probe_depth_measured(&self) -> &'static str {
-		"measured"
-	}
-
-	fn probe_depth_none(&self) -> &'static str {
-		"none"
-	}
-
-	fn probe_facing(&self) -> &'static str {
-		"Facing"
-	}
-
-	fn probe_facing_value(&self, yaw: &str, pitch: &str, speed: &str) -> String {
-		format!("{yaw}° right, {pitch}° up, turning {speed} rad/s")
-	}
-
-	fn probe_floor(&self) -> &'static str {
-		"Floor below"
-	}
-
-	fn probe_floor_none(&self) -> &'static str {
-		"no floor plane yet"
-	}
-
-	fn probe_floor_value(&self, metres: &str) -> String {
-		format!("{metres} m")
-	}
-
-	fn probe_following(&self) -> &'static str {
-		"Following"
-	}
-
-	fn probe_idle(&self) -> &'static str {
-		"Start to follow the platform."
-	}
-
-	fn probe_intro(&self) -> &'static str {
-		"What the platform's AR measures of the room: the hunt's grid of rays, cast against its depth once a second."
-	}
-
-	fn probe_last_look(&self) -> &'static str {
-		"Last look"
-	}
-
-	fn probe_last_look_value(&self, hits: i64, total: i64, millis: i64) -> String {
-		format!("{hits} of {total} rays hit, in {millis} ms")
-	}
-
-	fn probe_lens(&self) -> &'static str {
-		"Lens"
-	}
-
-	fn probe_lens_none(&self) -> &'static str {
-		"not reported"
-	}
-
-	fn probe_lens_value(&self, degrees: &str) -> String {
-		format!("{degrees}° tall")
-	}
-
-	fn probe_rays_label(&self, columns: i64, rows: i64) -> String {
-		format!("{columns} by {rows} rays")
-	}
-
-	fn probe_start(&self) -> &'static str {
-		"Start"
-	}
-
-	fn probe_stop(&self) -> &'static str {
-		"Stop"
-	}
-
-	fn probe_title(&self) -> &'static str {
-		"Depth bench"
-	}
-
-	fn probe_track_drag(&self) -> &'static str {
-		"nothing: a finger would steer"
-	}
-
-	fn probe_track_turning(&self) -> &'static str {
-		"the rotation sensor (turns, no position)"
-	}
-
-	fn probe_track_world(&self) -> &'static str {
-		"the platform's AR (camera and position)"
-	}
-
-	fn probe_waiting(&self) -> &'static str {
-		"No look yet: it needs a phone whose AR measures depth (ARKit on LiDAR iPhones, ARCore's Depth API)."
-	}
-
-	fn rarity_common(&self) -> &'static str {
-		"Common"
-	}
-
-	fn rarity_epic(&self) -> &'static str {
-		"Epic"
-	}
-
-	fn rarity_rare(&self) -> &'static str {
-		"Rare"
-	}
-
-	fn rarity_uncommon(&self) -> &'static str {
-		"Uncommon"
-	}
-
-	fn refusal_already_held(&self) -> &'static str {
-		"You already hold that, or have absorbed it."
-	}
-
-	fn refusal_already_owned(&self) -> &'static str {
-		"You already own that."
-	}
-
-	fn refusal_chain_unconfigured(&self) -> &'static str {
-		"Reaper NFT trading is waiting for the collection to open."
-	}
-
-	fn refusal_hunt_unproven(&self) -> &'static str {
-		"The record of that hunt does not hold up."
-	}
-
-	fn refusal_hunt_version_unsupported(&self) -> &'static str {
-		"The hunt rules have changed. Update Reapers before trying another hunt."
-	}
-
-	fn refusal_insufficient_anima(&self) -> &'static str {
-		"You have not gathered enough anima."
-	}
-
-	fn refusal_insufficient_funds(&self) -> &'static str {
-		"Your wallet does not hold enough SOL."
-	}
-
-	fn refusal_level_too_low(&self) -> &'static str {
-		"Your reaper is not strong enough yet."
-	}
-
-	fn refusal_market_unavailable(&self) -> &'static str {
-		"NFT hunting hasn’t opened here yet. You can practise with your reaper."
-	}
-
-	fn refusal_not_attuned(&self) -> &'static str {
-		"This rift only answers a reaper who carries one of its dead. Absorb an NFT from its collection first."
-	}
-
-	fn refusal_not_in_vault(&self) -> &'static str {
-		"That is not in your vault."
-	}
-
-	fn refusal_not_listed(&self) -> &'static str {
-		"The market does not list that."
-	}
-
-	fn refusal_not_owned(&self) -> &'static str {
-		"You have not bought that."
-	}
-
-	fn refusal_not_surfaced(&self) -> &'static str {
-		"That husk has not surfaced yet."
-	}
-
-	fn refusal_oath_already_taken(&self) -> &'static str {
-		"You are already bound. The oath is taken once."
-	}
-
-	fn refusal_oath_required(&self) -> &'static str {
-		"Only the oathbound may do that."
-	}
-
-	fn refusal_reaper_busy(&self) -> &'static str {
-		"Finish your loose hunts before switching reapers."
-	}
-
-	fn refusal_rift_unproven(&self) -> &'static str {
-		"NFT reapers can hunt solo. Rifts will open once their results can be verified."
-	}
-
-	fn refusal_roster_full(&self) -> &'static str {
-		"Your reaper roster is full. Transfer an NFT before importing another."
-	}
-
-	fn refusal_unknown_sighting(&self) -> &'static str {
-		"That husk is no longer loose."
-	}
-
-	fn refusal_veil_crowded(&self) -> &'static str {
-		"Three husks are already loose. Bring one in first."
-	}
-
-	fn refusal_wallet_unproven(&self) -> &'static str {
-		"The wallet proof could not be verified. Connect your wallet again."
-	}
-
-	fn rift_begins(&self, seconds: i64) -> String {
-		format!("Begins in {seconds}")
-	}
-
-	fn rift_cast_out(&self) -> &'static str {
-		"You were cast out. The circle fights on."
-	}
-
-	fn rift_circle(&self) -> &'static str {
-		"The circle"
-	}
-
-	fn rift_cut_made(&self) -> &'static str {
-		"Your cut is made. Hold for the circle."
-	}
-
-	fn rift_cut_missed(&self) -> &'static str {
-		"The cut got away from you. Hold for the circle."
-	}
-
-	fn rift_cuts(&self, made: i64, needed: i64) -> String {
-		format!("Cuts {made} of {needed}")
-	}
-
-	fn rift_entering(&self) -> &'static str {
-		"Finding the rift…"
-	}
-
-	fn rift_failed_body(&self) -> &'static str {
-		"The circle could not close it this time. Nothing was lost but the chance."
-	}
-
-	fn rift_failed_label(&self) -> &'static str {
-		"Unsealed"
-	}
-
-	fn rift_failed_title(&self) -> &'static str {
-		"The rift stays open"
-	}
-
-	fn rift_finding(&self) -> &'static str {
-		"Finding where you stand, so the rift can take its place."
-	}
-
-	fn rift_label(&self) -> &'static str {
-		"Rift"
-	}
-
-	fn rift_leave(&self) -> &'static str {
-		"Leave the circle"
-	}
-
-	fn rift_lost_body(&self, reason: &str) -> String {
-		format!("The way to it closed: {reason}")
-	}
-
-	fn rift_lost_title(&self) -> &'static str {
-		"The rift is gone"
-	}
-
-	fn rift_measured(&self, latitude: &str, longitude: &str, accuracy: i64) -> String {
-		format!("(You: {latitude}, {longitude}, within {accuracy} m.)")
-	}
-
-	fn rift_member_cast_out(&self) -> &'static str {
-		"Cast out"
-	}
-
-	fn rift_member_cut(&self) -> &'static str {
-		"Cut"
-	}
-
-	fn rift_member_no_cut(&self) -> &'static str {
-		"No cut"
-	}
-
-	fn rift_no_compass(&self) -> &'static str {
-		"This phone has no compass to say which way the rift lies, so it stands dead ahead of you."
-	}
-
-	fn rift_ready_count(&self, ready: i64, total: i64) -> String {
-		format!("{ready} of {total} ready")
-	}
-
-	fn rift_sealed_body(&self, site: &str) -> String {
-		format!("{site} is quiet again.")
-	}
-
-	fn rift_sealed_label(&self) -> &'static str {
-		"Sealed"
-	}
-
-	fn rift_sealed_title(&self) -> &'static str {
-		"The rift is shut"
-	}
-
-	fn rift_seat_empty(&self) -> &'static str {
-		"An empty place"
-	}
-
-	fn rift_seat_empty_detail(&self) -> &'static str {
-		"A shade will stand in"
-	}
-
-	fn rift_seat_identity(&self, name: &str, identity: &str) -> String {
-		format!("{name} · {identity}")
-	}
-
-	fn rift_seat_ready(&self) -> &'static str {
-		"Ready"
-	}
-
-	fn rift_seat_shade(&self) -> &'static str {
-		"Shade"
-	}
-
-	fn rift_seat_waiting(&self) -> &'static str {
-		"Arriving"
-	}
-
-	fn rift_seat_you(&self) -> &'static str {
-		"You"
-	}
-
-	fn rift_share(&self, percent: i64) -> String {
-		format!("{percent}%")
-	}
-
-	fn rift_stand_ready(&self) -> &'static str {
-		"Stand ready"
-	}
-
-	fn rift_stands(&self, metres: i64) -> String {
-		format!(
-			"The rift stands {metres} m from you. Everyone here sees it in the same place: turn until you find it."
-		)
-	}
-
-	fn rift_stands_far(&self) -> &'static str {
-		"The rift stands too far from here to point at, so you see it dead ahead."
-	}
-
-	fn rift_unplaced(&self) -> &'static str {
-		"This phone cannot say where it is, so the rift stands dead ahead of you."
-	}
-
-	fn rift_waiting(&self) -> &'static str {
-		"Waiting for the circle"
-	}
-
-	fn rifts_attune(&self, collection: &str) -> String {
-		format!("Absorb one of the {collection} and it will open for you.")
-	}
-
-	fn rifts_attuned_count(&self, open: i64, total: i64) -> String {
-		format!("{open} of {total} attuned")
-	}
-
-	fn rifts_demo_detail(&self) -> &'static str {
-		"No collection needed"
-	}
-
-	fn rifts_demo_note(&self) -> &'static str {
-		"Demo build. Every reaper who joins this site on this server fights the same enemy. Empty seats become shades. It is development only: rewards stay in the simulated economy and nothing is paid on a chain."
-	}
-
-	fn rifts_demo_open(&self) -> &'static str {
-		"Join the demo circle"
-	}
-
-	fn rifts_how_title(&self) -> &'static str {
-		"How rifts work"
-	}
-
-	fn rifts_lead(&self) -> &'static str {
-		"A rift takes a circle of four. Absorb one husk of a collection to open its site."
-	}
-
-	fn rifts_location_note(&self) -> &'static str {
-		"Location helps your circle face the same husk, only while a rift is open and on screen. Online play shares your latest reading, never a trail. It is optional."
-	}
-
-	fn rifts_open(&self) -> &'static str {
-		"Enter"
-	}
-
-	fn rifts_overline(&self) -> &'static str {
-		"Rifts"
-	}
-
-	fn rifts_site(&self, city: &str, collection: &str) -> String {
-		format!("{city} · {collection}")
-	}
-
-	fn rifts_stand_in(&self) -> &'static str {
-		"A rift takes a circle of four. Stand at its site and it is there. Anywhere else, it takes its place 25 metres in front of the first reaper to arrive, and everyone who joins sees it in that same spot. Shades take the places nobody else does."
-	}
-
-	fn rifts_title(&self) -> &'static str {
-		"Some husks are too much for one reaper."
-	}
-
-	fn roster_active(&self) -> &'static str {
-		"Hunting tonight"
-	}
-
-	fn roster_address_invalid(&self) -> &'static str {
-		"Enter a valid Solana address."
-	}
-
-	fn roster_asset(&self) -> &'static str {
-		"Reaper NFT address"
-	}
-
-	fn roster_balance(&self) -> &'static str {
-		"Wallet SOL"
-	}
-
-	fn roster_buy(&self) -> &'static str {
-		"Find another reaper"
-	}
-
-	fn roster_buy_help(&self) -> &'static str {
-		"Buy from the collection’s marketplace, then import your NFT here. Your wallet handles payment."
-	}
-
-	fn roster_connect(&self) -> &'static str {
-		"Connect Solana wallet"
-	}
-
-	fn roster_import(&self) -> &'static str {
-		"Import owned reaper"
-	}
-
-	fn roster_import_help(&self) -> &'static str {
-		"Paste the address of a Reapers NFT already owned by your linked wallet."
-	}
-
-	fn roster_intro(&self) -> &'static str {
-		"Choose who hunts tonight. Every reaper carries its own growth."
-	}
-
-	fn roster_light(&self, calling: &str, light: &str) -> String {
-		format!("{calling} · {light}")
-	}
-
-	fn roster_link_help(&self) -> &'static str {
-		"Connecting proves control of your wallet. It does not spend SOL or transfer an NFT."
-	}
-
-	fn roster_link_required(&self) -> &'static str {
-		"Link your wallet before importing an NFT."
-	}
-
-	fn roster_linked(&self) -> &'static str {
-		"Linked wallet"
-	}
-
-	fn roster_network(&self) -> &'static str {
-		"Network"
-	}
-
-	fn roster_nft(&self) -> &'static str {
-		"Solana NFT"
-	}
-
-	fn roster_offline(&self) -> &'static str {
-		"NFT ownership needs the online keeper. You can explore specimens in the studio while playing offline."
-	}
-
-	fn roster_overline(&self) -> &'static str {
-		"Roster"
-	}
-
-	fn roster_refresh(&self) -> &'static str {
-		"Refresh ownership"
-	}
-
-	fn roster_simnet(&self) -> &'static str {
-		"This is a simnet build. Your wallet is a burner made on this phone, and nothing is sent to a cluster. Every purchase, release and burn is in the simnet ledger."
-	}
-
-	fn roster_starter(&self) -> &'static str {
-		"Oathbound · not tradable"
-	}
-
-	fn roster_title(&self) -> &'static str {
-		"Your reapers"
-	}
-
-	fn roster_unconfigured(&self) -> &'static str {
-		"NFT imports are unavailable until a reaper collection is configured. Your starter remains yours."
-	}
-
-	fn roster_wallet_unsupported(&self) -> &'static str {
-		"Connect on an Android phone with a Solana wallet installed, or in a browser with a Solana wallet extension."
-	}
-
-	fn sanctum_armory(&self) -> &'static str {
-		"Armory"
-	}
-
-	fn sanctum_codex(&self) -> &'static str {
-		"Codex"
-	}
-
-	fn sanctum_colophon(&self) -> &'static str {
-		"Colophon"
-	}
-
-	fn sanctum_colophon_detail(&self) -> &'static str {
-		"Music, sound effects and credits"
-	}
-
-	fn sanctum_go_hunting(&self) -> &'static str {
-		"Go hunting"
-	}
-
-	fn sanctum_lamp_full(&self, level: &str) -> String {
-		format!("Level {level} · the lamp is full")
-	}
-
-	fn sanctum_lamp_waxing(&self, earned: i64, needed: i64, level: &str) -> String {
-		format!("{earned}/{needed} XP to {level} · the lamp is waxing")
-	}
-
-	fn sanctum_loose(&self) -> &'static str {
-		"Loose in the veil"
-	}
-
-	fn sanctum_loose_one(&self, first: &str) -> String {
-		format!("{first} is loose in the veil.")
-	}
-
-	fn sanctum_loose_slot(&self) -> &'static str {
-		"Release an NFT from your vault"
-	}
-
-	fn sanctum_loose_three(&self, first: &str, second: &str, third: &str) -> String {
-		format!("{first}, {second} and {third} are loose in the veil.")
-	}
-
-	fn sanctum_loose_two(&self, first: &str, second: &str) -> String {
-		format!("{first} and {second} are loose in the veil.")
-	}
-
-	fn sanctum_nearby(&self, count: i64) -> String {
-		format!("{count} nearby")
-	}
-
-	fn sanctum_nothing_loose(&self) -> &'static str {
-		"Nothing is loose. Release an NFT from your vault to hunt it."
-	}
-
-	fn sanctum_overline(&self) -> &'static str {
-		"Sanctum"
-	}
-
-	fn sanctum_practice(&self) -> &'static str {
-		"Practice hunt"
-	}
-
-	fn sanctum_practice_detail(&self) -> &'static str {
-		"A stray"
-	}
-
-	fn sanctum_rifts(&self) -> &'static str {
-		"Rifts"
-	}
-
-	fn sanctum_roster(&self, count: i64) -> String {
-		if count == 1 {
-			"1 reaper".to_owned()
-		} else {
-			format!("{count} reapers")
-		}
-	}
-
-	fn sanctum_sighted_banner(&self, name: &str) -> String {
-		format!("Husk sighted: {name}")
-	}
-
-	fn sanctum_simnet(&self) -> &'static str {
-		"Simnet ledger"
-	}
-
-	fn sanctum_simnet_detail(&self, count: i64) -> String {
-		if count == 1 {
-			"1 transaction".to_owned()
-		} else {
-			format!("{count} transactions")
-		}
-	}
-
-	fn sanctum_stat_capture(&self) -> &'static str {
-		"Capture"
-	}
-
-	fn sanctum_stat_reach(&self) -> &'static str {
-		"Reach"
-	}
-
-	fn sanctum_stat_resilience(&self) -> &'static str {
-		"Resilience"
-	}
-
-	fn sanctum_stat_strike(&self) -> &'static str {
-		"Strike"
-	}
-
-	fn sanctum_studio(&self) -> &'static str {
-		"Reaper studio"
-	}
-
-	fn sanctum_studio_detail(&self) -> &'static str {
-		"Explore traits and growth"
-	}
-
-	fn sanctum_surfacing(&self, seconds: i64) -> String {
-		format!("Surfacing in {seconds}s")
-	}
-
-	fn sanctum_surfacing_soon(&self, seconds: i64) -> String {
-		format!("{seconds}s")
-	}
-
-	fn sanctum_taken(&self) -> &'static str {
-		"Taken"
-	}
-
-	fn sanctum_vault(&self) -> &'static str {
-		"Vault"
-	}
-
-	fn scan_aim(&self) -> &'static str {
-		"Bring the ring onto the next light."
-	}
-
-	fn scan_drag_down(&self) -> &'static str {
-		"Drag down to the next light."
-	}
-
-	fn scan_drag_left(&self) -> &'static str {
-		"Drag left to the next light."
-	}
-
-	fn scan_drag_right(&self) -> &'static str {
-		"Drag right to the next light."
-	}
-
-	fn scan_drag_up(&self) -> &'static str {
-		"Drag up to the next light."
-	}
-
-	fn scan_floor_found(&self, metres: &str) -> String {
-		format!("Floor {metres} m below the phone")
-	}
-
-	fn scan_found(&self) -> &'static str {
-		"It is here"
-	}
-
-	fn scan_hold(&self) -> &'static str {
-		"Hold still. The next light is filling."
-	}
-
-	fn scan_label(&self) -> &'static str {
-		"Drawing it out"
-	}
-
-	fn scan_look_down(&self) -> &'static str {
-		"Lower the phone to the next light."
-	}
-
-	fn scan_look_up(&self) -> &'static str {
-		"Raise the phone to the next light."
-	}
-
-	fn scan_skip(&self) -> &'static str {
-		"Hunt anyway"
-	}
-
-	fn scan_starting(&self) -> &'static str {
-		"Finding where you face. Keep the phone pointed where you will hunt."
-	}
-
-	fn scan_title(&self) -> &'static str {
-		"Something is nearby."
-	}
-
-	fn scan_turn_left(&self) -> &'static str {
-		"Turn left to the next light."
-	}
-
-	fn scan_turn_right(&self) -> &'static str {
-		"Turn right to the next light."
-	}
-
-	fn sigil_caught(&self, caught: i64, total: i64) -> String {
-		format!("{caught} of {total} caught")
-	}
-
-	fn sigil_how(&self) -> &'static str {
-		"Trace its sigil to draw it out. Turn until the ring rests on the first light, hold the phone still until it catches, then find the next."
-	}
-
-	fn sigil_how_drag(&self) -> &'static str {
-		"Trace its sigil to draw it out. Drag until the ring rests on the first light, wait there until it catches, then find the next."
-	}
-
-	fn sigil_slipping(&self) -> &'static str {
-		"It is slipping. Find the next light."
-	}
-
-	fn sigil_steady(&self) -> &'static str {
-		"Hold still. It cannot catch while you move."
-	}
-
-	fn simnet_accounts(&self) -> &'static str {
-		"Accounts"
-	}
-
-	fn simnet_addresses(&self) -> &'static str {
-		"Addresses"
-	}
-
-	fn simnet_airdrop_cannot_replay(&self) -> &'static str {
-		"A faucet pays an airdrop; it cannot be sent again."
-	}
-
-	fn simnet_amount(&self) -> &'static str {
-		"Amount"
-	}
-
-	fn simnet_bad_blockhash(&self) -> &'static str {
-		"The validator returned an invalid blockhash."
-	}
-
-	fn simnet_balance(&self, amount: &str) -> String {
-		format!("{amount} SOL · simnet")
-	}
-
-	fn simnet_burned(&self) -> &'static str {
-		"Burned"
-	}
-
-	fn simnet_cancel(&self) -> &'static str {
-		"Keep playing"
-	}
-
-	fn simnet_confirmed(&self) -> &'static str {
-		"Confirmed"
-	}
-
-	fn simnet_empty(&self) -> &'static str {
-		"Nothing yet. Bind a reaper and the faucet drops your SOL."
-	}
-
-	fn simnet_finalized(&self) -> &'static str {
-		"Finalized"
-	}
-
-	fn simnet_instruction_airdrop(&self) -> &'static str {
-		"Airdrop"
-	}
-
-	fn simnet_instruction_burn(&self) -> &'static str {
-		"Burn"
-	}
-
-	fn simnet_instruction_buy(&self) -> &'static str {
-		"Buy"
-	}
-
-	fn simnet_instruction_escrow(&self) -> &'static str {
-		"Escrow"
-	}
-
-	fn simnet_intro(&self) -> &'static str {
-		"A pretend devnet that lives on this phone. Every purchase, release and absorption is a transaction signed by a burner wallet made here. Nothing is sent to any cluster, no real SOL moves and no real NFT is touched."
-	}
-
-	fn simnet_local_rpc(&self) -> &'static str {
-		"Local validator"
-	}
-
-	fn simnet_local_rpc_airdrop(&self, amount: &str) -> String {
-		format!("Airdrop {amount} SOL")
-	}
-
-	fn simnet_local_rpc_airdrop_body(&self) -> &'static str {
-		"A real requestAirdrop against the local validator. It pays the burner wallet there only: the game's own SOL is not changed and nothing goes to a public cluster."
-	}
-
-	fn simnet_local_rpc_airdropped(&self) -> &'static str {
-		"Airdropped"
-	}
-
-	fn simnet_local_rpc_balance(&self) -> &'static str {
-		"Wallet at RPC"
-	}
-
-	fn simnet_local_rpc_body(&self) -> &'static str {
-		"A real Solana RPC, usually Surfpool on this machine. Health, balance and the faucet below are real calls to it. The game's buy, escrow and burn stay demo receipts: no Reapers program is deployed, so those are never broadcast."
-	}
-
-	fn simnet_local_rpc_check(&self) -> &'static str {
-		"Check"
-	}
-
-	fn simnet_local_rpc_checking(&self) -> &'static str {
-		"Checking…"
-	}
-
-	fn simnet_local_rpc_config(&self, reason: &str) -> String {
-		format!("The local RPC is not configured: {reason}")
-	}
-
-	fn simnet_local_rpc_endpoint(&self) -> &'static str {
-		"RPC"
-	}
-
-	fn simnet_local_rpc_failure(&self, reason: &str) -> String {
-		format!("The local RPC failed: {reason}")
-	}
-
-	fn simnet_local_rpc_genesis(&self) -> &'static str {
-		"Genesis"
-	}
-
-	fn simnet_local_rpc_health(&self) -> &'static str {
-		"Health"
-	}
-
-	fn simnet_local_rpc_healthy(&self) -> &'static str {
-		"Reachable"
-	}
-
-	fn simnet_local_rpc_signature(&self) -> &'static str {
-		"Airdrop signature"
-	}
-
-	fn simnet_local_rpc_unreachable(&self) -> &'static str {
-		"Unreachable"
-	}
-
-	fn simnet_network_name(&self) -> &'static str {
-		"Simnet · devnet rehearsal"
-	}
-
-	fn simnet_nft(&self) -> &'static str {
-		"NFT"
-	}
-
-	fn simnet_overline(&self) -> &'static str {
-		"Simnet"
-	}
-
-	fn simnet_receipt(&self) -> &'static str {
-		"Receipt"
-	}
-
-	fn simnet_receipt_body(&self) -> &'static str {
-		"The burn carries the 98-byte receipt the keeper signed. On a real cluster the program asks Solana's Ed25519 program to check it before it burns the NFT. This is that check, run on the phone."
-	}
-
-	fn simnet_receipt_fails(&self) -> &'static str {
-		"Ed25519 check fails"
-	}
-
-	fn simnet_receipt_passes(&self) -> &'static str {
-		"Ed25519 check passes"
-	}
-
-	fn simnet_reset(&self) -> &'static str {
-		"Start over"
-	}
-
-	fn simnet_reset_body(&self) -> &'static str {
-		"This makes a new burner wallet and a new reaper for the next player. The simnet ledger and everything this reaper has done are forgotten. The offline game's save is not touched."
-	}
-
-	fn simnet_reset_detail(&self) -> &'static str {
-		"New wallet"
-	}
-
-	fn simnet_role_escrow(&self) -> &'static str {
-		"Escrow"
-	}
-
-	fn simnet_role_faucet(&self) -> &'static str {
-		"Faucet"
-	}
-
-	fn simnet_role_keeper(&self) -> &'static str {
-		"Receipt key"
-	}
-
-	fn simnet_role_market(&self) -> &'static str {
-		"Market"
-	}
-
-	fn simnet_role_mint(&self) -> &'static str {
-		"Mint"
-	}
-
-	fn simnet_role_program(&self) -> &'static str {
-		"Program"
-	}
-
-	fn simnet_role_wallet(&self) -> &'static str {
-		"Wallet"
-	}
-
-	fn simnet_send_local(&self) -> &'static str {
-		"Send to the local validator"
-	}
-
-	fn simnet_sending(&self) -> &'static str {
-		"Sending…"
-	}
-
-	fn simnet_sent_local(&self) -> &'static str {
-		"Confirmed on the local validator"
-	}
-
-	fn simnet_signature(&self) -> &'static str {
-		"Signature"
-	}
-
-	fn simnet_slot(&self) -> &'static str {
-		"Slot"
-	}
-
-	fn simnet_slot_value(&self, slot: i64) -> String {
-		format!("Slot {slot}")
-	}
-
-	fn simnet_status(&self) -> &'static str {
-		"Status"
-	}
-
-	fn simnet_title(&self) -> &'static str {
-		"The chain, rehearsed"
-	}
-
-	fn simnet_transactions(&self) -> &'static str {
-		"Transactions"
-	}
-
-	fn simnet_unavailable_body(&self) -> &'static str {
-		"The simnet ledger is only active on simnet builds."
-	}
-
-	fn simnet_unavailable_title(&self) -> &'static str {
-		"Ledger unavailable"
-	}
-
-	fn simnet_wallet(&self) -> &'static str {
-		"Burner wallet"
-	}
-
-	fn simnet_wire(&self) -> &'static str {
-		"Solana transaction"
-	}
-
-	fn simnet_wire_none(&self) -> &'static str {
-		"None: a faucet pays an airdrop"
-	}
-
-	fn simnet_wire_value(&self, bytes: i64) -> String {
-		format!("{bytes} bytes, signed")
-	}
-
-	fn soul_birth(&self) -> &'static str {
-		"Born with a gift"
-	}
-
-	fn soul_birth_link(&self, gift: &str, temperament: &str) -> String {
-		format!("{gift} · {temperament}")
-	}
-
-	fn soul_complete(&self) -> &'static str {
-		"Every awakening earned. Your birth gift stays yours."
-	}
-
-	fn soul_deeds_earned(&self, paths: &str) -> String {
-		format!("The soul remembers this hunt: {paths}.")
-	}
-
-	fn soul_gift_choice(&self) -> &'static str {
-		"Try a gift"
-	}
-
-	fn soul_intro(&self) -> &'static str {
-		"Your gift is fixed at birth. The way you hunt teaches it to grow. Every reaper keeps its own memories."
-	}
-
-	fn soul_lore(&self) -> &'static str {
-		"What the gift remembers"
-	}
-
-	fn soul_marks(&self) -> &'static str {
-		"Hunts remembered"
-	}
-
-	fn soul_memory_help(&self) -> &'static str {
-		"One mark per path per absorption. Escapes and abandoned hunts grant none. Old hunts keep their XP; memories begin with your next hunt."
-	}
-
-	fn soul_milestone(&self, level: i64, marks: i64, path: &str) -> String {
-		let marks_form = if marks == 1 {
-			format!("1 {path} mark")
-		} else {
-			format!("{marks} {path} marks")
-		};
-		format!("Level {level} · {marks_form}")
-	}
-
-	fn soul_next(&self, level: i64, marks: i64, path: &str, earned: i64) -> String {
-		let marks_form = if marks == 1 {
-			format!("1 {path} mark")
-		} else {
-			format!("{marks} {path} marks")
-		};
-		format!("Next awakening: level {level} and {marks_form}. You have {earned}.")
-	}
-
-	fn soul_preview_help(&self) -> &'static str {
-		"These memories are an unsaved specimen. Real memories come from the keeper’s replay of your hunts."
-	}
-
-	fn soul_preview_mark(&self, path: &str) -> String {
-		format!("Preview hunt: {path}")
-	}
-
-	fn soul_preview_reset(&self) -> &'static str {
-		"Clear specimen memories"
-	}
-
-	fn soul_rank(&self, rank: i64, max: i64) -> String {
-		format!("Awakening {rank} / {max}")
-	}
-
-	fn soul_rank_earned(&self, gift: &str, rank: i64) -> String {
-		format!("Your gift awakened: {gift}, awakening {rank}.")
-	}
-
-	fn soul_rhythm(&self) -> &'static str {
-		"Rhythm"
-	}
-
-	fn soul_rhythm_help(&self) -> &'static str {
-		"Absorb a husk after five landed hits in cadence."
-	}
-
-	fn soul_stillness(&self) -> &'static str {
-		"Stillness"
-	}
-
-	fn soul_stillness_help(&self) -> &'static str {
-		"Absorb a husk after an unflinching hold."
-	}
-
-	fn soul_tab(&self) -> &'static str {
-		"Soul"
-	}
-
-	fn soul_temperament(&self, name: &str) -> String {
-		format!("{name} temperament")
-	}
-
-	fn soul_title(&self) -> &'static str {
-		"The soul remembers"
-	}
-
-	fn soul_unseen(&self) -> &'static str {
-		"Unseen"
-	}
-
-	fn soul_unseen_help(&self) -> &'static str {
-		"Absorb a husk after an ambush."
-	}
-
-	fn startup_opening_books(&self) -> &'static str {
-		"Opening your books…"
-	}
-
-	fn startup_unreadable(&self) -> &'static str {
-		"Your books could not be opened. Try again to recover your place in the veil."
-	}
-
-	fn studio_absorb(&self) -> &'static str {
-		"Absorb a specimen"
-	}
-
-	fn studio_app_title(&self) -> &'static str {
-		"Reaper studio"
-	}
-
-	fn studio_appearance_help(&self) -> &'static str {
-		"Choose a calling, then try its form, clothing and held object. The numbered head, shoulder and robe buttons swap actual model variations."
-	}
-
-	fn studio_aura(&self) -> &'static str {
-		"Aura"
-	}
-
-	fn studio_aura_embers(&self) -> &'static str {
-		"Embers"
-	}
-
-	fn studio_aura_mist(&self) -> &'static str {
-		"Mist"
-	}
-
-	fn studio_aura_motes(&self) -> &'static str {
-		"Motes"
-	}
-
-	fn studio_aura_wisps(&self) -> &'static str {
-		"Wisps"
-	}
-
-	fn studio_birth_traits(&self) -> &'static str {
-		"Minted birth traits stay fixed. Form, clothing and held-object choices here are unsaved previews. Copy genome includes birth traits only."
-	}
-
-	fn studio_capped(&self) -> &'static str {
-		"Max"
-	}
-
-	fn studio_captures(&self, count: i64) -> String {
-		format!("{count} absorbed")
-	}
-
-	fn studio_class(&self) -> &'static str {
-		"Calling"
-	}
-
-	fn studio_clothing(&self) -> &'static str {
-		"Clothing"
-	}
-
-	fn studio_copied(&self) -> &'static str {
-		"Genome copied"
-	}
-
-	fn studio_copy(&self) -> &'static str {
-		"Copy genome"
-	}
-
-	fn studio_cosmetic(&self) -> &'static str {
-		"Outfits change the silhouette and light. Weapons change your strikes. In the game, both cost earned anima after reaching their required level."
-	}
-
-	fn studio_damage(&self) -> &'static str {
-		"Strike damage"
-	}
-
-	fn studio_drag(&self) -> &'static str {
-		"Drag to turn your reaper"
-	}
-
-	fn studio_example(&self) -> &'static str {
-		"Illustration: a rare husk, a clean cut and fair feeding. Real rewards depend on rarity, cut, ambush and feeding."
-	}
-
-	fn studio_face_closeup(&self) -> &'static str {
-		"Face close-up"
-	}
-
-	fn studio_form(&self) -> &'static str {
-		"Form"
-	}
-
-	fn studio_form_help(&self) -> &'static str {
-		"Spirit form floats. Humanoid form walks on grounded legs. These choices are for this preview."
-	}
-
-	fn studio_full_figure(&self) -> &'static str {
-		"Full figure"
-	}
-
-	fn studio_gallery(&self) -> &'static str {
-		"Every reaper, every outfit"
-	}
-
-	fn studio_gallery_next(&self) -> &'static str {
-		"Next"
-	}
-
-	fn studio_gallery_position(
-		&self,
-		calling: &str,
-		outfit: &str,
-		index: i64,
-		count: i64,
-	) -> String {
-		format!("{calling} · {outfit} · {index} of {count}")
-	}
-
-	fn studio_gallery_previous(&self) -> &'static str {
-		"Previous"
-	}
-
-	fn studio_gauntness(&self) -> &'static str {
-		"Gauntness"
-	}
-
-	fn studio_gaze(&self) -> &'static str {
-		"Gaze"
-	}
-
-	fn studio_genome(&self) -> &'static str {
-		"Genome"
-	}
-
-	fn studio_growth(&self) -> &'static str {
-		"Growth"
-	}
-
-	fn studio_growth_line(&self) -> &'static str {
-		"Compared with a new reaper of this calling, carrying its starting weapon. Levels strengthen strikes; they do not widen the capture window."
-	}
-
-	fn studio_head(&self) -> &'static str {
-		"Head / face covering"
-	}
-
-	fn studio_held_object(&self) -> &'static str {
-		"Held object"
-	}
-
-	fn studio_hold_help(&self) -> &'static str {
-		"Try any object or empty hands. Unarmed reactions temporarily hide it; the Hollow keeps its own skull."
-	}
-
-	fn studio_hold_object(&self) -> &'static str {
-		"Hold an object"
-	}
-
-	fn studio_humanoid(&self) -> &'static str {
-		"Humanoid"
-	}
-
-	fn studio_inspect_expression(&self) -> &'static str {
-		"Inspect expression"
-	}
-
-	fn studio_intro(&self) -> &'static str {
-		"Shape a specimen. Explore its growth. Everything here is a preview; your bound reaper stays yours."
-	}
-
-	fn studio_level(&self) -> &'static str {
-		"Level"
-	}
-
-	fn studio_level_value(&self, level: i64) -> String {
-		format!("Level {level}")
-	}
-
-	fn studio_long_robe(&self) -> &'static str {
-		"Long robe"
-	}
-
-	fn studio_mantle(&self) -> &'static str {
-		"Shoulder piece"
-	}
-
-	fn studio_model_failed(&self) -> &'static str {
-		"This specimen could not be drawn."
-	}
-
-	fn studio_multiple(&self) -> &'static str {
-		"Each owned reaper grows separately. Anima belongs to you; an NFT reaper’s experience, codex and equipment follow that asset when traded."
-	}
-
-	fn studio_no_robe(&self) -> &'static str {
-		"No robe"
-	}
-
-	fn studio_omen(&self) -> &'static str {
-		"Omen"
-	}
-
-	fn studio_outfit(&self) -> &'static str {
-		"Outfit"
-	}
-
-	fn studio_palette(&self) -> &'static str {
-		"Colourway"
-	}
-
-	fn studio_pause(&self) -> &'static str {
-		"Pause rotation"
-	}
-
-	fn studio_potential(&self) -> &'static str {
-		"See full potential"
-	}
-
-	fn studio_reward(&self, xp: i64) -> String {
-		format!("+{xp} XP in this preview")
-	}
-
-	fn studio_robe(&self) -> &'static str {
-		"Robe cut"
-	}
-
-	fn studio_rotate(&self) -> &'static str {
-		"Rotate specimen"
-	}
-
-	fn studio_show_mantle(&self) -> &'static str {
-		"Show shoulder piece"
-	}
-
-	fn studio_shuffle(&self) -> &'static str {
-		"Draw another specimen"
-	}
-
-	fn studio_spirit(&self) -> &'static str {
-		"Spirit"
-	}
-
-	fn studio_stature(&self) -> &'static str {
-		"Stature"
-	}
-
-	fn studio_strength(&self) -> &'static str {
-		"Strike growth"
-	}
-
-	fn studio_stronger(&self, percent: i64) -> String {
-		format!("+{percent}%")
-	}
-
-	fn studio_tatter(&self) -> &'static str {
-		"Tatter"
-	}
-
-	fn studio_title(&self) -> &'static str {
-		"A life after death."
-	}
-
-	fn studio_traits(&self) -> &'static str {
-		"Appearance"
-	}
-
-	fn studio_tunic(&self) -> &'static str {
-		"Short tunic"
-	}
-
-	fn studio_unlock(&self, level: i64, anima: i64) -> String {
-		format!("Level {level} · {anima} anima")
-	}
-
-	fn studio_variant(&self, number: i64) -> String {
-		number.to_string()
-	}
-
-	fn studio_weapon(&self) -> &'static str {
-		"Weapon temper"
-	}
-
-	fn studio_web_gl_unavailable(&self) -> &'static str {
-		"Your browser needs WebGL 2 to draw this specimen. Try another browser or open the studio on Android or iOS."
-	}
-
-	fn studio_xp(&self) -> &'static str {
-		"XP"
-	}
-
-	fn temper_hollowed(&self) -> &'static str {
-		"Hollowed"
-	}
-
-	fn temper_scorched(&self) -> &'static str {
-		"Scorched"
-	}
-
-	fn temper_shrouded(&self) -> &'static str {
-		"Shrouded"
-	}
-
-	fn temper_sworn(&self) -> &'static str {
-		"Sworn"
-	}
-
-	fn temperament_hungry(&self) -> &'static str {
-		"Hungry"
-	}
-
-	fn temperament_hungry_help(&self) -> &'static str {
-		"Hits deal 8% more damage. You must hold 8% steadier through a shriek."
-	}
-
-	fn temperament_keen(&self) -> &'static str {
-		"Keen"
-	}
-
-	fn temperament_keen_help(&self) -> &'static str {
-		"A wider reach by 0.6°. A broken husk stays down four tenths of a second less."
-	}
-
-	fn temperament_patient(&self) -> &'static str {
-		"Patient"
-	}
-
-	fn temperament_patient_help(&self) -> &'static str {
-		"A broken husk stays down half a second longer. Every heavy swing takes two ticks longer."
-	}
-
-	fn temperament_stalwart(&self) -> &'static str {
-		"Stalwart"
-	}
-
-	fn temperament_stalwart_help(&self) -> &'static str {
-		"One more resolve. Hits deal 5% less damage."
-	}
-
-	fn threshold_oath(&self) -> &'static str {
-		"Take the oath"
-	}
-
-	fn threshold_oath_detail(&self) -> &'static str {
-		"Be bound to a reaper"
-	}
-
-	fn threshold_shade(&self) -> &'static str {
-		"Walk as a shade"
-	}
-
-	fn threshold_shade_detail(&self) -> &'static str {
-		"A practice hunt"
-	}
-
-	fn threshold_tagline(&self) -> &'static str {
-		"The dead market did not stay dead. What it left behind still drifts between worlds, and someone has to bring it in."
-	}
-
-	fn vault_absorbed(&self) -> &'static str {
-		"Absorbed"
-	}
-
-	fn vault_absorbed_count(&self, absorbed: i64, total: i64) -> String {
-		format!("{absorbed} of {total} absorbed")
-	}
-
-	fn vault_buy(&self) -> &'static str {
-		"Buy"
-	}
-
-	fn vault_cluster(&self, cluster: &str) -> String {
-		format!(
-			"Husks in your linked wallet are real Core assets on {cluster}. Releasing one is a transaction your wallet signs; absorbing it, the burn."
-		)
-	}
-
-	fn vault_empty_market(&self) -> &'static str {
-		"Every listed husk is already yours."
-	}
-
-	fn vault_empty_yours(&self) -> &'static str {
-		"You hold nothing yet. Buy from the market or link a wallet."
-	}
-
-	fn vault_filter_all(&self) -> &'static str {
-		"All"
-	}
-
-	fn vault_filter_market(&self) -> &'static str {
-		"Market"
-	}
-
-	fn vault_filter_yours(&self) -> &'static str {
-		"Yours"
-	}
-
-	fn vault_held(&self) -> &'static str {
-		"Held"
-	}
-
-	fn vault_in_escrow(&self) -> &'static str {
-		"In escrow"
-	}
-
-	fn vault_in_wallet(&self) -> &'static str {
-		"In your wallet"
-	}
-
-	fn vault_loose(&self) -> &'static str {
-		"Loose"
-	}
-
-	fn vault_loose_note(&self) -> &'static str {
-		"Loose in the veil. Head straight into the hunt when you are ready."
-	}
-
-	fn vault_mint(&self) -> &'static str {
-		"Mint"
-	}
-
-	fn vault_overline(&self) -> &'static str {
-		"Vault"
-	}
-
-	fn vault_release(&self) -> &'static str {
-		"Release into the veil"
-	}
-
-	fn vault_release_escrowed(&self) -> &'static str {
-		"Loose it into the veil"
-	}
-
-	fn vault_release_escrowed_note(&self) -> &'static str {
-		"This husk is already in the Reapers program's escrow. Releasing it tells the keeper, and it surfaces in the veil."
-	}
-
-	fn vault_release_note(&self) -> &'static str {
-		"Releasing cannot be undone. The NFT becomes a husk, and you will have to hunt it down."
-	}
-
-	fn vault_release_wallet(&self) -> &'static str {
-		"Release from your wallet"
-	}
-
-	fn vault_release_wallet_note(&self) -> &'static str {
-		"Your wallet signs a transaction that moves this husk into the Reapers program's escrow. Once the cluster has finalized it, the husk is loose in the veil; absorb it, and your wallet signs its burn."
-	}
-
-	fn vault_stand_in(&self) -> &'static str {
-		"A simulated market. No real SOL changes hands and no real NFT is touched. The collections are real ones from Solana's first wave; the creatures are our own models of them, and nothing here is licensed yet."
-	}
-
-	fn vault_stand_in_short(&self) -> &'static str {
-		"Simulated market — no real SOL or NFTs are touched."
-	}
-
-	fn vault_title(&self) -> &'static str {
-		"What you hold, and what is for sale."
-	}
-
-	fn vault_ward(&self) -> &'static str {
-		"Ward"
-	}
-
-	fn vault_worth(&self) -> &'static str {
-		"Worth"
-	}
-
-	fn vault_worth_value(&self, xp: i64, anima: i64) -> String {
-		format!("{xp} xp · {anima} anima")
-	}
-
-	fn weapon_axe(&self) -> &'static str {
-		"Axe"
-	}
-
-	fn weapon_axe_trait(&self) -> &'static str {
-		"Heavy. Bites the body wherever it lands, seal or not."
-	}
-
-	fn weapon_balance_flail(&self) -> &'static str {
-		"Balance flail"
-	}
-
-	fn weapon_bell(&self) -> &'static str {
-		"Bell"
-	}
-
-	fn weapon_chain_whip(&self) -> &'static str {
-		"Chain whip"
-	}
-
-	fn weapon_greatsword(&self) -> &'static str {
-		"Greatsword"
-	}
-
-	fn weapon_greatsword_trait(&self) -> &'static str {
-		"Heavy. Every blow that lands stops the husk in its tracks for longer."
-	}
-
-	fn weapon_lantern_pole(&self) -> &'static str {
-		"Lantern pole"
-	}
-
-	fn weapon_scythe(&self) -> &'static str {
-		"Scythe"
-	}
-
-	fn weapon_spear(&self) -> &'static str {
-		"Spear"
-	}
+    fn app_title(&self) -> &'static str {
+        "Reapers"
+    }
+    fn armory_anima(&self, amount: i64) -> String {
+        format!("{amount} anima")
+    }
+    fn armory_art_next(&self, count: i64) -> String {
+        if count == 1 {
+            "One more to go deeper".to_owned()
+        } else {
+            format!("{count} more to go deeper")
+        }
+    }
+    fn armory_art_note(&self) -> &'static str {
+        "An art is never bought. Your reaper learns it by absorbing the creatures that carry it, and each one it absorbs takes it deeper. In a hunt, pick its mark beside FIRE and fire: it flies at the crosshair."
+    }
+    fn armory_art_rank(&self, rank: i64) -> String {
+        format!("Rank {rank} of 3")
+    }
+    fn armory_art_ready(&self) -> &'static str {
+        "Ready"
+    }
+    fn armory_art_source(&self, creatures: &str) -> String {
+        format!("Carried by {creatures}")
+    }
+    fn armory_art_take(&self) -> &'static str {
+        "Make ready"
+    }
+    fn armory_art_unlearned(&self) -> &'static str {
+        "Not learned"
+    }
+    fn armory_arts(&self) -> &'static str {
+        "Arts"
+    }
+    fn armory_buy_action(&self, item: &str, cost: i64) -> String {
+        format!("Buy {item}, {cost} anima")
+    }
+    fn armory_free(&self) -> &'static str {
+        "Yours"
+    }
+    fn armory_needs_anima(&self, cost: i64) -> String {
+        format!("Needs {cost} anima")
+    }
+    fn armory_needs_level(&self, level: &str) -> String {
+        format!("Level {level}")
+    }
+    fn armory_outfit_note(&self) -> &'static str {
+        "An outfit changes how your reaper looks, never how it hunts."
+    }
+    fn armory_outfits(&self) -> &'static str {
+        "Outfits"
+    }
+    fn armory_overline(&self) -> &'static str {
+        "Armory"
+    }
+    fn armory_preview_action(&self, item: &str) -> String {
+        format!("Preview {item}")
+    }
+    fn armory_previewing(&self, item: &str) -> String {
+        format!("Previewing {item}")
+    }
+    fn armory_ready_action(&self, item: &str) -> String {
+        format!("Make {item} ready")
+    }
+    fn armory_reset_preview(&self) -> &'static str {
+        "Reset preview"
+    }
+    fn armory_strike(&self, value: &str) -> String {
+        format!("Strike ×{value}")
+    }
+    fn armory_tempo(&self, value: &str) -> String {
+        format!("{value} strikes a second")
+    }
+    fn armory_weapons(&self) -> &'static str {
+        "Weapons"
+    }
+    fn armory_wear(&self) -> &'static str {
+        "Wear"
+    }
+    fn armory_wear_action(&self, item: &str) -> String {
+        format!("Wear {item}")
+    }
+    fn armory_wield(&self) -> &'static str {
+        "Wield"
+    }
+    fn armory_wield_action(&self, item: &str) -> String {
+        format!("Wield {item}")
+    }
+    fn armory_wielded(&self) -> &'static str {
+        "In hand"
+    }
+    fn armory_worn(&self) -> &'static str {
+        "Worn"
+    }
+    fn arms_bench(&self) -> &'static str {
+        "Arms bench"
+    }
+    fn arms_bench_about(&self) -> &'static str {
+        "The reaper's own arms, weapons and capture orb, played on their own: every motion, every blow, and every end the orb can come to."
+    }
+    fn arms_bench_absorbing(&self) -> &'static str {
+        "Absorbing"
+    }
+    fn arms_bench_active_reload(&self) -> &'static str {
+        "Active reload"
+    }
+    fn arms_bench_behind(&self) -> &'static str {
+        "Behind"
+    }
+    fn arms_bench_blow(&self) -> &'static str {
+        "Blow"
+    }
+    fn arms_bench_body(&self) -> &'static str {
+        "Body"
+    }
+    fn arms_bench_bone_knife(&self) -> &'static str {
+        "Bone knife"
+    }
+    fn arms_bench_breath(&self) -> &'static str {
+        "Holding its breath"
+    }
+    fn arms_bench_bright(&self) -> &'static str {
+        "Bright room"
+    }
+    fn arms_bench_broken(&self, pulse: i64) -> String {
+        format!("Broke out on pulse {pulse}")
+    }
+    fn arms_bench_clock(&self) -> &'static str {
+        "Clock"
+    }
+    fn arms_bench_dark(&self) -> &'static str {
+        "Dark"
+    }
+    fn arms_bench_dive_in(&self) -> &'static str {
+        "Dive in"
+    }
+    fn arms_bench_dive_out(&self) -> &'static str {
+        "Dive out"
+    }
+    fn arms_bench_doing(&self) -> &'static str {
+        "Doing"
+    }
+    fn arms_bench_draw(&self) -> &'static str {
+        "Draw"
+    }
+    fn arms_bench_empty(&self) -> &'static str {
+        "Empty"
+    }
+    fn arms_bench_falling(&self) -> &'static str {
+        "Falling"
+    }
+    fn arms_bench_fire(&self) -> &'static str {
+        "Fire"
+    }
+    fn arms_bench_flying(&self) -> &'static str {
+        "Flying"
+    }
+    fn arms_bench_full_speed(&self) -> &'static str {
+        "Full speed"
+    }
+    fn arms_bench_grave_pistol(&self) -> &'static str {
+        "Grave pistol"
+    }
+    fn arms_bench_grey(&self) -> &'static str {
+        "Mid-grey"
+    }
+    fn arms_bench_hold(&self) -> &'static str {
+        "Hold"
+    }
+    fn arms_bench_idle(&self) -> &'static str {
+        "Rest"
+    }
+    fn arms_bench_in_hand(&self) -> &'static str {
+        "In hand"
+    }
+    fn arms_bench_jam(&self) -> &'static str {
+        "Jam"
+    }
+    fn arms_bench_look_around(&self) -> &'static str {
+        "Look around"
+    }
+    fn arms_bench_miss(&self) -> &'static str {
+        "Miss"
+    }
+    fn arms_bench_missed(&self) -> &'static str {
+        "Missed"
+    }
+    fn arms_bench_motion(&self) -> &'static str {
+        "Motion"
+    }
+    fn arms_bench_orb(&self) -> &'static str {
+        "Capture orb"
+    }
+    fn arms_bench_orb_breaks(&self, pulse: i64) -> String {
+        format!("Throw: breaks on pulse {pulse}")
+    }
+    fn arms_bench_orb_misses(&self) -> &'static str {
+        "Throw: it misses"
+    }
+    fn arms_bench_orb_seals(&self) -> &'static str {
+        "Throw: it seals"
+    }
+    fn arms_bench_parry(&self) -> &'static str {
+        "Parry"
+    }
+    fn arms_bench_pulse(&self, pulse: i64) -> String {
+        format!("Pulse {pulse}")
+    }
+    fn arms_bench_quarter_speed(&self) -> &'static str {
+        "Quarter speed"
+    }
+    fn arms_bench_raise(&self) -> &'static str {
+        "Raise orb"
+    }
+    fn arms_bench_reload(&self) -> &'static str {
+        "Reload"
+    }
+    fn arms_bench_scythe(&self) -> &'static str {
+        "Scythe"
+    }
+    fn arms_bench_seal(&self) -> &'static str {
+        "Seal"
+    }
+    fn arms_bench_sealed(&self) -> &'static str {
+        "Sealed"
+    }
+    fn arms_bench_stab(&self) -> &'static str {
+        "Stab"
+    }
+    fn arms_bench_step(&self) -> &'static str {
+        "Step a tick"
+    }
+    fn arms_bench_strike(&self) -> &'static str {
+        "Strike"
+    }
+    fn arms_bench_struck(&self) -> &'static str {
+        "Struck"
+    }
+    fn arms_bench_swing(&self) -> &'static str {
+        "Swing"
+    }
+    fn arms_bench_throw(&self) -> &'static str {
+        "Throw"
+    }
+    fn arms_bench_weapon(&self) -> &'static str {
+        "Weapon"
+    }
+    fn art_cinder(&self) -> &'static str {
+        "Cinder"
+    }
+    fn art_cinder_line(&self) -> &'static str {
+        "Fire, lobbed. It arcs over whatever a husk hides behind, bursts, and sets it burning. A burning husk runs into the open."
+    }
+    fn art_gale(&self) -> &'static str {
+        "Gale"
+    }
+    fn art_gale_line(&self) -> &'static str {
+        "Wind. A wide gust that knocks a husk off its ledge or out from behind its cover, turns a charge aside, and stuns it."
+    }
+    fn art_rime(&self) -> &'static str {
+        "Rime"
+    }
+    fn art_rime_line(&self) -> &'static str {
+        "Ice, thrown straight. It freezes a husk where it stands with every seal in view open, and your next blow shatters it. It breaks on anything in the way."
+    }
+    fn camera_allow(&self) -> &'static str {
+        "Allow the camera"
+    }
+    fn camera_asking_body(&self) -> &'static str {
+        "Allow the camera in the prompt. Reapers reads your room through it, and the husk hides in what you see."
+    }
+    fn camera_asking_title(&self) -> &'static str {
+        "The camera is being asked for"
+    }
+    fn camera_blocked_body(&self) -> &'static str {
+        "The phone will not ask again. Open Settings, allow Camera for Reapers, then come back. The hunt keeps looking for it."
+    }
+    fn camera_blocked_title(&self) -> &'static str {
+        "The camera is blocked"
+    }
+    fn camera_check(&self) -> &'static str {
+        "Check again"
+    }
+    fn camera_checking_body(&self) -> &'static str {
+        "Checking what the phone has already decided about the camera. If it does not answer, you can go on without the room's picture."
+    }
+    fn camera_checking_title(&self) -> &'static str {
+        "Checking the camera"
+    }
+    fn camera_denied_body(&self) -> &'static str {
+        "The hunt reads your room through the camera. Allow it, or go on without the room's picture."
+    }
+    fn camera_denied_title(&self) -> &'static str {
+        "The camera is off"
+    }
+    fn camera_label(&self) -> &'static str {
+        "Camera"
+    }
+    fn camera_restricted_body(&self) -> &'static str {
+        "This device does not allow the camera, and its settings cannot lift that. You can still hunt without the room's picture."
+    }
+    fn camera_restricted_title(&self) -> &'static str {
+        "The camera is not allowed"
+    }
+    fn camera_settings(&self) -> &'static str {
+        "Open Settings"
+    }
+    fn camera_settings_failed(&self) -> &'static str {
+        "Reapers couldn't open Settings. Open your phone's Settings, allow Camera for Reapers, then return and check again."
+    }
+    fn camera_unavailable_body(&self) -> &'static str {
+        "Reapers couldn't confirm camera permission. Check again or continue without the room's picture."
+    }
+    fn camera_unavailable_title(&self) -> &'static str {
+        "Camera status unavailable"
+    }
+    fn camera_waiting_body(&self) -> &'static str {
+        "Allow the camera in Settings, then come back. The hunt keeps looking for it."
+    }
+    fn camera_waiting_title(&self) -> &'static str {
+        "Waiting for the camera"
+    }
+    fn camera_without(&self) -> &'static str {
+        "Continue without the camera"
+    }
+    fn camera_without_detail(&self) -> &'static str {
+        "The room stays dark. The phone's turning and a finger still steer you."
+    }
+    fn chain_bad_receipt(&self) -> &'static str {
+        "The keeper's receipt could not be read, so the husk was not burned."
+    }
+    fn chain_declined(&self) -> &'static str {
+        "Your wallet did not sign. Nothing was sent."
+    }
+    fn chain_devnet(&self) -> &'static str {
+        "Devnet"
+    }
+    fn chain_escrow_empty(&self) -> &'static str {
+        "The husk is no longer in escrow."
+    }
+    fn chain_explorer(&self) -> &'static str {
+        "Open in Solana Explorer"
+    }
+    fn chain_failed_title(&self) -> &'static str {
+        "The chain did not move"
+    }
+    fn chain_localnet(&self) -> &'static str {
+        "Localnet"
+    }
+    fn chain_no_wallet(&self) -> &'static str {
+        "Connect a Solana wallet first. Your wallet signs every release and every burn."
+    }
+    fn chain_not_an_nft(&self) -> &'static str {
+        "That is not a husk the Reapers program accepts."
+    }
+    fn chain_not_finalized(&self) -> &'static str {
+        "The transaction was sent but is not final yet. Look at your husks again in a moment before trying again."
+    }
+    fn chain_not_owner(&self) -> &'static str {
+        "Your wallet does not own that husk."
+    }
+    fn chain_paused(&self) -> &'static str {
+        "Releasing and burning husks are paused for now."
+    }
+    fn chain_program_refused(&self) -> &'static str {
+        "The Reapers program refused the transaction. Nothing changed."
+    }
+    fn chain_rejected(&self) -> &'static str {
+        "The cluster refused the transaction. Nothing changed."
+    }
+    fn chain_unreachable(&self) -> &'static str {
+        "The cluster could not be reached. Try again in a moment."
+    }
+    fn chain_wrong_husk(&self) -> &'static str {
+        "The receipt names another husk, so this one was not burned."
+    }
+    fn chain_wrong_keeper(&self) -> &'static str {
+        "The receipt was not signed by the keeper the Reapers program trusts, so the husk was not burned."
+    }
+    fn chain_wrong_player(&self) -> &'static str {
+        "The receipt is made out to another wallet, so the husk was not burned."
+    }
+    fn chain_wrong_wallet(&self) -> &'static str {
+        "Your wallet signed as another account than the one you linked. Nothing was sent."
+    }
+    fn class_chooser(&self) -> &'static str {
+        "Chooser"
+    }
+    fn class_chooser_line(&self) -> &'static str {
+        "The one who picks who falls, then strikes once."
+    }
+    fn class_ferryman(&self) -> &'static str {
+        "Ferryman"
+    }
+    fn class_ferryman_line(&self) -> &'static str {
+        "The one who carries the dead across and cannot be moved."
+    }
+    fn class_harvester(&self) -> &'static str {
+        "Harvester"
+    }
+    fn class_harvester_line(&self) -> &'static str {
+        "The field hand of death, who cuts down many at once."
+    }
+    fn class_hollow(&self) -> &'static str {
+        "Hollow"
+    }
+    fn class_hollow_line(&self) -> &'static str {
+        "The rider with no head, who has already lost what you fear to lose."
+    }
+    fn class_mourner(&self) -> &'static str {
+        "Mourner"
+    }
+    fn class_mourner_line(&self) -> &'static str {
+        "The voice that announces a death before it arrives."
+    }
+    fn class_weigher(&self) -> &'static str {
+        "Weigher"
+    }
+    fn class_weigher_line(&self) -> &'static str {
+        "The judge who measures a spirit before taking it."
+    }
+    fn codex_empty(&self) -> &'static str {
+        "Nothing yet. Every husk you capture is written here."
+    }
+    fn codex_finish_burn(&self) -> &'static str {
+        "Finish the burn"
+    }
+    fn codex_finish_burn_note(&self) -> &'static str {
+        "You reaped this husk, but its burn did not land, so it is still in the Reapers program's escrow. Your wallet signs the same receipt again; nothing is paid twice."
+    }
+    fn codex_go_vault(&self) -> &'static str {
+        "Open the vault"
+    }
+    fn codex_lost(&self) -> &'static str {
+        "Husks that got away"
+    }
+    fn codex_overline(&self) -> &'static str {
+        "Codex"
+    }
+    fn codex_set(&self, count: i64, total: i64) -> String {
+        format!("{count} of {total}")
+    }
+    fn codex_set_complete(&self) -> &'static str {
+        "Set complete · strike +3%"
+    }
+    fn codex_set_progress(&self, remaining: i64) -> String {
+        if remaining == 1 {
+            "1 more completes the set".to_owned()
+        } else {
+            format!("{remaining} more complete the set")
+        }
+    }
+    fn codex_title(&self) -> &'static str {
+        "Everything you have absorbed."
+    }
+    fn codex_unburned(&self) -> &'static str {
+        "Not yet burned"
+    }
+    fn colophon_depth_credit(&self) -> &'static str {
+        "Lihe Yang and others. Released under the Apache License 2.0. It runs on this phone; no picture leaves it."
+    }
+    fn colophon_depth_piece(&self) -> &'static str {
+        "Depth Anything V2, small, metric, indoor"
+    }
+    fn colophon_effects(&self) -> &'static str {
+        "Sound effects"
+    }
+    fn colophon_effects_credit(&self) -> &'static str {
+        "Ben Jaszczak and the Free Firearm Sound Library team; Kenney.nl; rubberduck; SpringySpringo. CC0 1.0."
+    }
+    fn colophon_effects_heading(&self) -> &'static str {
+        "Sound effects"
+    }
+    fn colophon_effects_piece(&self) -> &'static str {
+        "Firearms, foley and creatures"
+    }
+    fn colophon_effects_place(&self) -> &'static str {
+        "On every press and strike"
+    }
+    fn colophon_hunt(&self) -> &'static str {
+        "On the hunt"
+    }
+    fn colophon_hunt_credit(&self) -> &'static str {
+        "\"Penumbra\" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License. http://creativecommons.org/licenses/by/4.0/"
+    }
+    fn colophon_hunt_piece(&self) -> &'static str {
+        "Penumbra"
+    }
+    fn colophon_music(&self) -> &'static str {
+        "Music"
+    }
+    fn colophon_music_heading(&self) -> &'static str {
+        "Music"
+    }
+    fn colophon_overline(&self) -> &'static str {
+        "Colophon"
+    }
+    fn colophon_rift(&self) -> &'static str {
+        "In a rift"
+    }
+    fn colophon_rift_credit(&self) -> &'static str {
+        "\"Oppressive Gloom\" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License. http://creativecommons.org/licenses/by/4.0/"
+    }
+    fn colophon_rift_piece(&self) -> &'static str {
+        "Oppressive Gloom"
+    }
+    fn colophon_sanctum(&self) -> &'static str {
+        "In the sanctum"
+    }
+    fn colophon_sanctum_credit(&self) -> &'static str {
+        "\"Ossuary 1 - A Beginning\" Kevin MacLeod (incompetech.com). Licensed under Creative Commons: By Attribution 4.0 License. http://creativecommons.org/licenses/by/4.0/"
+    }
+    fn colophon_sanctum_piece(&self) -> &'static str {
+        "Ossuary 1 - A Beginning"
+    }
+    fn colophon_sight(&self) -> &'static str {
+        "How far away things are"
+    }
+    fn colophon_sight_heading(&self) -> &'static str {
+        "Reading the room"
+    }
+    fn colophon_title(&self) -> &'static str {
+        "What this is made of"
+    }
+    fn colophon_type(&self) -> &'static str {
+        "Set in"
+    }
+    fn colophon_type_credit(&self) -> &'static str {
+        "Hand-drawn cuts of Recursive and Noto Sans by the Skribble authors, all three released under the SIL Open Font License 1.1."
+    }
+    fn colophon_type_heading(&self) -> &'static str {
+        "Type"
+    }
+    fn colophon_type_piece(&self) -> &'static str {
+        "Skribble Black, Skribble Noto Sketch and Skribble Mono Gentle"
+    }
+    fn common_anima(&self) -> &'static str {
+        "Anima"
+    }
+    fn common_back(&self) -> &'static str {
+        "Back"
+    }
+    fn common_close(&self) -> &'static str {
+        "Close"
+    }
+    fn common_dismiss(&self) -> &'static str {
+        "Understood"
+    }
+    fn common_experience(&self) -> &'static str {
+        "Experience"
+    }
+    fn common_failed_title(&self) -> &'static str {
+        "Something came loose"
+    }
+    fn common_level(&self) -> &'static str {
+        "Level"
+    }
+    fn common_loading(&self) -> &'static str {
+        "Parting the veil…"
+    }
+    fn common_off(&self) -> &'static str {
+        "Off"
+    }
+    fn common_on(&self) -> &'static str {
+        "On"
+    }
+    fn common_refused_title(&self) -> &'static str {
+        "Refused"
+    }
+    fn common_retry(&self) -> &'static str {
+        "Try again"
+    }
+    fn common_sol(&self, amount: &str) -> String {
+        format!("{amount} SOL")
+    }
+    fn common_unreachable(&self) -> &'static str {
+        "The keeper of the books could not be reached. Try again to recover your place in the veil."
+    }
+    fn dial_needs(&self, soul: i64) -> String {
+        format!("Needs {soul}")
+    }
+    fn dial_soul(&self) -> &'static str {
+        "Soul"
+    }
+    fn difficulty_easy(&self) -> &'static str {
+        "Easy"
+    }
+    fn difficulty_hard(&self) -> &'static str {
+        "Hard"
+    }
+    fn difficulty_normal(&self) -> &'static str {
+        "Normal"
+    }
+    fn feeding_fair(&self) -> &'static str {
+        "Fair ×1"
+    }
+    fn feeding_feast(&self) -> &'static str {
+        "A feast ×2"
+    }
+    fn feeding_meagre(&self) -> &'static str {
+        "Meagre ×0.85"
+    }
+    fn feeding_rich(&self) -> &'static str {
+        "Rich ×1.25"
+    }
+    fn gift_aftermath(&self) -> &'static str {
+        "Aftermath"
+    }
+    fn gift_aftermath_effect(&self, seconds: &str) -> String {
+        format!(
+            "After an unflinching hold, your next cleave leaves the other seals open for at least {seconds}s."
+        )
+    }
+    fn gift_aftermath_lore(&self) -> &'static str {
+        "The harvest remembers what survived. Those touched by the blade remain within its reach."
+    }
+    fn gift_anchor(&self) -> &'static str {
+        "The Anchor"
+    }
+    fn gift_anchor_effect(&self, uses: i64) -> String {
+        let uses_form = if uses == 1 {
+            "once".to_owned()
+        } else {
+            format!("up to {uses} times")
+        };
+        format!("An unflinching hold restores one lost resolve, {uses_form} per hunt.")
+    }
+    fn gift_anchor_lore(&self) -> &'static str {
+        "The crossing has no shore beneath it. The ferryman learns to make a shore of stillness."
+    }
+    fn gift_echo(&self) -> &'static str {
+        "The Echo"
+    }
+    fn gift_echo_effect(&self, beats: i64) -> String {
+        format!(
+            "An unflinching hold restores your cadence from the warning, plus {beats}. Cadence still caps at ten."
+        )
+    }
+    fn gift_echo_lore(&self) -> &'static str {
+        "A shriek cannot drown out an absence. Beneath the noise, the old rhythm waits."
+    }
+    fn gift_equilibrium(&self) -> &'static str {
+        "Equilibrium"
+    }
+    fn gift_equilibrium_effect(&self, seconds: &str) -> String {
+        format!("Three in-order strikes reopen every seal for {seconds}s.")
+    }
+    fn gift_equilibrium_lore(&self) -> &'static str {
+        "Three true measures bring the scales level. For a moment, every debt lies open."
+    }
+    fn gift_first_light(&self) -> &'static str {
+        "First Light"
+    }
+    fn gift_first_light_effect(&self, bonus: i64) -> String {
+        format!("Your first ambush strike deals {bonus}% extra damage.")
+    }
+    fn gift_first_light_lore(&self) -> &'static str {
+        "The chooser sees a death before anyone else does. The first light is also the first wound."
+    }
+    fn gift_foreknowledge(&self) -> &'static str {
+        "Foreknowledge"
+    }
+    fn gift_foreknowledge_effect(&self, seconds: &str) -> String {
+        format!("An ambush keeps the seals open for {seconds}s longer.")
+    }
+    fn gift_foreknowledge_lore(&self) -> &'static str {
+        "A careful keeper opens the ledger before the dead arrive. The first reading leaves nothing concealed."
+    }
+    fn gift_furrow(&self) -> &'static str {
+        "The Last Furrow"
+    }
+    fn gift_furrow_effect(&self, share: i64) -> String {
+        format!("Your ambush cleave catches other open seals for {share}% of its blow.")
+    }
+    fn gift_furrow_lore(&self) -> &'static str {
+        "Nothing in the field dies alone. The first cut follows the roots beneath it."
+    }
+    fn gift_gathering(&self) -> &'static str {
+        "The Gathering"
+    }
+    fn gift_gathering_effect(&self, seconds: &str) -> String {
+        format!("Every third hit in cadence reopens its seal for {seconds}s.")
+    }
+    fn gift_gathering_lore(&self) -> &'static str {
+        "One stalk, then another. The hand finds a rhythm that the field cannot close against."
+    }
+    fn gift_hunger(&self) -> &'static str {
+        "Old Hunger"
+    }
+    fn gift_hunger_effect(&self, beats: i64) -> String {
+        format!("An ambush starts your cadence at {beats}.")
+    }
+    fn gift_hunger_lore(&self) -> &'static str {
+        "The empty collar remembers every meal it missed. Silence gives that hunger a head start."
+    }
+    fn gift_hush(&self) -> &'static str {
+        "Hush"
+    }
+    fn gift_hush_effect(&self, seconds: &str) -> String {
+        format!("An ambush delays the first shriek by {seconds}s.")
+    }
+    fn gift_hush_lore(&self) -> &'static str {
+        "Before a death is announced, the mourner grants a little silence. Even the dead must wait their turn."
+    }
+    fn gift_keening(&self) -> &'static str {
+        "Keening"
+    }
+    fn gift_keening_effect(&self, bonus: i64) -> String {
+        format!("After an unflinching hold, your next hit deals {bonus}% more damage.")
+    }
+    fn gift_keening_lore(&self) -> &'static str {
+        "The mourner listens until the cry has passed. The next toll carries what was heard."
+    }
+    fn gift_last_word(&self) -> &'static str {
+        "The Last Word"
+    }
+    fn gift_last_word_effect(&self, bonus: i64) -> String {
+        format!(
+            "At three hits in cadence, seal strikes against a husk below 35% ward deal {bonus}% more damage."
+        )
+    }
+    fn gift_last_word_lore(&self) -> &'static str {
+        "A spirit may argue until the end. The chooser saves the last word for what remains."
+    }
+    fn gift_passage(&self) -> &'static str {
+        "Safe Passage"
+    }
+    fn gift_passage_effect(&self, seconds: &str) -> String {
+        format!(
+            "An ambush shields you from one charge. The husk is stunned for {seconds}s."
+        )
+    }
+    fn gift_passage_lore(&self) -> &'static str {
+        "A ferryman promises arrival. Even a furious passenger cannot overturn that promise."
+    }
+    fn gift_refrain(&self) -> &'static str {
+        "The Refrain"
+    }
+    fn gift_refrain_effect(&self, seconds: &str) -> String {
+        format!(
+            "Every third hit in cadence adds {seconds}s to your reap window, up to six times per hunt."
+        )
+    }
+    fn gift_refrain_lore(&self) -> &'static str {
+        "A bell cannot call a name only once. Each refrain gives the departing soul longer to answer."
+    }
+    fn gift_reprisal(&self) -> &'static str {
+        "Reprisal"
+    }
+    fn gift_reprisal_effect(&self, bonus: i64) -> String {
+        format!("A parry readies Chosen Blow, with a further {bonus}% damage.")
+    }
+    fn gift_reprisal_lore(&self) -> &'static str {
+        "A death that reaches for the chooser has chosen itself. The answer arrives on the returning blade."
+    }
+    fn gift_return_light(&self) -> &'static str {
+        "Returning Light"
+    }
+    fn gift_return_light_effect(&self, uses: i64) -> String {
+        let uses_form = if uses == 1 {
+            "once".to_owned()
+        } else {
+            format!("up to {uses} times")
+        };
+        format!(
+            "Five hits in cadence prepare a light that forgives your next flinch, {uses_form} per hunt."
+        )
+    }
+    fn gift_return_light_lore(&self) -> &'static str {
+        "Every stroke of the pole leaves a little light behind. Enough light can guide a trembling hand home."
+    }
+    fn gift_unbroken(&self) -> &'static str {
+        "Unbroken"
+    }
+    fn gift_unbroken_effect(&self, uses: i64) -> String {
+        let uses_form = if uses == 1 {
+            "One miss preserves".to_owned()
+        } else {
+            format!("Up to {uses} misses preserve")
+        };
+        format!("{uses_form} cadence each hunt. Its timer keeps running.")
+    }
+    fn gift_unbroken_lore(&self) -> &'static str {
+        "There is no head to lose. Even a wandering hand cannot break the chain at once."
+    }
+    fn gift_verdict(&self) -> &'static str {
+        "The Verdict"
+    }
+    fn gift_verdict_effect(&self, bonus: i64) -> String {
+        format!(
+            "After an unflinching hold, your next in-order strike deals {bonus}% more damage."
+        )
+    }
+    fn gift_verdict_lore(&self) -> &'static str {
+        "Judgement begins when the room falls silent. Only the right seal can carry the sentence."
+    }
+    fn hunt_absorbed(&self, name: &str) -> String {
+        format!("{name} is part of you now.")
+    }
+    fn hunt_ambush(&self) -> &'static str {
+        "Ambush"
+    }
+    fn hunt_ambush_bonus(&self) -> &'static str {
+        "+10%"
+    }
+    fn hunt_art_deepened(&self, art: &str, rank: i64) -> String {
+        format!("{art} runs deeper: rank {rank} of 3.")
+    }
+    fn hunt_art_learned(&self, art: &str) -> String {
+        format!(
+            "Your reaper has learned {art}. In a hunt, pick its mark beside FIRE and fire to throw it."
+        )
+    }
+    fn hunt_art_missed(&self) -> &'static str {
+        "Missed"
+    }
+    fn hunt_begin(&self) -> &'static str {
+        "Raise the blade"
+    }
+    fn hunt_broken(&self) -> &'static str {
+        "Ward broken"
+    }
+    fn hunt_broken_window(&self) -> &'static str {
+        "Down"
+    }
+    fn hunt_burning(&self) -> &'static str {
+        "It burns"
+    }
+    fn hunt_captured(&self) -> &'static str {
+        "Captured"
+    }
+    fn hunt_captured_label(&self) -> &'static str {
+        "Captured"
+    }
+    fn hunt_difficulty(&self) -> &'static str {
+        "Testing difficulty"
+    }
+    fn hunt_dives(&self, charges: i64) -> String {
+        format!("Dives {charges}")
+    }
+    fn hunt_drawing(&self) -> &'static str {
+        "Drawing"
+    }
+    fn hunt_empty(&self) -> &'static str {
+        "Empty"
+    }
+    fn hunt_escaped_lapsed(&self) -> &'static str {
+        "It was left lying without an orb too often, and got up and ran. It is still out there."
+    }
+    fn hunt_escaped_resolve(&self) -> &'static str {
+        "You flinched until nothing was left to hold it with. It is still out there."
+    }
+    fn hunt_escaped_time(&self) -> &'static str {
+        "The fight ran too long and the husk found a way out. It is still out there."
+    }
+    fn hunt_escaped_title(&self) -> &'static str {
+        "It slipped away"
+    }
+    fn hunt_feeding(&self) -> &'static str {
+        "Feeding"
+    }
+    fn hunt_fire(&self) -> &'static str {
+        "Fire"
+    }
+    fn hunt_fire_semantics(&self, weapon: &str) -> String {
+        format!("Fire the {weapon}")
+    }
+    fn hunt_flinched(&self) -> &'static str {
+        "Flinched"
+    }
+    fn hunt_frozen(&self) -> &'static str {
+        "Frozen"
+    }
+    fn hunt_grade_excellent(&self) -> &'static str {
+        "An excellent capture"
+    }
+    fn hunt_grade_great(&self) -> &'static str {
+        "A great capture"
+    }
+    fn hunt_grade_plain(&self) -> &'static str {
+        "A plain capture"
+    }
+    fn hunt_gusted(&self) -> &'static str {
+        "Blown into the open"
+    }
+    fn hunt_held_firm(&self) -> &'static str {
+        "Unflinching"
+    }
+    fn hunt_hit(&self, damage: i64) -> String {
+        format!("Ward −{damage}")
+    }
+    fn hunt_hit_figure(&self, damage: i64) -> String {
+        format!("−{damage}")
+    }
+    fn hunt_hit_seal(&self, damage: i64) -> String {
+        format!("Seal ×2 · ward −{damage}")
+    }
+    fn hunt_hit_seal_chip(&self) -> &'static str {
+        "Seal"
+    }
+    fn hunt_how_capture(&self) -> &'static str {
+        "When its ring turns gold, hold ORB and let go as the ring closes on it. That is the capture."
+    }
+    fn hunt_how_charge(&self) -> &'static str {
+        "When its ring turns red and it runs at you, swing the phone hard across it."
+    }
+    fn hunt_how_fire(&self) -> &'static str {
+        "Keep it in the crosshair and press FIRE. A lit seal takes twice the harm. Keep the crosshair on a jumping husk so its seals open as it lands."
+    }
+    fn hunt_how_hold(&self) -> &'static str {
+        "When its ring turns amber, freeze. Do not move and do not fire."
+    }
+    fn hunt_how_sigil(&self) -> &'static str {
+        "Trace its sigil: rest the ring on each light in turn until it catches."
+    }
+    fn hunt_how_stalk(&self) -> &'static str {
+        "Find it and hold the crosshair on it, still, to ambush it."
+    }
+    fn hunt_how_title(&self) -> &'static str {
+        "How a hunt runs"
+    }
+    fn hunt_how_weapons(&self) -> &'static str {
+        "Tap a weapon's mark to draw it: the pistol, the bone knife, your class weapon or your art."
+    }
+    fn hunt_in_reach(&self) -> &'static str {
+        "In reach"
+    }
+    fn hunt_jammed(&self) -> &'static str {
+        "Jammed"
+    }
+    fn hunt_leave(&self) -> &'static str {
+        "Lower the blade"
+    }
+    fn hunt_lost_label(&self) -> &'static str {
+        "Lost"
+    }
+    fn hunt_missed(&self) -> &'static str {
+        "Miss · keep it in the crosshair"
+    }
+    fn hunt_motion_steady(&self) -> &'static str {
+        "Steady"
+    }
+    fn hunt_motion_unsteady(&self) -> &'static str {
+        "Ease your movement"
+    }
+    fn hunt_noticed(&self) -> &'static str {
+        "It sees you"
+    }
+    fn hunt_orb(&self) -> &'static str {
+        "Orb"
+    }
+    fn hunt_orb_breath(&self) -> &'static str {
+        "It holds its breath"
+    }
+    fn hunt_orb_broke_free(&self) -> &'static str {
+        "It broke free"
+    }
+    fn hunt_orb_drawing(&self) -> &'static str {
+        "It is drawn in"
+    }
+    fn hunt_orb_falling(&self) -> &'static str {
+        "The orb falls"
+    }
+    fn hunt_orb_flight(&self) -> &'static str {
+        "The orb is away"
+    }
+    fn hunt_orb_in_flight(&self) -> &'static str {
+        "In flight"
+    }
+    fn hunt_orb_low_soul(&self, cost: i64) -> String {
+        format!("Need {cost} soul")
+    }
+    fn hunt_orb_missed(&self) -> &'static str {
+        "The orb missed"
+    }
+    fn hunt_orb_not_fighting(&self) -> &'static str {
+        "Not now"
+    }
+    fn hunt_orb_not_weakened(&self) -> &'static str {
+        "Weaken it first"
+    }
+    fn hunt_orb_progress(&self, soul: i64, cost: i64) -> String {
+        format!("{soul} / {cost}")
+    }
+    fn hunt_orb_pulse(&self, pulse: i64) -> String {
+        format!("Pulse {pulse} of three")
+    }
+    fn hunt_orb_ready(&self) -> &'static str {
+        "Hold to throw"
+    }
+    fn hunt_orb_resume(&self) -> &'static str {
+        "Release ORB, then press and hold it again to resume your throw."
+    }
+    fn hunt_orb_semantics(&self, soul: i64) -> String {
+        format!("Orb, {soul} soul. Hold to ready it and let go to throw.")
+    }
+    fn hunt_out_of_reach(&self) -> &'static str {
+        "Out of reach"
+    }
+    fn hunt_parried(&self) -> &'static str {
+        "Turned aside"
+    }
+    fn hunt_practice_again(&self) -> &'static str {
+        "Hunt this stray again"
+    }
+    fn hunt_practice_cadence(&self) -> &'static str {
+        "Longest run of hits"
+    }
+    fn hunt_practice_choice_stray(&self) -> &'static str {
+        "Ordinary stray"
+    }
+    fn hunt_practice_choose(&self) -> &'static str {
+        "Practice opponent"
+    }
+    fn hunt_practice_done(&self) -> &'static str {
+        "A stray, so nothing was gained and nothing was owed."
+    }
+    fn hunt_practice_guest_action(
+        &self,
+        project: &str,
+        chain: &str,
+        kind: &str,
+    ) -> String {
+        format!(
+            "Practice against {project} on {chain}: a simulated {kind}, with no wallet"
+        )
+    }
+    fn hunt_practice_guest_again(&self, project: &str, chain: &str) -> String {
+        format!("Hunt {project} on {chain} again")
+    }
+    fn hunt_practice_guest_done(&self) -> &'static str {
+        "The stand-in was dispersed. Nothing was gained, and no wallet was used."
+    }
+    fn hunt_practice_guest_identity(
+        &self,
+        project: &str,
+        chain: &str,
+        kind: &str,
+    ) -> String {
+        format!("{project} on {chain} · simulated {kind}")
+    }
+    fn hunt_practice_guest_label(&self) -> &'static str {
+        "A guest, for practice"
+    }
+    fn hunt_practice_guest_name(&self, project: &str, chain: &str) -> String {
+        format!("{project} · {chain}")
+    }
+    fn hunt_practice_guest_note(&self, kind: &str) -> String {
+        format!("A simulated {kind}. No wallet, no rewards.")
+    }
+    fn hunt_practice_holds(&self) -> &'static str {
+        "Unbroken holds"
+    }
+    fn hunt_practice_how(&self) -> &'static str {
+        "A stray is close. Rest the ring on the light and the stray will show itself."
+    }
+    fn hunt_practice_kind_air(&self) -> &'static str {
+        "aerial bird"
+    }
+    fn hunt_practice_kind_ground(&self) -> &'static str {
+        "ground robot"
+    }
+    fn hunt_practice_label(&self) -> &'static str {
+        "A stray, for practice"
+    }
+    fn hunt_practice_parries(&self) -> &'static str {
+        "Charges turned aside"
+    }
+    fn hunt_practice_stray_note(&self) -> &'static str {
+        "MekaVerse is the ground robot; Chikn is the aerial bird. Both are simulated, with no wallet and no rewards."
+    }
+    fn hunt_prompt_broken(&self) -> &'static str {
+        "It is down. Throw an orb."
+    }
+    fn hunt_prompt_capture(&self) -> &'static str {
+        "The orb holds it. Wait."
+    }
+    fn hunt_prompt_charge(&self) -> &'static str {
+        "It is coming. Swing across it."
+    }
+    fn hunt_prompt_fire(&self) -> &'static str {
+        "Keep it in the crosshair and fire."
+    }
+    fn hunt_prompt_hidden(&self) -> &'static str {
+        "It is behind something. Wait for it, or throw."
+    }
+    fn hunt_prompt_hold(&self) -> &'static str {
+        "Do not flinch"
+    }
+    fn hunt_prompt_low_soul(&self) -> &'static str {
+        "It is weak, but you need more soul. Keep hitting it."
+    }
+    fn hunt_prompt_perched(&self) -> &'static str {
+        "It is up out of reach. Shoot what shows."
+    }
+    fn hunt_prompt_seals(&self) -> &'static str {
+        "Fire at the lit seals."
+    }
+    fn hunt_prompt_stalk(&self) -> &'static str {
+        "Turn slowly. It has not seen you."
+    }
+    fn hunt_prompt_stalk_drag(&self) -> &'static str {
+        "Drag to look around. Move slowly: it has not seen you."
+    }
+    fn hunt_prompt_steady(&self) -> &'static str {
+        "Hold steady on it."
+    }
+    fn hunt_prompt_stunned(&self) -> &'static str {
+        "It is stunned. Dive in with the knife."
+    }
+    fn hunt_prompt_throw(&self) -> &'static str {
+        "It is weak. Hold ORB, let go as the ring closes."
+    }
+    fn hunt_prompt_too_fast(&self) -> &'static str {
+        "Slow down. It can feel you moving."
+    }
+    fn hunt_prompt_track_leap(&self) -> &'static str {
+        "Track the jump to open seals."
+    }
+    fn hunt_prompt_windup(&self) -> &'static str {
+        "It is drawing breath."
+    }
+    fn hunt_receipt(&self) -> &'static str {
+        "Receipt"
+    }
+    fn hunt_receipt_cluster(&self) -> &'static str {
+        "Burned by your wallet"
+    }
+    fn hunt_receipt_signed(&self) -> &'static str {
+        "Signed by the keeper"
+    }
+    fn hunt_receipt_simnet(&self) -> &'static str {
+        "Burned on the simnet"
+    }
+    fn hunt_receipt_unsigned(&self) -> &'static str {
+        "Unsigned, played offline"
+    }
+    fn hunt_recovered(&self) -> &'static str {
+        "It gathers itself"
+    }
+    fn hunt_reload_now(&self) -> &'static str {
+        "Now"
+    }
+    fn hunt_reloading(&self) -> &'static str {
+        "Reloading"
+    }
+    fn hunt_resolve_of(&self, left: i64, most: i64) -> String {
+        format!("Resolve {left} of {most}")
+    }
+    fn hunt_retreat(&self) -> &'static str {
+        "Retreat"
+    }
+    fn hunt_ring_charging(&self) -> &'static str {
+        "Red · swing to parry"
+    }
+    fn hunt_ring_drawing_breath(&self) -> &'static str {
+        "Amber · hold still"
+    }
+    fn hunt_rounds(&self, rounds: i64, magazine: i64) -> String {
+        format!("{rounds} / {magazine}")
+    }
+    fn hunt_rounds_boosted(&self, rounds: i64, magazine: i64) -> String {
+        format!("{rounds} / {magazine} · boosted")
+    }
+    fn hunt_safety(&self) -> &'static str {
+        "Stand still to hunt, and stay aware of what is around you. You only need to turn on the spot."
+    }
+    fn hunt_seconds(&self, seconds: i64) -> String {
+        format!("{seconds}s")
+    }
+    fn hunt_settle_failed_body(&self) -> &'static str {
+        "Your hunt is recorded, but the keeper did not answer. Try again to settle it, or lower the blade to leave."
+    }
+    fn hunt_settle_failed_title(&self) -> &'static str {
+        "The reckoning could not land"
+    }
+    fn hunt_shattered(&self) -> &'static str {
+        "Shattered"
+    }
+    fn hunt_sight_seal(&self) -> &'static str {
+        "Seal · twice the harm"
+    }
+    fn hunt_sight_too_far(&self) -> &'static str {
+        "Too far"
+    }
+    fn hunt_sighted_label(&self) -> &'static str {
+        "Husk sighted"
+    }
+    fn hunt_slot_knife(&self) -> &'static str {
+        "Bone knife"
+    }
+    fn hunt_slot_no_art(&self) -> &'static str {
+        "No art"
+    }
+    fn hunt_slot_pistol(&self) -> &'static str {
+        "Pistol"
+    }
+    fn hunt_slot_semantics(&self, weapon: &str, slot: i64) -> String {
+        format!("{weapon}, slot {slot}")
+    }
+    fn hunt_stance_pause(&self) -> &'static str {
+        "Return to where you started and hold your phone within reach of that spot."
+    }
+    fn hunt_steadfast(&self) -> &'static str {
+        "Steadfast"
+    }
+    fn hunt_struck(&self) -> &'static str {
+        "It struck you"
+    }
+    fn hunt_teach_band(&self) -> &'static str {
+        "Reload: press FIRE when the ring is in the bright band"
+    }
+    fn hunt_teach_empty(&self) -> &'static str {
+        "Empty: press FIRE to reload"
+    }
+    fn hunt_teach_fire(&self) -> &'static str {
+        "Centre it and press FIRE"
+    }
+    fn hunt_teach_jammed(&self) -> &'static str {
+        "Too soon, so it jammed. Wait for the bright band"
+    }
+    fn hunt_teach_let_go(&self) -> &'static str {
+        "Let go of ORB as the ring closes on it"
+    }
+    fn hunt_teach_orb(&self) -> &'static str {
+        "It's weak: hold ORB"
+    }
+    fn hunt_throw_excellent(&self) -> &'static str {
+        "Excellent throw"
+    }
+    fn hunt_throw_great(&self) -> &'static str {
+        "Great throw"
+    }
+    fn hunt_throw_plain(&self) -> &'static str {
+        "Plain throw"
+    }
+    fn hunt_throws(&self, charges: i64) -> String {
+        format!("Throws {charges}")
+    }
+    fn hunt_tracking_pause(&self) -> &'static str {
+        "Tracking paused. Hold your phone still and look around until tracking returns."
+    }
+    fn hunt_ward(&self) -> &'static str {
+        "Ward"
+    }
+    fn kit_ink(&self, drawn: i64, asked: i64, total: i64) -> String {
+        format!(
+            "This build of the page drew {drawn} strokes and asked for {asked}. {total} have been drawn since the game started."
+        )
+    }
+    fn kit_intro(&self) -> &'static str {
+        "Every control and mark of the interface, in every state it can be in, on the vigil page. Debug builds only."
+    }
+    fn kit_light(&self) -> &'static str {
+        "Light"
+    }
+    fn kit_overline(&self) -> &'static str {
+        "Second Ink"
+    }
+    fn kit_sample_cancel(&self) -> &'static str {
+        "Keep it"
+    }
+    fn kit_sample_checkbox(&self) -> &'static str {
+        "Haptics"
+    }
+    fn kit_sample_error(&self) -> &'static str {
+        "The keeper could not be reached."
+    }
+    fn kit_sample_field(&self) -> &'static str {
+        "Name"
+    }
+    fn kit_sample_field_error(&self) -> &'static str {
+        "A name needs at least one letter."
+    }
+    fn kit_sample_field_value(&self) -> &'static str {
+        "Umbra of the Slow Water"
+    }
+    fn kit_sample_nearby(&self) -> &'static str {
+        "2 nearby"
+    }
+    fn kit_sample_primary(&self) -> &'static str {
+        "Go hunting"
+    }
+    fn kit_sample_radio(&self) -> &'static str {
+        "Night"
+    }
+    fn kit_sample_reason(&self) -> &'static str {
+        "Needs 40 soul"
+    }
+    fn kit_sample_resolve(&self) -> &'static str {
+        "Resolve 1 of 6"
+    }
+    fn kit_sample_secondary(&self) -> &'static str {
+        "Back to the sanctum"
+    }
+    fn kit_sample_sheet(&self) -> &'static str {
+        "Release Penguin #1 into the veil? It becomes a husk, and you will have to hunt it down."
+    }
+    fn kit_sample_slip(&self) -> &'static str {
+        "Sworn to the Ferryman. This light is borrowed."
+    }
+    fn kit_sample_status(&self) -> &'static str {
+        "Loose"
+    }
+    fn kit_sample_switch(&self) -> &'static str {
+        "Steady print"
+    }
+    fn kit_section_chrome(&self) -> &'static str {
+        "Sub-tabs, chips and stats"
+    }
+    fn kit_section_dial(&self) -> &'static str {
+        "Soul dial"
+    }
+    fn kit_section_fields(&self) -> &'static str {
+        "Fields"
+    }
+    fn kit_section_ink(&self) -> &'static str {
+        "Ink"
+    }
+    fn kit_section_lamp(&self) -> &'static str {
+        "Lamp"
+    }
+    fn kit_section_meter(&self) -> &'static str {
+        "Meter"
+    }
+    fn kit_section_paper(&self) -> &'static str {
+        "On paper"
+    }
+    fn kit_section_primary(&self) -> &'static str {
+        "Primary"
+    }
+    fn kit_section_quiet(&self) -> &'static str {
+        "Quiet"
+    }
+    fn kit_section_rows(&self) -> &'static str {
+        "Rows"
+    }
+    fn kit_section_secondary(&self) -> &'static str {
+        "Secondary and destructive"
+    }
+    fn kit_section_sheet(&self) -> &'static str {
+        "Sheet"
+    }
+    fn kit_section_slips(&self) -> &'static str {
+        "Slips and notices"
+    }
+    fn kit_section_stamps(&self) -> &'static str {
+        "Stamps and marks"
+    }
+    fn kit_section_tabs(&self) -> &'static str {
+        "Tabs"
+    }
+    fn kit_section_tally(&self) -> &'static str {
+        "Tally"
+    }
+    fn kit_section_toggles(&self) -> &'static str {
+        "Switches, checkboxes and radios"
+    }
+    fn kit_section_type(&self) -> &'static str {
+        "Type"
+    }
+    fn kit_state_active(&self) -> &'static str {
+        "Active"
+    }
+    fn kit_state_busy(&self) -> &'static str {
+        "Busy"
+    }
+    fn kit_state_critical(&self) -> &'static str {
+        "Critical, a loss"
+    }
+    fn kit_state_destructive(&self) -> &'static str {
+        "Destructive"
+    }
+    fn kit_state_disabled(&self) -> &'static str {
+        "Disabled"
+    }
+    fn kit_state_draining(&self) -> &'static str {
+        "Draining"
+    }
+    fn kit_state_empty(&self) -> &'static str {
+        "Empty"
+    }
+    fn kit_state_entering(&self) -> &'static str {
+        "Entering"
+    }
+    fn kit_state_error(&self) -> &'static str {
+        "Error"
+    }
+    fn kit_state_filled(&self) -> &'static str {
+        "Filled"
+    }
+    fn kit_state_focused(&self) -> &'static str {
+        "Focused"
+    }
+    fn kit_state_full(&self) -> &'static str {
+        "Full"
+    }
+    fn kit_state_leaving(&self) -> &'static str {
+        "Leaving"
+    }
+    fn kit_state_newest(&self) -> &'static str {
+        "The newest in the spot"
+    }
+    fn kit_state_off(&self) -> &'static str {
+        "Off"
+    }
+    fn kit_state_on(&self) -> &'static str {
+        "On"
+    }
+    fn kit_state_open(&self) -> &'static str {
+        "Open"
+    }
+    fn kit_state_pressed(&self) -> &'static str {
+        "Pressed"
+    }
+    fn kit_state_ready(&self) -> &'static str {
+        "Ready"
+    }
+    fn kit_state_rest(&self) -> &'static str {
+        "Rest"
+    }
+    fn kit_state_under(&self) -> &'static str {
+        "Under 40"
+    }
+    fn kit_state_ward(&self) -> &'static str {
+        "Critical, a ward"
+    }
+    fn kit_state_waxing(&self) -> &'static str {
+        "Waxing"
+    }
+    fn kit_status_dot(&self) -> &'static str {
+        "Status marks"
+    }
+    fn kit_title(&self) -> &'static str {
+        "The kit"
+    }
+    fn ledger_ambush(&self) -> &'static str {
+        "The hunt began with an ambush"
+    }
+    fn ledger_average(&self, xp: &str, anima: i64) -> String {
+        format!(
+            "Expected XP for this scenario: {xp}. Anima: {anima}. Expectation uses each rounded reward and its weight."
+        )
+    }
+    fn ledger_balance_body(&self) -> &'static str {
+        "All eighteen gifts have exercised combat triggers. The committed pacing trials span 1,152 encounters across 72 birth builds and two growth stages. One rare-husk bot scenario exposes large starting differences; it does not establish player enjoyment or balance. Phone playtests must test defensive value, comfort and comprehension."
+    }
+    fn ledger_balance_title(&self) -> &'static str {
+        "Evidence before balance claims"
+    }
+    fn ledger_base_strike(&self) -> &'static str {
+        "Strike from levels alone"
+    }
+    fn ledger_birth_body(&self) -> &'static str {
+        "Offices are drawn equally. Names, body variants and continuous traits are drawn at birth. Gifts and temperaments are derived from those permanent fields; they are not separate rarity prizes. An omen changes appearance only."
+    }
+    fn ledger_birth_odds(&self) -> &'static str {
+        "The shuffle"
+    }
+    fn ledger_birth_preview(
+        &self,
+        name: &str,
+        calling: &str,
+        gift: &str,
+        temperament: &str,
+        omen: &str,
+    ) -> String {
+        format!("{name} · {calling}\n{gift} · {temperament} · {omen}")
+    }
+    fn ledger_calling(&self) -> &'static str {
+        "Choose an office"
+    }
+    fn ledger_chance(&self) -> &'static str {
+        "Chance"
+    }
+    fn ledger_chance_row(&self, chance: &str, factor: &str, xp: i64) -> String {
+        format!("{chance}% · ×{factor} XP · {xp} XP")
+    }
+    fn ledger_current(&self) -> &'static str {
+        "Current rules · illustrative controls · nothing is saved or traded here."
+    }
+    fn ledger_decision_body(&self) -> &'static str {
+        "These are the design decisions behind the implementation, with unresolved choices kept visible. The repository’s research record separates developer evidence from our inferences."
+    }
+    fn ledger_decisions(&self) -> &'static str {
+        "Decisions"
+    }
+    fn ledger_design_heading(&self) -> &'static str {
+        "Why the rules are this way."
+    }
+    fn ledger_draw(&self) -> &'static str {
+        "Draw an illustrative birth"
+    }
+    fn ledger_encounter(&self) -> &'static str {
+        "An encounter has its own draw"
+    }
+    fn ledger_encounter_body(&self, min: i64, max: i64) -> String {
+        format!(
+            "A released husk surfaces after {min}–{max} seconds in the prototype. Its seed varies seals, movement and warnings. Retrying that same released husk keeps its encounter seed; a new release receives a new one."
+        )
+    }
+    fn ledger_equipment(&self) -> &'static str {
+        "What equipment changes"
+    }
+    fn ledger_equipment_help(&self) -> &'static str {
+        "Any class can learn another weapon. Weapon temper multiplies strikes; outfits change the silhouette and light. Unlocking a level permits a purchase with earned anima; it does not give the item for free."
+    }
+    fn ledger_evolution(&self) -> &'static str {
+        "Evolution"
+    }
+    fn ledger_fair_body(&self) -> &'static str {
+        "Feeding varies the speed of XP growth. Skill and remembered practice decide awakenings. The initial system avoids a failed upgrade roll that consumes progress. Permanent random evolution remains undecided."
+    }
+    fn ledger_fair_title(&self) -> &'static str {
+        "Luck without an invisible veto"
+    }
+    fn ledger_feeding_odds(&self) -> &'static str {
+        "Feeding odds"
+    }
+    fn ledger_gift(&self) -> &'static str {
+        "Choose a birth gift"
+    }
+    fn ledger_grade(&self) -> &'static str {
+        "Capture grade"
+    }
+    fn ledger_identity_body(&self) -> &'static str {
+        "A fixed identity makes a reaper recognisable and tradeable. Cosmetic rarity grants no stronger gift. The R1 mapping is permanent; future mappings require a new version."
+    }
+    fn ledger_identity_title(&self) -> &'static str {
+        "Birth is a promise"
+    }
+    fn ledger_intro(&self) -> &'static str {
+        "How a reaper becomes itself. Explore the rules in the game today, the role of luck, and the work ahead for an NFT world."
+    }
+    fn ledger_level(&self) -> &'static str {
+        "Reaper level"
+    }
+    fn ledger_level_column(&self) -> &'static str {
+        "Level"
+    }
+    fn ledger_level_help(&self) -> &'static str {
+        "Experience strengthens strikes. An awakening needs both the required level and remembered successful hunts in the gift’s path. Raising a level slider does not earn those memories."
+    }
+    fn ledger_luck_body(&self) -> &'static str {
+        "Two equally clean absorptions can feed differently. Birth, encounters and feeding use fresh random draws. Once chosen, a draw is recorded so the keeper can check the same hunt and preserve its history."
+    }
+    fn ledger_luck_heading(&self) -> &'static str {
+        "Chance gives the same hunt a different ending."
+    }
+    fn ledger_memory_body(&self) -> &'static str {
+        "One successful absorption can grant one mark per demonstrated path. Repeated holds in one fight cannot farm marks. Escapes, abandoned hunts, practice and rifts grant no soul memories. Old saves keep their XP and begin with zero remembered deeds."
+    }
+    fn ledger_memory_title(&self) -> &'static str {
+        "History means something"
+    }
+    fn ledger_needs_body(&self) -> &'static str {
+        "First release and age/markets; Core collection and mint process; husk rights and standards; iOS wallet/distribution; store signing; domains, RPC, backups and receipt custody; privacy, retention and deletion; real-phone playtests. Add these before public NFT trading and burning."
+    }
+    fn ledger_needs_title(&self) -> &'static str {
+        "Open decisions for the builder"
+    }
+    fn ledger_nft_body(&self) -> &'static str {
+        "The reaper NFT is the continuing character. Its permanent birth identity stays fixed. Its earned XP, equipment, codex and memories follow that asset to its next owner. A player can hold several reapers; each grows separately. A starter remains non-tradable."
+    }
+    fn ledger_nft_current_body(&self) -> &'static str {
+        "Solana Kit verifies wallet signatures and finalized Metaplex Core ownership. The configured collection and permanent genome contract govern imports. Canonical server records preserve growth on transfer. The real wallet balance is separate from the prototype’s simulated market."
+    }
+    fn ledger_nft_current_title(&self) -> &'static str {
+        "Implemented foundation"
+    }
+    fn ledger_nft_economy(&self) -> &'static str {
+        "Why growth should be worth keeping"
+    }
+    fn ledger_nft_economy_body(&self) -> &'static str {
+        "The value we can design is attachment, distinct play and a legible history. Buying a grown reaper buys its earned progression, so purchasing can confer an advantage. Burned supply does not guarantee demand, liquidity or resale value. No earnings, prices or investment returns are promised."
+    }
+    fn ledger_nft_heading(&self) -> &'static str {
+        "An NFT with a life, not just a portrait."
+    }
+    fn ledger_nft_later_body(&self) -> &'static str {
+        "Proposed additions: story passages reacting to remembered deeds, richer cosmetic history, collection-specific encounters and optional cooperative specialisms. A new genome version can introduce future birth rules while preserving existing identities. PvP, token rewards and random mutations are not committed features."
+    }
+    fn ledger_nft_later_title(&self) -> &'static str {
+        "Later: a history worth reading"
+    }
+    fn ledger_nft_next_body(&self) -> &'static str {
+        "Proposed first playable NFT release: support a small set of approved collections and let players bring an NFT they already own. Verify the rights, traits and asset standard. Escrow it before a hunt; confirm a receipt-bound burn before transferable rewards settle. Failed or expired transactions need recovery."
+    }
+    fn ledger_nft_next_title(&self) -> &'static str {
+        "Next: bring an owned husk"
+    }
+    fn ledger_nft_rifts_body(&self) -> &'static str {
+        "Rifts can give old collections a second shared story. Before rewarding NFT reapers, group combat needs authoritative results and safe locations. New creatures require authored models and collection permission. This phase has no promised date."
+    }
+    fn ledger_nft_rifts_title(&self) -> &'static str {
+        "Then: a shared veil"
+    }
+    fn ledger_nft_status(&self) -> &'static str {
+        "Real husk purchases are not implemented; a devnet build escrows and burns real demo husks with the player's wallet, and production blocks the simulated substitutes. iOS wallet transport, distribution and production operations still need decisions and engineering."
+    }
+    fn ledger_nfts(&self) -> &'static str {
+        "NFT future"
+    }
+    fn ledger_no_mutation(&self) -> &'static str {
+        "Awakenings currently deepen a permanent gift at clear milestones. There are no random permanent mutations in this version. Random evolution is an open product decision; it must be designed and versioned before it changes existing NFTs."
+    }
+    fn ledger_omen_odds(&self) -> &'static str {
+        "Cosmetic omen odds"
+    }
+    fn ledger_omen_row(&self, chance: &str) -> String {
+        format!("{chance}% of birth draws")
+    }
+    fn ledger_open(&self) -> &'static str {
+        "Read the design decisions"
+    }
+    fn ledger_outfit_gate(&self, level: i64, price: i64) -> String {
+        format!("Outfit · level {level} · {price} anima")
+    }
+    fn ledger_path_marks(&self) -> &'static str {
+        "Try remembered hunts"
+    }
+    fn ledger_physical_body(&self) -> &'static str {
+        "Stillness, a careful ambush, a held shriek and one well-timed orb make the hunt physically different. Gifts strengthen those existing verbs instead of adding a spell bar."
+    }
+    fn ledger_physical_title(&self) -> &'static str {
+        "The phone is the blade"
+    }
+    fn ledger_progression_formula(&self, step: i64) -> String {
+        format!(
+            "XP to the next level is 90 + 55 × (level − 1) + 6 × (level − 1)². Level strikes scale by 1 + {step}% × (level − 1); equipment, completed sets, temperament and triggered gifts then apply their own effects."
+        )
+    }
+    fn ledger_research_body(&self) -> &'static str {
+        "Hades connects myth to repeatable builds. Destiny’s shared verbs and Guild Wars 2’s triggered traits informed powers with readable conditions. Disco Elysium informed action-shaped memory. Shadow of War informed persistent identity; Baldur’s Gate 3 informed a birth perspective. Slay the Spire informed testing the numbers with feedback. These are design inferences, not copied systems."
+    }
+    fn ledger_research_title(&self) -> &'static str {
+        "Learned from other worlds"
+    }
+    fn ledger_roll(&self) -> &'static str {
+        "Roll an illustrative feeding"
+    }
+    fn ledger_roll_empty(&self) -> &'static str {
+        "Choose a husk and cut, then roll. These are local demonstrations, never a purchase or a reward claim."
+    }
+    fn ledger_roll_notice(&self) -> &'static str {
+        "One illustration. The percentages above are the odds; a few draws are not a prediction. Feeding changes XP only. The same successful hunt still earns its demonstrated memory marks."
+    }
+    fn ledger_roll_result(&self, feeding: &str, xp: i64, anima: i64) -> String {
+        format!("{feeding} · {xp} XP · {anima} anima")
+    }
+    fn ledger_scenario(&self) -> &'static str {
+        "Try one successful absorption"
+    }
+    fn ledger_set_bonus(&self, bonus: i64) -> String {
+        format!(
+            "A completed collection set adds {bonus}% to strikes. Anima belongs to the account; XP, equipment, codex and memories belong to the individual reaper."
+        )
+    }
+    fn ledger_sources_body(&self) -> &'static str {
+        "The interactive values read the shared game rules, not a second calculator. Durable records: docs/gameplay.md; docs/research/reaper-identity-and-growth.md; docs/research/soul-pacing-trials.md; docs/solana.md; docs/launch-readiness.md. The six offices, eighteen gifts and their lore are original Reapers fiction."
+    }
+    fn ledger_sources_title(&self) -> &'static str {
+        "Research, code and source of truth"
+    }
+    fn ledger_strike_column(&self) -> &'static str {
+        "Level strike"
+    }
+    fn ledger_table(&self) -> &'static str {
+        "Every level, written out"
+    }
+    fn ledger_title(&self) -> &'static str {
+        "The Book of Becoming"
+    }
+    fn ledger_total_xp(&self) -> &'static str {
+        "Total XP to reach this level"
+    }
+    fn ledger_tradeoff(&self) -> &'static str {
+        "Temperaments carry a benefit and a cost. The complete current gift, its lore and all three future effects are below."
+    }
+    fn ledger_traits(&self) -> &'static str {
+        "Every birth combines an office, one of its three gifts and a temperament. The fixed genome also carries its name, silhouette, colour and aura. Rare cosmetics do not grant stronger powers."
+    }
+    fn ledger_trust(&self) -> &'static str {
+        "Who controls the luck?"
+    }
+    fn ledger_trust_body(&self) -> &'static str {
+        "Online feeding is drawn once by the keeper after an accepted absorption. The receipt records and signs the outcome. This proves what that keeper signed; it does not prove the keeper chose the seed without bias. Publicly verifiable randomness and a commitment protocol are future work. Offline draws are local and cannot be imported as verified NFT growth."
+    }
+    fn ledger_weapon_gate(&self, level: i64, price: i64, factor: &str) -> String {
+        format!("Weapon temper · level {level} · {price} anima · ×{factor} strike")
+    }
+    fn ledger_xp_column(&self) -> &'static str {
+        "Total XP"
+    }
+    fn light_chaff(&self) -> &'static str {
+        "Chaff"
+    }
+    fn light_cobalt(&self) -> &'static str {
+        "Cobalt"
+    }
+    fn light_lantern(&self) -> &'static str {
+        "Lantern"
+    }
+    fn light_mauve(&self) -> &'static str {
+        "Mauve"
+    }
+    fn light_verdigris(&self) -> &'static str {
+        "Verdigris"
+    }
+    fn light_wisp(&self) -> &'static str {
+        "Wisp"
+    }
+    fn location_inaccurate(&self) -> &'static str {
+        "Waiting for a more precise location. An open view of the sky helps; the husk will stand ahead of you meanwhile."
+    }
+    fn motion_absolute_cinema(&self) -> &'static str {
+        "Absolute cinema"
+    }
+    fn motion_anime_charge(&self) -> &'static str {
+        "Anime power charge"
+    }
+    fn motion_bow(&self) -> &'static str {
+        "Bow"
+    }
+    fn motion_combat(&self) -> &'static str {
+        "Combat"
+    }
+    fn motion_creep(&self) -> &'static str {
+        "Walk very slowly"
+    }
+    fn motion_cry(&self) -> &'static str {
+        "Cry"
+    }
+    fn motion_dash(&self) -> &'static str {
+        "Phantom dash"
+    }
+    fn motion_dash_left(&self) -> &'static str {
+        "Dash left"
+    }
+    fn motion_dash_right(&self) -> &'static str {
+        "Dash right"
+    }
+    fn motion_dodge_left(&self) -> &'static str {
+        "Dodge left"
+    }
+    fn motion_dodge_right(&self) -> &'static str {
+        "Dodge right"
+    }
+    fn motion_fear(&self) -> &'static str {
+        "Recoil in fear"
+    }
+    fn motion_finisher(&self) -> &'static str {
+        "Finishers"
+    }
+    fn motion_finisher_impale(&self) -> &'static str {
+        "Finisher · Impale"
+    }
+    fn motion_finisher_palm(&self) -> &'static str {
+        "Finisher · Palm burst"
+    }
+    fn motion_finisher_reap(&self) -> &'static str {
+        "Finisher · Reaping arc"
+    }
+    fn motion_finisher_soul_crush(&self) -> &'static str {
+        "Finisher · Soul crush"
+    }
+    fn motion_finisher_uppercut(&self) -> &'static str {
+        "Finisher · Rising uppercut"
+    }
+    fn motion_gigachad(&self) -> &'static str {
+        "GigaChad stance"
+    }
+    fn motion_idle(&self) -> &'static str {
+        "Idle"
+    }
+    fn motion_intro(&self) -> &'static str {
+        "Explore walks, glides, reactions, memes and finishers. These are performance previews; they do not change combat or your save."
+    }
+    fn motion_jump(&self) -> &'static str {
+        "Jump"
+    }
+    fn motion_land(&self) -> &'static str {
+        "Land"
+    }
+    fn motion_laugh(&self) -> &'static str {
+        "Laugh"
+    }
+    fn motion_loop(&self) -> &'static str {
+        "Looping"
+    }
+    fn motion_meme(&self) -> &'static str {
+        "Memes"
+    }
+    fn motion_movement(&self) -> &'static str {
+        "Movement"
+    }
+    fn motion_no_seek(&self) -> &'static str {
+        "Clips play on the renderer's own clock here, so the timeline cannot be scrubbed and a contact pose cannot be held. Pausing returns a clip to its first frame; play starts it again."
+    }
+    fn motion_once(&self) -> &'static str {
+        "Plays once"
+    }
+    fn motion_parry(&self) -> &'static str {
+        "Parry"
+    }
+    fn motion_pause(&self) -> &'static str {
+        "Pause animation"
+    }
+    fn motion_play(&self) -> &'static str {
+        "Play animation"
+    }
+    fn motion_rage(&self) -> &'static str {
+        "Angry pose"
+    }
+    fn motion_rate(&self, speed: &str) -> String {
+        format!("{speed}×")
+    }
+    fn motion_reaction(&self) -> &'static str {
+        "Reactions"
+    }
+    fn motion_reduced_held(&self) -> &'static str {
+        "Reduced motion is enabled. Each clip is held at its first frame."
+    }
+    fn motion_replay(&self) -> &'static str {
+        "Replay"
+    }
+    fn motion_run(&self) -> &'static str {
+        "Run"
+    }
+    fn motion_select(&self) -> &'static str {
+        "Animation"
+    }
+    fn motion_shrug(&self) -> &'static str {
+        "Unbothered shrug"
+    }
+    fn motion_sigma(&self) -> &'static str {
+        "Sigma chin lift"
+    }
+    fn motion_slash(&self) -> &'static str {
+        "Weapon slash"
+    }
+    fn motion_speed(&self) -> &'static str {
+        "Playback speed"
+    }
+    fn motion_sprint(&self) -> &'static str {
+        "Sprint"
+    }
+    fn motion_t_pose(&self) -> &'static str {
+        "T-pose dominance"
+    }
+    fn motion_thrust(&self) -> &'static str {
+        "Weapon thrust"
+    }
+    fn motion_timing(&self, seconds: &str, mode: &str) -> String {
+        format!("{seconds} s · {mode}")
+    }
+    fn motion_title(&self) -> &'static str {
+        "Animations · 32 states"
+    }
+    fn motion_unarmed(&self) -> &'static str {
+        "Weapon stowed for this performance"
+    }
+    fn motion_victory(&self) -> &'static str {
+        "Victory"
+    }
+    fn motion_walk(&self) -> &'static str {
+        "Walk"
+    }
+    fn motion_weapon_hint(&self) -> &'static str {
+        "Impale needs a spear. Reaping arc needs a scythe or chain whip. Choose a held object in Appearance to try those weapons."
+    }
+    fn nav_primary(&self) -> &'static str {
+        "Primary navigation"
+    }
+    fn oath_body(&self) -> &'static str {
+        "The shuffle draws one for you, once. Its class, its face, its light and its name are bound to you from then on. What you make of it is yours."
+    }
+    fn oath_drawn_overline(&self) -> &'static str {
+        "The shuffle has drawn"
+    }
+    fn oath_enter(&self) -> &'static str {
+        "Enter the sanctum"
+    }
+    fn oath_omen(&self) -> &'static str {
+        "Omen"
+    }
+    fn oath_overline(&self) -> &'static str {
+        "The oath"
+    }
+    fn oath_perk(&self) -> &'static str {
+        "Class perk"
+    }
+    fn oath_speak(&self) -> &'static str {
+        "I am bound"
+    }
+    fn oath_title(&self) -> &'static str {
+        "You do not choose your reaper."
+    }
+    fn oath_turning(&self) -> &'static str {
+        "The shuffle turns…"
+    }
+    fn oath_weapon(&self) -> &'static str {
+        "Weapon"
+    }
+    fn omen_ashen(&self) -> &'static str {
+        "Ashen"
+    }
+    fn omen_eclipsed(&self) -> &'static str {
+        "Eclipsed"
+    }
+    fn omen_gilded(&self) -> &'static str {
+        "Gilded"
+    }
+    fn omen_none(&self) -> &'static str {
+        "None"
+    }
+    fn outfit_hollowed_line(&self) -> &'static str {
+        "Parts of you are simply gone. The light is all that is left."
+    }
+    fn outfit_scorched_line(&self) -> &'static str {
+        "Charred cloth and pitted metal, still smouldering."
+    }
+    fn outfit_shrouded_line(&self) -> &'static str {
+        "Undyed cloth, rope and wood."
+    }
+    fn outfit_sworn_line(&self) -> &'static str {
+        "Dyed dark, shod in iron, carved with marks."
+    }
+    fn perk_chain(&self) -> &'static str {
+        "Chain"
+    }
+    fn perk_chain_line(&self) -> &'static str {
+        "Cadence builds twice as far."
+    }
+    fn perk_chosen_blow(&self) -> &'static str {
+        "Chosen blow"
+    }
+    fn perk_chosen_blow_line(&self) -> &'static str {
+        "Hold firm through a shriek and your next hit lands three times as hard."
+    }
+    fn perk_cleave(&self) -> &'static str {
+        "Cleave"
+    }
+    fn perk_cleave_line(&self) -> &'static str {
+        "A hit on an open seal also lands on every other open seal, for two fifths of the blow."
+    }
+    fn perk_measure(&self) -> &'static str {
+        "Measure"
+    }
+    fn perk_measure_line(&self) -> &'static str {
+        "Seals are numbered. A hit on the one that opened first lands a fifth harder."
+    }
+    fn perk_steadfast(&self) -> &'static str {
+        "Steadfast"
+    }
+    fn perk_steadfast_line(&self) -> &'static str {
+        "The first flinch of a hunt costs nothing."
+    }
+    fn perk_toll(&self) -> &'static str {
+        "Toll"
+    }
+    fn perk_toll_line(&self) -> &'static str {
+        "Each shriek you hold through keeps a broken husk down longer."
+    }
+    fn practice_find_aim(&self) -> &'static str {
+        "Point the phone at the stray."
+    }
+    fn practice_find_down(&self) -> &'static str {
+        "Lower the phone until the stray is in view."
+    }
+    fn practice_find_left(&self) -> &'static str {
+        "Turn left until the stray is in view."
+    }
+    fn practice_find_level(&self) -> &'static str {
+        "Hold the phone level and the stray will show."
+    }
+    fn practice_find_right(&self) -> &'static str {
+        "Turn right until the stray is in view."
+    }
+    fn practice_find_up(&self) -> &'static str {
+        "Raise the phone until the stray is in view."
+    }
+    fn practice_scan_aim(&self) -> &'static str {
+        "Bring the ring onto the light."
+    }
+    fn practice_scan_hold(&self) -> &'static str {
+        "Hold still. It is coming."
+    }
+    fn practice_scan_room(&self) -> &'static str {
+        "Frame a clear table edge and the floor, tilt down slightly, and hold still."
+    }
+    fn practice_scan_starting(&self) -> &'static str {
+        "Finding where you face. Point the phone at the room ahead."
+    }
+    fn practice_scan_title(&self) -> &'static str {
+        "The stray is close."
+    }
+    fn probe_camera_prompt(&self) -> &'static str {
+        "Allow the camera in the prompt so the depth bench can read the room."
+    }
+    fn probe_camera_settings(&self) -> &'static str {
+        "Allow Camera for Reapers in your phone's Settings, then return to the bench."
+    }
+    fn probe_depth(&self) -> &'static str {
+        "Depth"
+    }
+    fn probe_depth_measured(&self) -> &'static str {
+        "measured"
+    }
+    fn probe_depth_none(&self) -> &'static str {
+        "none"
+    }
+    fn probe_facing(&self) -> &'static str {
+        "Facing"
+    }
+    fn probe_facing_value(&self, yaw: &str, pitch: &str, speed: &str) -> String {
+        format!("{yaw}° right, {pitch}° up, turning {speed} rad/s")
+    }
+    fn probe_floor(&self) -> &'static str {
+        "Floor below"
+    }
+    fn probe_floor_none(&self) -> &'static str {
+        "no floor plane yet"
+    }
+    fn probe_floor_value(&self, metres: &str) -> String {
+        format!("{metres} m")
+    }
+    fn probe_following(&self) -> &'static str {
+        "Following"
+    }
+    fn probe_idle(&self) -> &'static str {
+        "Start to follow the platform."
+    }
+    fn probe_intro(&self) -> &'static str {
+        "What the platform's AR measures of the room: the hunt's grid of rays, cast against its depth once a second."
+    }
+    fn probe_last_look(&self) -> &'static str {
+        "Last look"
+    }
+    fn probe_last_look_value(&self, hits: i64, total: i64, millis: i64) -> String {
+        format!("{hits} of {total} rays hit, in {millis} ms")
+    }
+    fn probe_lens(&self) -> &'static str {
+        "Lens"
+    }
+    fn probe_lens_none(&self) -> &'static str {
+        "not reported"
+    }
+    fn probe_lens_value(&self, degrees: &str) -> String {
+        format!("{degrees}° tall")
+    }
+    fn probe_rays_label(&self, columns: i64, rows: i64) -> String {
+        format!("{columns} by {rows} rays")
+    }
+    fn probe_start(&self) -> &'static str {
+        "Start"
+    }
+    fn probe_stop(&self) -> &'static str {
+        "Stop"
+    }
+    fn probe_title(&self) -> &'static str {
+        "Depth bench"
+    }
+    fn probe_track_drag(&self) -> &'static str {
+        "nothing: a finger would steer"
+    }
+    fn probe_track_turning(&self) -> &'static str {
+        "the rotation sensor (turns, no position)"
+    }
+    fn probe_track_world(&self) -> &'static str {
+        "the platform's AR (camera and position)"
+    }
+    fn probe_waiting(&self) -> &'static str {
+        "No look yet: it needs a phone whose AR measures depth (ARKit on LiDAR iPhones, ARCore's Depth API)."
+    }
+    fn rarity_common(&self) -> &'static str {
+        "Common"
+    }
+    fn rarity_epic(&self) -> &'static str {
+        "Epic"
+    }
+    fn rarity_rare(&self) -> &'static str {
+        "Rare"
+    }
+    fn rarity_uncommon(&self) -> &'static str {
+        "Uncommon"
+    }
+    fn refusal_already_held(&self) -> &'static str {
+        "You already hold that, or have absorbed it."
+    }
+    fn refusal_already_owned(&self) -> &'static str {
+        "You already own that."
+    }
+    fn refusal_chain_unconfigured(&self) -> &'static str {
+        "Reaper NFT trading is waiting for the collection to open."
+    }
+    fn refusal_hunt_unproven(&self) -> &'static str {
+        "The record of that hunt does not hold up."
+    }
+    fn refusal_hunt_version_unsupported(&self) -> &'static str {
+        "The hunt rules have changed. Update Reapers before trying another hunt."
+    }
+    fn refusal_insufficient_anima(&self) -> &'static str {
+        "You have not gathered enough anima."
+    }
+    fn refusal_insufficient_funds(&self) -> &'static str {
+        "Your wallet does not hold enough SOL."
+    }
+    fn refusal_level_too_low(&self) -> &'static str {
+        "Your reaper is not strong enough yet."
+    }
+    fn refusal_market_unavailable(&self) -> &'static str {
+        "NFT hunting hasn’t opened here yet. You can practise with your reaper."
+    }
+    fn refusal_not_attuned(&self) -> &'static str {
+        "This rift only answers a reaper who carries one of its dead. Absorb an NFT from its collection first."
+    }
+    fn refusal_not_in_vault(&self) -> &'static str {
+        "That is not in your vault."
+    }
+    fn refusal_not_listed(&self) -> &'static str {
+        "The market does not list that."
+    }
+    fn refusal_not_owned(&self) -> &'static str {
+        "You have not bought that."
+    }
+    fn refusal_not_surfaced(&self) -> &'static str {
+        "That husk has not surfaced yet."
+    }
+    fn refusal_oath_already_taken(&self) -> &'static str {
+        "You are already bound. The oath is taken once."
+    }
+    fn refusal_oath_required(&self) -> &'static str {
+        "Only the oathbound may do that."
+    }
+    fn refusal_reaper_busy(&self) -> &'static str {
+        "Finish your loose hunts before switching reapers."
+    }
+    fn refusal_rift_unproven(&self) -> &'static str {
+        "NFT reapers can hunt solo. Rifts will open once their results can be verified."
+    }
+    fn refusal_roster_full(&self) -> &'static str {
+        "Your reaper roster is full. Transfer an NFT before importing another."
+    }
+    fn refusal_unknown_sighting(&self) -> &'static str {
+        "That husk is no longer loose."
+    }
+    fn refusal_veil_crowded(&self) -> &'static str {
+        "Three husks are already loose. Bring one in first."
+    }
+    fn refusal_wallet_unproven(&self) -> &'static str {
+        "The wallet proof could not be verified. Connect your wallet again."
+    }
+    fn rift_begins(&self, seconds: i64) -> String {
+        format!("Begins in {seconds}")
+    }
+    fn rift_cast_out(&self) -> &'static str {
+        "You were cast out. The circle fights on."
+    }
+    fn rift_circle(&self) -> &'static str {
+        "The circle"
+    }
+    fn rift_cut_made(&self) -> &'static str {
+        "Your cut is made. Hold for the circle."
+    }
+    fn rift_cut_missed(&self) -> &'static str {
+        "The cut got away from you. Hold for the circle."
+    }
+    fn rift_cuts(&self, made: i64, needed: i64) -> String {
+        format!("Cuts {made} of {needed}")
+    }
+    fn rift_entering(&self) -> &'static str {
+        "Finding the rift…"
+    }
+    fn rift_failed_body(&self) -> &'static str {
+        "The circle could not close it this time. Nothing was lost but the chance."
+    }
+    fn rift_failed_title(&self) -> &'static str {
+        "The rift stays open"
+    }
+    fn rift_finding(&self) -> &'static str {
+        "Finding where you stand, so the rift can take its place."
+    }
+    fn rift_label(&self) -> &'static str {
+        "Rift"
+    }
+    fn rift_leave(&self) -> &'static str {
+        "Leave the circle"
+    }
+    fn rift_lost_body(&self, reason: &str) -> String {
+        format!("The way to it closed: {reason}")
+    }
+    fn rift_lost_title(&self) -> &'static str {
+        "The rift is gone"
+    }
+    fn rift_member_cast_out(&self) -> &'static str {
+        "Cast out"
+    }
+    fn rift_member_cut(&self) -> &'static str {
+        "Cut"
+    }
+    fn rift_no_compass(&self) -> &'static str {
+        "This phone has no compass to say which way the rift lies, so it stands dead ahead of you."
+    }
+    fn rift_ready_count(&self, ready: i64, total: i64) -> String {
+        format!("{ready} of {total} ready")
+    }
+    fn rift_sealed_body(&self, site: &str) -> String {
+        format!("{site} is quiet again.")
+    }
+    fn rift_sealed_title(&self) -> &'static str {
+        "The rift is shut"
+    }
+    fn rift_seat_identity(&self, name: &str, identity: &str) -> String {
+        format!("{name} · {identity}")
+    }
+    fn rift_seat_ready(&self) -> &'static str {
+        "Ready"
+    }
+    fn rift_seat_shade(&self) -> &'static str {
+        "Shade"
+    }
+    fn rift_seat_waiting(&self) -> &'static str {
+        "Arriving"
+    }
+    fn rift_seat_you(&self) -> &'static str {
+        "You"
+    }
+    fn rift_stand_ready(&self) -> &'static str {
+        "Stand ready"
+    }
+    fn rift_unplaced(&self) -> &'static str {
+        "This phone cannot say where it is, so the rift stands dead ahead of you."
+    }
+    fn rift_waiting(&self) -> &'static str {
+        "Waiting for the circle"
+    }
+    fn rifts_attune(&self, collection: &str) -> String {
+        format!("Absorb one of the {collection} and it will open for you.")
+    }
+    fn rifts_attuned_count(&self, open: i64, total: i64) -> String {
+        format!("{open} of {total} attuned")
+    }
+    fn rifts_demo_detail(&self) -> &'static str {
+        "No collection needed"
+    }
+    fn rifts_demo_note(&self) -> &'static str {
+        "Demo build. Every reaper who joins this site on this server fights the same enemy. Empty seats become shades. It is development only: rewards stay in the simulated economy and nothing is paid on a chain."
+    }
+    fn rifts_demo_open(&self) -> &'static str {
+        "Join the demo circle"
+    }
+    fn rifts_how_title(&self) -> &'static str {
+        "How rifts work"
+    }
+    fn rifts_lead(&self) -> &'static str {
+        "A rift takes a circle of four. Absorb one husk of a collection to open its site."
+    }
+    fn rifts_location_note(&self) -> &'static str {
+        "Location helps your circle face the same husk, only while a rift is open and on screen. Online play shares your latest reading, never a trail. It is optional."
+    }
+    fn rifts_open(&self) -> &'static str {
+        "Enter"
+    }
+    fn rifts_overline(&self) -> &'static str {
+        "Rifts"
+    }
+    fn rifts_site(&self, city: &str, collection: &str) -> String {
+        format!("{city} · {collection}")
+    }
+    fn rifts_stand_in(&self) -> &'static str {
+        "A rift takes a circle of four. Stand at its site and it is there. Anywhere else, it takes its place 25 metres in front of the first reaper to arrive, and everyone who joins sees it in that same spot. Shades take the places nobody else does."
+    }
+    fn rifts_title(&self) -> &'static str {
+        "Some husks are too much for one reaper."
+    }
+    fn roster_active(&self) -> &'static str {
+        "Hunting tonight"
+    }
+    fn roster_address_invalid(&self) -> &'static str {
+        "Enter a valid Solana address."
+    }
+    fn roster_asset(&self) -> &'static str {
+        "Reaper NFT address"
+    }
+    fn roster_balance(&self) -> &'static str {
+        "Wallet SOL"
+    }
+    fn roster_buy(&self) -> &'static str {
+        "Find another reaper"
+    }
+    fn roster_buy_help(&self) -> &'static str {
+        "Buy from the collection’s marketplace, then import your NFT here. Your wallet handles payment."
+    }
+    fn roster_connect(&self) -> &'static str {
+        "Connect Solana wallet"
+    }
+    fn roster_import(&self) -> &'static str {
+        "Import owned reaper"
+    }
+    fn roster_import_help(&self) -> &'static str {
+        "Paste the address of a Reapers NFT already owned by your linked wallet."
+    }
+    fn roster_intro(&self) -> &'static str {
+        "Choose who hunts tonight. Every reaper carries its own growth."
+    }
+    fn roster_light(&self, calling: &str, light: &str) -> String {
+        format!("{calling} · {light}")
+    }
+    fn roster_link_help(&self) -> &'static str {
+        "Connecting proves control of your wallet. It does not spend SOL or transfer an NFT."
+    }
+    fn roster_link_required(&self) -> &'static str {
+        "Link your wallet before importing an NFT."
+    }
+    fn roster_linked(&self) -> &'static str {
+        "Linked wallet"
+    }
+    fn roster_network(&self) -> &'static str {
+        "Network"
+    }
+    fn roster_nft(&self) -> &'static str {
+        "Solana NFT"
+    }
+    fn roster_offline(&self) -> &'static str {
+        "NFT ownership needs the online keeper. You can explore specimens in the studio while playing offline."
+    }
+    fn roster_overline(&self) -> &'static str {
+        "Roster"
+    }
+    fn roster_refresh(&self) -> &'static str {
+        "Refresh ownership"
+    }
+    fn roster_simnet(&self) -> &'static str {
+        "This is a simnet build. Your wallet is a burner made on this phone, and nothing is sent to a cluster. Every purchase, release and burn is in the simnet ledger."
+    }
+    fn roster_starter(&self) -> &'static str {
+        "Oathbound · not tradable"
+    }
+    fn roster_title(&self) -> &'static str {
+        "Your reapers"
+    }
+    fn roster_unconfigured(&self) -> &'static str {
+        "NFT imports are unavailable until a reaper collection is configured. Your starter remains yours."
+    }
+    fn roster_wallet_unsupported(&self) -> &'static str {
+        "Connect on an Android phone with a Solana wallet installed, or in a browser with a Solana wallet extension."
+    }
+    fn sanctum_armory(&self) -> &'static str {
+        "Armory"
+    }
+    fn sanctum_codex(&self) -> &'static str {
+        "Codex"
+    }
+    fn sanctum_colophon(&self) -> &'static str {
+        "Colophon"
+    }
+    fn sanctum_colophon_detail(&self) -> &'static str {
+        "Music, sound effects and credits"
+    }
+    fn sanctum_go_hunting(&self) -> &'static str {
+        "Go hunting"
+    }
+    fn sanctum_lamp_full(&self, level: &str) -> String {
+        format!("Level {level} · the lamp is full")
+    }
+    fn sanctum_lamp_waxing(&self, earned: i64, needed: i64, level: &str) -> String {
+        format!("{earned}/{needed} XP to {level} · the lamp is waxing")
+    }
+    fn sanctum_loose(&self) -> &'static str {
+        "Loose in the veil"
+    }
+    fn sanctum_loose_one(&self, first: &str) -> String {
+        format!("{first} is loose in the veil.")
+    }
+    fn sanctum_loose_slot(&self) -> &'static str {
+        "Release an NFT from your vault"
+    }
+    fn sanctum_loose_three(&self, first: &str, second: &str, third: &str) -> String {
+        format!("{first}, {second} and {third} are loose in the veil.")
+    }
+    fn sanctum_loose_two(&self, first: &str, second: &str) -> String {
+        format!("{first} and {second} are loose in the veil.")
+    }
+    fn sanctum_nearby(&self, count: i64) -> String {
+        format!("{count} nearby")
+    }
+    fn sanctum_nothing_loose(&self) -> &'static str {
+        "Nothing is loose. Release an NFT from your vault to hunt it."
+    }
+    fn sanctum_overline(&self) -> &'static str {
+        "Sanctum"
+    }
+    fn sanctum_practice(&self) -> &'static str {
+        "Practice hunt"
+    }
+    fn sanctum_practice_detail(&self) -> &'static str {
+        "A stray"
+    }
+    fn sanctum_rifts(&self) -> &'static str {
+        "Rifts"
+    }
+    fn sanctum_roster(&self, count: i64) -> String {
+        if count == 1 { "1 reaper".to_owned() } else { format!("{count} reapers") }
+    }
+    fn sanctum_sighted_banner(&self, name: &str) -> String {
+        format!("Husk sighted: {name}")
+    }
+    fn sanctum_simnet(&self) -> &'static str {
+        "Simnet ledger"
+    }
+    fn sanctum_simnet_detail(&self, count: i64) -> String {
+        if count == 1 {
+            "1 transaction".to_owned()
+        } else {
+            format!("{count} transactions")
+        }
+    }
+    fn sanctum_stat_capture(&self) -> &'static str {
+        "Capture"
+    }
+    fn sanctum_stat_reach(&self) -> &'static str {
+        "Reach"
+    }
+    fn sanctum_stat_resilience(&self) -> &'static str {
+        "Resilience"
+    }
+    fn sanctum_stat_strike(&self) -> &'static str {
+        "Strike"
+    }
+    fn sanctum_studio(&self) -> &'static str {
+        "Reaper studio"
+    }
+    fn sanctum_studio_detail(&self) -> &'static str {
+        "Explore traits and growth"
+    }
+    fn sanctum_surfacing(&self, seconds: i64) -> String {
+        format!("Surfacing in {seconds}s")
+    }
+    fn sanctum_surfacing_soon(&self, seconds: i64) -> String {
+        format!("{seconds}s")
+    }
+    fn sanctum_taken(&self) -> &'static str {
+        "Taken"
+    }
+    fn sanctum_vault(&self) -> &'static str {
+        "Vault"
+    }
+    fn scan_aim(&self) -> &'static str {
+        "Bring the ring onto the next light."
+    }
+    fn scan_drag_down(&self) -> &'static str {
+        "Drag down to the next light."
+    }
+    fn scan_drag_left(&self) -> &'static str {
+        "Drag left to the next light."
+    }
+    fn scan_drag_right(&self) -> &'static str {
+        "Drag right to the next light."
+    }
+    fn scan_drag_up(&self) -> &'static str {
+        "Drag up to the next light."
+    }
+    fn scan_floor_found(&self, metres: &str) -> String {
+        format!("Floor {metres} m below the phone")
+    }
+    fn scan_found(&self) -> &'static str {
+        "It is here"
+    }
+    fn scan_hold(&self) -> &'static str {
+        "Hold still. The next light is filling."
+    }
+    fn scan_look_down(&self) -> &'static str {
+        "Lower the phone to the next light."
+    }
+    fn scan_look_up(&self) -> &'static str {
+        "Raise the phone to the next light."
+    }
+    fn scan_skip(&self) -> &'static str {
+        "Hunt anyway"
+    }
+    fn scan_starting(&self) -> &'static str {
+        "Finding where you face. Keep the phone pointed where you will hunt."
+    }
+    fn scan_title(&self) -> &'static str {
+        "Something is nearby."
+    }
+    fn scan_turn_left(&self) -> &'static str {
+        "Turn left to the next light."
+    }
+    fn scan_turn_right(&self) -> &'static str {
+        "Turn right to the next light."
+    }
+    fn sigil_steady(&self) -> &'static str {
+        "Hold still. It cannot catch while you move."
+    }
+    fn simnet_accounts(&self) -> &'static str {
+        "Accounts"
+    }
+    fn simnet_addresses(&self) -> &'static str {
+        "Addresses"
+    }
+    fn simnet_airdrop_cannot_replay(&self) -> &'static str {
+        "A faucet pays an airdrop; it cannot be sent again."
+    }
+    fn simnet_amount(&self) -> &'static str {
+        "Amount"
+    }
+    fn simnet_bad_blockhash(&self) -> &'static str {
+        "The validator returned an invalid blockhash."
+    }
+    fn simnet_balance(&self, amount: &str) -> String {
+        format!("{amount} SOL · simnet")
+    }
+    fn simnet_burned(&self) -> &'static str {
+        "Burned"
+    }
+    fn simnet_cancel(&self) -> &'static str {
+        "Keep playing"
+    }
+    fn simnet_confirmed(&self) -> &'static str {
+        "Confirmed"
+    }
+    fn simnet_empty(&self) -> &'static str {
+        "Nothing yet. Bind a reaper and the faucet drops your SOL."
+    }
+    fn simnet_finalized(&self) -> &'static str {
+        "Finalized"
+    }
+    fn simnet_instruction_airdrop(&self) -> &'static str {
+        "Airdrop"
+    }
+    fn simnet_instruction_burn(&self) -> &'static str {
+        "Burn"
+    }
+    fn simnet_instruction_buy(&self) -> &'static str {
+        "Buy"
+    }
+    fn simnet_instruction_escrow(&self) -> &'static str {
+        "Escrow"
+    }
+    fn simnet_intro(&self) -> &'static str {
+        "A pretend devnet that lives on this phone. Every purchase, release and absorption is a transaction signed by a burner wallet made here. Nothing is sent to any cluster, no real SOL moves and no real NFT is touched."
+    }
+    fn simnet_local_rpc(&self) -> &'static str {
+        "Local validator"
+    }
+    fn simnet_local_rpc_airdrop(&self, amount: &str) -> String {
+        format!("Airdrop {amount} SOL")
+    }
+    fn simnet_local_rpc_airdrop_body(&self) -> &'static str {
+        "A real requestAirdrop against the local validator. It pays the burner wallet there only: the game's own SOL is not changed and nothing goes to a public cluster."
+    }
+    fn simnet_local_rpc_airdropped(&self) -> &'static str {
+        "Airdropped"
+    }
+    fn simnet_local_rpc_balance(&self) -> &'static str {
+        "Wallet at RPC"
+    }
+    fn simnet_local_rpc_body(&self) -> &'static str {
+        "A real Solana RPC, usually Surfpool on this machine. Health, balance and the faucet below are real calls to it. The game's buy, escrow and burn stay demo receipts: no Reapers program is deployed, so those are never broadcast."
+    }
+    fn simnet_local_rpc_check(&self) -> &'static str {
+        "Check"
+    }
+    fn simnet_local_rpc_checking(&self) -> &'static str {
+        "Checking…"
+    }
+    fn simnet_local_rpc_config(&self, reason: &str) -> String {
+        format!("The local RPC is not configured: {reason}")
+    }
+    fn simnet_local_rpc_endpoint(&self) -> &'static str {
+        "RPC"
+    }
+    fn simnet_local_rpc_failure(&self, reason: &str) -> String {
+        format!("The local RPC failed: {reason}")
+    }
+    fn simnet_local_rpc_genesis(&self) -> &'static str {
+        "Genesis"
+    }
+    fn simnet_local_rpc_health(&self) -> &'static str {
+        "Health"
+    }
+    fn simnet_local_rpc_healthy(&self) -> &'static str {
+        "Reachable"
+    }
+    fn simnet_local_rpc_signature(&self) -> &'static str {
+        "Airdrop signature"
+    }
+    fn simnet_local_rpc_unreachable(&self) -> &'static str {
+        "Unreachable"
+    }
+    fn simnet_network_name(&self) -> &'static str {
+        "Simnet · devnet rehearsal"
+    }
+    fn simnet_overline(&self) -> &'static str {
+        "Simnet"
+    }
+    fn simnet_receipt(&self) -> &'static str {
+        "Receipt"
+    }
+    fn simnet_receipt_body(&self) -> &'static str {
+        "The burn carries the 98-byte receipt the keeper signed. On a real cluster the program asks Solana's Ed25519 program to check it before it burns the NFT. This is that check, run on the phone."
+    }
+    fn simnet_receipt_fails(&self) -> &'static str {
+        "Ed25519 check fails"
+    }
+    fn simnet_receipt_passes(&self) -> &'static str {
+        "Ed25519 check passes"
+    }
+    fn simnet_reset(&self) -> &'static str {
+        "Start over"
+    }
+    fn simnet_reset_body(&self) -> &'static str {
+        "This makes a new burner wallet and a new reaper for the next player. The simnet ledger and everything this reaper has done are forgotten. The offline game's save is not touched."
+    }
+    fn simnet_reset_detail(&self) -> &'static str {
+        "New wallet"
+    }
+    fn simnet_role_escrow(&self) -> &'static str {
+        "Escrow"
+    }
+    fn simnet_role_faucet(&self) -> &'static str {
+        "Faucet"
+    }
+    fn simnet_role_keeper(&self) -> &'static str {
+        "Receipt key"
+    }
+    fn simnet_role_market(&self) -> &'static str {
+        "Market"
+    }
+    fn simnet_role_mint(&self) -> &'static str {
+        "Mint"
+    }
+    fn simnet_role_program(&self) -> &'static str {
+        "Program"
+    }
+    fn simnet_role_wallet(&self) -> &'static str {
+        "Wallet"
+    }
+    fn simnet_send_local(&self) -> &'static str {
+        "Send to the local validator"
+    }
+    fn simnet_sending(&self) -> &'static str {
+        "Sending…"
+    }
+    fn simnet_sent_local(&self) -> &'static str {
+        "Confirmed on the local validator"
+    }
+    fn simnet_signature(&self) -> &'static str {
+        "Signature"
+    }
+    fn simnet_slot(&self) -> &'static str {
+        "Slot"
+    }
+    fn simnet_slot_value(&self, slot: i64) -> String {
+        format!("Slot {slot}")
+    }
+    fn simnet_status(&self) -> &'static str {
+        "Status"
+    }
+    fn simnet_title(&self) -> &'static str {
+        "The chain, rehearsed"
+    }
+    fn simnet_transactions(&self) -> &'static str {
+        "Transactions"
+    }
+    fn simnet_unavailable_body(&self) -> &'static str {
+        "The simnet ledger is only active on simnet builds."
+    }
+    fn simnet_unavailable_title(&self) -> &'static str {
+        "Ledger unavailable"
+    }
+    fn simnet_wallet(&self) -> &'static str {
+        "Burner wallet"
+    }
+    fn simnet_wire(&self) -> &'static str {
+        "Solana transaction"
+    }
+    fn simnet_wire_none(&self) -> &'static str {
+        "None: a faucet pays an airdrop"
+    }
+    fn simnet_wire_value(&self, bytes: i64) -> String {
+        format!("{bytes} bytes, signed")
+    }
+    fn soul_birth_link(&self, gift: &str, temperament: &str) -> String {
+        format!("{gift} · {temperament}")
+    }
+    fn soul_complete(&self) -> &'static str {
+        "Every awakening earned. Your birth gift stays yours."
+    }
+    fn soul_deeds_earned(&self, paths: &str) -> String {
+        format!("The soul remembers this hunt: {paths}.")
+    }
+    fn soul_gift_choice(&self) -> &'static str {
+        "Try a gift"
+    }
+    fn soul_intro(&self) -> &'static str {
+        "Your gift is fixed at birth. The way you hunt teaches it to grow. Every reaper keeps its own memories."
+    }
+    fn soul_lore(&self) -> &'static str {
+        "What the gift remembers"
+    }
+    fn soul_marks(&self) -> &'static str {
+        "Hunts remembered"
+    }
+    fn soul_memory_help(&self) -> &'static str {
+        "One mark per path per absorption. Escapes and abandoned hunts grant none. Old hunts keep their XP; memories begin with your next hunt."
+    }
+    fn soul_milestone(&self, level: i64, marks: i64, path: &str) -> String {
+        let marks_form = if marks == 1 {
+            format!("1 {path} mark")
+        } else {
+            format!("{marks} {path} marks")
+        };
+        format!("Level {level} · {marks_form}")
+    }
+    fn soul_next(&self, level: i64, marks: i64, path: &str, earned: i64) -> String {
+        let marks_form = if marks == 1 {
+            format!("1 {path} mark")
+        } else {
+            format!("{marks} {path} marks")
+        };
+        format!("Next awakening: level {level} and {marks_form}. You have {earned}.")
+    }
+    fn soul_preview_help(&self) -> &'static str {
+        "These memories are an unsaved specimen. Real memories come from the keeper’s replay of your hunts."
+    }
+    fn soul_preview_mark(&self, path: &str) -> String {
+        format!("Preview hunt: {path}")
+    }
+    fn soul_preview_reset(&self) -> &'static str {
+        "Clear specimen memories"
+    }
+    fn soul_rank(&self, rank: i64, max: i64) -> String {
+        format!("Awakening {rank} / {max}")
+    }
+    fn soul_rank_earned(&self, gift: &str, rank: i64) -> String {
+        format!("Your gift awakened: {gift}, awakening {rank}.")
+    }
+    fn soul_rhythm(&self) -> &'static str {
+        "Rhythm"
+    }
+    fn soul_rhythm_help(&self) -> &'static str {
+        "Absorb a husk after five landed hits in cadence."
+    }
+    fn soul_stillness(&self) -> &'static str {
+        "Stillness"
+    }
+    fn soul_stillness_help(&self) -> &'static str {
+        "Absorb a husk after an unflinching hold."
+    }
+    fn soul_tab(&self) -> &'static str {
+        "Soul"
+    }
+    fn soul_temperament(&self, name: &str) -> String {
+        format!("{name} temperament")
+    }
+    fn soul_title(&self) -> &'static str {
+        "The soul remembers"
+    }
+    fn soul_unseen(&self) -> &'static str {
+        "Unseen"
+    }
+    fn soul_unseen_help(&self) -> &'static str {
+        "Absorb a husk after an ambush."
+    }
+    fn startup_opening_books(&self) -> &'static str {
+        "Opening your books…"
+    }
+    fn startup_unreadable(&self) -> &'static str {
+        "Your books could not be opened. Try again to recover your place in the veil."
+    }
+    fn studio_absorb(&self) -> &'static str {
+        "Absorb a specimen"
+    }
+    fn studio_app_title(&self) -> &'static str {
+        "Reaper studio"
+    }
+    fn studio_appearance_help(&self) -> &'static str {
+        "Choose a calling, then try its form, clothing and held object. The numbered head, shoulder and robe buttons swap actual model variations."
+    }
+    fn studio_aura(&self) -> &'static str {
+        "Aura"
+    }
+    fn studio_aura_embers(&self) -> &'static str {
+        "Embers"
+    }
+    fn studio_aura_mist(&self) -> &'static str {
+        "Mist"
+    }
+    fn studio_aura_motes(&self) -> &'static str {
+        "Motes"
+    }
+    fn studio_aura_wisps(&self) -> &'static str {
+        "Wisps"
+    }
+    fn studio_birth_traits(&self) -> &'static str {
+        "Minted birth traits stay fixed. Form, clothing and held-object choices here are unsaved previews. Copy genome includes birth traits only."
+    }
+    fn studio_capped(&self) -> &'static str {
+        "Max"
+    }
+    fn studio_captures(&self, count: i64) -> String {
+        format!("{count} absorbed")
+    }
+    fn studio_class(&self) -> &'static str {
+        "Calling"
+    }
+    fn studio_clothing(&self) -> &'static str {
+        "Clothing"
+    }
+    fn studio_copied(&self) -> &'static str {
+        "Genome copied"
+    }
+    fn studio_copy(&self) -> &'static str {
+        "Copy genome"
+    }
+    fn studio_cosmetic(&self) -> &'static str {
+        "Outfits change the silhouette and light. Weapons change your strikes. In the game, both cost earned anima after reaching their required level."
+    }
+    fn studio_damage(&self) -> &'static str {
+        "Strike damage"
+    }
+    fn studio_drag(&self) -> &'static str {
+        "Drag to turn your reaper"
+    }
+    fn studio_example(&self) -> &'static str {
+        "Illustration: a rare husk, a clean cut and fair feeding. Real rewards depend on rarity, cut, ambush and feeding."
+    }
+    fn studio_face_closeup(&self) -> &'static str {
+        "Face close-up"
+    }
+    fn studio_form(&self) -> &'static str {
+        "Form"
+    }
+    fn studio_form_help(&self) -> &'static str {
+        "Spirit form floats. Humanoid form walks on grounded legs. These choices are for this preview."
+    }
+    fn studio_full_figure(&self) -> &'static str {
+        "Full figure"
+    }
+    fn studio_gallery(&self) -> &'static str {
+        "Every reaper, every outfit"
+    }
+    fn studio_gallery_next(&self) -> &'static str {
+        "Next"
+    }
+    fn studio_gallery_position(
+        &self,
+        calling: &str,
+        outfit: &str,
+        index: i64,
+        count: i64,
+    ) -> String {
+        format!("{calling} · {outfit} · {index} of {count}")
+    }
+    fn studio_gallery_previous(&self) -> &'static str {
+        "Previous"
+    }
+    fn studio_gauntness(&self) -> &'static str {
+        "Gauntness"
+    }
+    fn studio_gaze(&self) -> &'static str {
+        "Gaze"
+    }
+    fn studio_genome(&self) -> &'static str {
+        "Genome"
+    }
+    fn studio_growth(&self) -> &'static str {
+        "Growth"
+    }
+    fn studio_growth_line(&self) -> &'static str {
+        "Compared with a new reaper of this calling, carrying its starting weapon. Levels strengthen strikes; they do not widen the capture window."
+    }
+    fn studio_head(&self) -> &'static str {
+        "Head / face covering"
+    }
+    fn studio_held_object(&self) -> &'static str {
+        "Held object"
+    }
+    fn studio_hold_help(&self) -> &'static str {
+        "Try any object or empty hands. Unarmed reactions temporarily hide it; the Hollow keeps its own skull."
+    }
+    fn studio_hold_object(&self) -> &'static str {
+        "Hold an object"
+    }
+    fn studio_humanoid(&self) -> &'static str {
+        "Humanoid"
+    }
+    fn studio_inspect_expression(&self) -> &'static str {
+        "Inspect expression"
+    }
+    fn studio_intro(&self) -> &'static str {
+        "Shape a specimen. Explore its growth. Everything here is a preview; your bound reaper stays yours."
+    }
+    fn studio_level(&self) -> &'static str {
+        "Level"
+    }
+    fn studio_level_value(&self, level: i64) -> String {
+        format!("Level {level}")
+    }
+    fn studio_long_robe(&self) -> &'static str {
+        "Long robe"
+    }
+    fn studio_mantle(&self) -> &'static str {
+        "Shoulder piece"
+    }
+    fn studio_model_failed(&self) -> &'static str {
+        "This specimen could not be drawn."
+    }
+    fn studio_multiple(&self) -> &'static str {
+        "Each owned reaper grows separately. Anima belongs to you; an NFT reaper’s experience, codex and equipment follow that asset when traded."
+    }
+    fn studio_no_robe(&self) -> &'static str {
+        "No robe"
+    }
+    fn studio_omen(&self) -> &'static str {
+        "Omen"
+    }
+    fn studio_outfit(&self) -> &'static str {
+        "Outfit"
+    }
+    fn studio_palette(&self) -> &'static str {
+        "Colourway"
+    }
+    fn studio_pause(&self) -> &'static str {
+        "Pause rotation"
+    }
+    fn studio_potential(&self) -> &'static str {
+        "See full potential"
+    }
+    fn studio_reward(&self, xp: i64) -> String {
+        format!("+{xp} XP in this preview")
+    }
+    fn studio_robe(&self) -> &'static str {
+        "Robe cut"
+    }
+    fn studio_rotate(&self) -> &'static str {
+        "Rotate specimen"
+    }
+    fn studio_show_mantle(&self) -> &'static str {
+        "Show shoulder piece"
+    }
+    fn studio_shuffle(&self) -> &'static str {
+        "Draw another specimen"
+    }
+    fn studio_spirit(&self) -> &'static str {
+        "Spirit"
+    }
+    fn studio_stature(&self) -> &'static str {
+        "Stature"
+    }
+    fn studio_strength(&self) -> &'static str {
+        "Strike growth"
+    }
+    fn studio_stronger(&self, percent: i64) -> String {
+        format!("+{percent}%")
+    }
+    fn studio_tatter(&self) -> &'static str {
+        "Tatter"
+    }
+    fn studio_title(&self) -> &'static str {
+        "A life after death."
+    }
+    fn studio_traits(&self) -> &'static str {
+        "Appearance"
+    }
+    fn studio_tunic(&self) -> &'static str {
+        "Short tunic"
+    }
+    fn studio_unlock(&self, level: i64, anima: i64) -> String {
+        format!("Level {level} · {anima} anima")
+    }
+    fn studio_variant(&self, number: i64) -> String {
+        number.to_string()
+    }
+    fn studio_weapon(&self) -> &'static str {
+        "Weapon temper"
+    }
+    fn studio_xp(&self) -> &'static str {
+        "XP"
+    }
+    fn temper_hollowed(&self) -> &'static str {
+        "Hollowed"
+    }
+    fn temper_scorched(&self) -> &'static str {
+        "Scorched"
+    }
+    fn temper_shrouded(&self) -> &'static str {
+        "Shrouded"
+    }
+    fn temper_sworn(&self) -> &'static str {
+        "Sworn"
+    }
+    fn temperament_hungry(&self) -> &'static str {
+        "Hungry"
+    }
+    fn temperament_hungry_help(&self) -> &'static str {
+        "Hits deal 8% more damage. You must hold 8% steadier through a shriek."
+    }
+    fn temperament_keen(&self) -> &'static str {
+        "Keen"
+    }
+    fn temperament_keen_help(&self) -> &'static str {
+        "A wider reach by 0.6°. A broken husk stays down four tenths of a second less."
+    }
+    fn temperament_patient(&self) -> &'static str {
+        "Patient"
+    }
+    fn temperament_patient_help(&self) -> &'static str {
+        "A broken husk stays down half a second longer. Every heavy swing takes two ticks longer."
+    }
+    fn temperament_stalwart(&self) -> &'static str {
+        "Stalwart"
+    }
+    fn temperament_stalwart_help(&self) -> &'static str {
+        "One more resolve. Hits deal 5% less damage."
+    }
+    fn threshold_oath(&self) -> &'static str {
+        "Take the oath"
+    }
+    fn threshold_oath_detail(&self) -> &'static str {
+        "Be bound to a reaper"
+    }
+    fn threshold_shade(&self) -> &'static str {
+        "Walk as a shade"
+    }
+    fn threshold_shade_detail(&self) -> &'static str {
+        "A practice hunt"
+    }
+    fn threshold_tagline(&self) -> &'static str {
+        "The dead market did not stay dead. What it left behind still drifts between worlds, and someone has to bring it in."
+    }
+    fn vault_absorbed(&self) -> &'static str {
+        "Absorbed"
+    }
+    fn vault_absorbed_count(&self, absorbed: i64, total: i64) -> String {
+        format!("{absorbed} of {total} absorbed")
+    }
+    fn vault_buy(&self) -> &'static str {
+        "Buy"
+    }
+    fn vault_cluster(&self, cluster: &str) -> String {
+        format!(
+            "Husks in your linked wallet are real Core assets on {cluster}. Releasing one is a transaction your wallet signs; absorbing it, the burn."
+        )
+    }
+    fn vault_empty_market(&self) -> &'static str {
+        "Every listed husk is already yours."
+    }
+    fn vault_empty_yours(&self) -> &'static str {
+        "You hold nothing yet. Buy from the market or link a wallet."
+    }
+    fn vault_filter_all(&self) -> &'static str {
+        "All"
+    }
+    fn vault_filter_market(&self) -> &'static str {
+        "Market"
+    }
+    fn vault_filter_yours(&self) -> &'static str {
+        "Yours"
+    }
+    fn vault_held(&self) -> &'static str {
+        "Held"
+    }
+    fn vault_in_escrow(&self) -> &'static str {
+        "In escrow"
+    }
+    fn vault_in_wallet(&self) -> &'static str {
+        "In your wallet"
+    }
+    fn vault_loose(&self) -> &'static str {
+        "Loose"
+    }
+    fn vault_loose_note(&self) -> &'static str {
+        "Loose in the veil. Head straight into the hunt when you are ready."
+    }
+    fn vault_mint(&self) -> &'static str {
+        "Mint"
+    }
+    fn vault_overline(&self) -> &'static str {
+        "Vault"
+    }
+    fn vault_release(&self) -> &'static str {
+        "Release into the veil"
+    }
+    fn vault_release_escrowed(&self) -> &'static str {
+        "Loose it into the veil"
+    }
+    fn vault_release_escrowed_note(&self) -> &'static str {
+        "This husk is already in the Reapers program's escrow. Releasing it tells the keeper, and it surfaces in the veil."
+    }
+    fn vault_release_note(&self) -> &'static str {
+        "Releasing cannot be undone. The NFT becomes a husk, and you will have to hunt it down."
+    }
+    fn vault_release_wallet(&self) -> &'static str {
+        "Release from your wallet"
+    }
+    fn vault_release_wallet_note(&self) -> &'static str {
+        "Your wallet signs a transaction that moves this husk into the Reapers program's escrow. Once the cluster has finalized it, the husk is loose in the veil; absorb it, and your wallet signs its burn."
+    }
+    fn vault_stand_in(&self) -> &'static str {
+        "A simulated market. No real SOL changes hands and no real NFT is touched. The collections are real ones from Solana's first wave; the creatures are our own models of them, and nothing here is licensed yet."
+    }
+    fn vault_stand_in_short(&self) -> &'static str {
+        "Simulated market — no real SOL or NFTs are touched."
+    }
+    fn vault_title(&self) -> &'static str {
+        "What you hold, and what is for sale."
+    }
+    fn vault_ward(&self) -> &'static str {
+        "Ward"
+    }
+    fn vault_worth(&self) -> &'static str {
+        "Worth"
+    }
+    fn vault_worth_value(&self, xp: i64, anima: i64) -> String {
+        format!("{xp} xp · {anima} anima")
+    }
+    fn weapon_axe(&self) -> &'static str {
+        "Axe"
+    }
+    fn weapon_axe_trait(&self) -> &'static str {
+        "Heavy. Bites the body wherever it lands, seal or not."
+    }
+    fn weapon_balance_flail(&self) -> &'static str {
+        "Balance flail"
+    }
+    fn weapon_bell(&self) -> &'static str {
+        "Bell"
+    }
+    fn weapon_chain_whip(&self) -> &'static str {
+        "Chain whip"
+    }
+    fn weapon_greatsword(&self) -> &'static str {
+        "Greatsword"
+    }
+    fn weapon_greatsword_trait(&self) -> &'static str {
+        "Heavy. Every blow that lands stops the husk in its tracks for longer."
+    }
+    fn weapon_lantern_pole(&self) -> &'static str {
+        "Lantern pole"
+    }
+    fn weapon_scythe(&self) -> &'static str {
+        "Scythe"
+    }
+    fn weapon_spear(&self) -> &'static str {
+        "Spear"
+    }
 }

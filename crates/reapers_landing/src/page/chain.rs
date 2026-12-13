@@ -2,19 +2,37 @@
 //! the ledger, and an honest line on where that stands.
 
 use leptoskit::native::Role;
+use leptoskit::native::vector::Point;
 use leptoskit::prelude::*;
 
 use super::art::colour;
-use super::ui::ASH;
 use super::ui::BONE;
-use super::ui::COLUMN;
-use super::ui::HAIRLINE;
-use super::ui::SOUL;
 use super::ui::paragraph;
 use super::ui::prose;
 use super::ui::section;
+use super::ui::text_class;
 use super::ui::title;
-use crate::l10n::use_l10n;
+use super::ui::token;
+use crate::l10n::En;
+use crate::l10n::Messages as _;
+
+const ENTRY_CLASS: &str = concat!(
+	"w-full flex-row flex-wrap md:flex-nowrap items-center gap-x-4 gap-y-1 py-5 \
+	 border-b border-[",
+	token!(HAIRLINE),
+	"]"
+);
+const DIAMOND_CLASS: &str = concat!("w-2 h-2 rotate-45 bg-[", token!(SOUL), "]");
+const STEP_CLASS: &str = concat!(
+	"min-w-[130px] md:w-[150px] text-[26px] md:text-[30px] font-normal text-[",
+	token!(BONE),
+	"]"
+);
+const DETAIL_CLASS: &str = concat!(
+	"w-full md:w-auto md:shrink pl-6 md:pl-0 text-[16px] text-[",
+	token!(ASH),
+	"]"
+);
 
 /// The dotted leader a ledger runs from a name to its figure.
 fn leader() -> Element {
@@ -23,10 +41,11 @@ fn leader() -> Element {
 		.round()
 		.dashes(&[0.1, 6.0], 0.0)
 		.expect("positive dashes");
+	let line = PathData::line(Point::new(0.0, 1.0), Point::new(100.0, 1.0)).expect("a line");
 	Vector(ViewBox::new(0.0, 0.0, 100.0, 2.0).expect("a positive size"))
 		.aria_hidden(true)
 		.scaling(VectorScaling::Stretch)
-		.path(VectorPath::new(PathData::parse("M0 1 L100 1").expect("a line")).stroke(dots))
+		.path(VectorPath::new(line).stroke(dots))
 		.class("hidden md:flex flex-1 min-w-[24px] h-[2px] mx-4")
 }
 
@@ -34,30 +53,19 @@ fn leader() -> Element {
 fn entry(step: &str, detail: &str) -> Element {
 	View()
 		.role(Role::ListItem)
-		.class(format!(
-			"w-full flex-row flex-wrap md:flex-nowrap items-center gap-x-4 gap-y-1 py-5 \
-			 border-b border-[{HAIRLINE}]"
-		))
-		.child(
-			View()
-				.aria_hidden(true)
-				.class(format!("w-2 h-2 rotate-45 bg-[{SOUL}]")),
-		)
-		.child(Heading(3, step).class(format!(
-			"min-w-[130px] md:w-[150px] text-[26px] md:text-[30px] font-normal text-[{BONE}]"
-		)))
+		.class(ENTRY_CLASS)
+		.child(View().aria_hidden(true).class(DIAMOND_CLASS))
+		.child(Heading(3, step).class(STEP_CLASS))
 		.child(leader())
-		.child(Text(detail).class(format!(
-			"w-full md:w-auto md:shrink pl-6 md:pl-0 text-[16px] text-[{ASH}]"
-		)))
+		.child(Text(detail).class(DETAIL_CLASS))
 }
 
 /// The dead stay dead.
 pub fn chain() -> Element {
-	let words = use_l10n();
+	let words = &En;
 	let entries = View()
 		.role(Role::List)
-		.class(format!("w-full border-t border-[{HAIRLINE}]"))
+		.class(concat!("w-full border-t border-[", token!(HAIRLINE), "]"))
 		.child(entry(
 			words.solana_released(),
 			words.solana_released_detail(),
@@ -67,8 +75,9 @@ pub fn chain() -> Element {
 		.child(entry(words.solana_burned(), words.solana_burned_detail()));
 	section("solana", words.solana_title()).child(
 		View()
-			.class(format!(
-				"{COLUMN} py-20 md:py-28 gap-12 md:flex-row md:gap-16 md:items-start"
+			.class(concat!(
+				token!(COLUMN),
+				" py-20 md:py-28 gap-12 md:flex-row md:gap-16 md:items-start"
 			))
 			.child(
 				View()
@@ -80,7 +89,7 @@ pub fn chain() -> Element {
 				View()
 					.class("w-full md:flex-1 gap-8 md:pt-3")
 					.child(entries)
-					.child(paragraph(words.solana_status(), 15, ASH)),
+					.child(paragraph(words.solana_status(), text_class!(15, ASH))),
 			),
 	)
 }

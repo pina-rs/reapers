@@ -58,8 +58,12 @@ pub mod wallet;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start() {
+	// Debug builds print panics to the console; release builds keep the
+	// formatting machinery out of the module.
 	#[cfg(debug_assertions)]
-	console_error_panic_hook::set_once();
+	std::panic::set_hook(Box::new(|info| {
+		web_sys::console::error_1(&info.to_string().into());
+	}));
 	#[cfg(feature = "devtools")]
 	leptoskit::devtools::install(env!("CARGO_PKG_NAME"));
 	let owner = leptoskit::reactive::Owner::new_root(None);

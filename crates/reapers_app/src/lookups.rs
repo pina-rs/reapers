@@ -30,7 +30,7 @@ use crate::program::ReapersProgramError;
 use crate::simnet::SimnetInstruction;
 use crate::simnet::SimnetRole;
 
-pub fn class_name(words: &dyn Messages, value: ReaperClass) -> &'static str {
+pub fn class_name(words: &(impl Messages + ?Sized), value: ReaperClass) -> &'static str {
 	match value {
 		ReaperClass::Harvester => words.class_harvester(),
 		ReaperClass::Ferryman => words.class_ferryman(),
@@ -41,7 +41,7 @@ pub fn class_name(words: &dyn Messages, value: ReaperClass) -> &'static str {
 	}
 }
 
-pub fn class_line(words: &dyn Messages, value: ReaperClass) -> &'static str {
+pub fn class_line(words: &(impl Messages + ?Sized), value: ReaperClass) -> &'static str {
 	match value {
 		ReaperClass::Harvester => words.class_harvester_line(),
 		ReaperClass::Ferryman => words.class_ferryman_line(),
@@ -54,7 +54,7 @@ pub fn class_line(words: &dyn Messages, value: ReaperClass) -> &'static str {
 
 /// The name of `value`'s spot light (§3.2): Chaff, Lantern, Verdigris,
 /// Cobalt, Wisp, or Mauve.
-pub fn light_name(words: &dyn Messages, value: ReaperClass) -> &'static str {
+pub fn light_name(words: &(impl Messages + ?Sized), value: ReaperClass) -> &'static str {
 	match value {
 		ReaperClass::Harvester => words.light_chaff(),
 		ReaperClass::Ferryman => words.light_lantern(),
@@ -65,7 +65,7 @@ pub fn light_name(words: &dyn Messages, value: ReaperClass) -> &'static str {
 	}
 }
 
-pub fn perk_name(words: &dyn Messages, value: ClassPerk) -> &'static str {
+pub fn perk_name(words: &(impl Messages + ?Sized), value: ClassPerk) -> &'static str {
 	match value {
 		ClassPerk::Cleave => words.perk_cleave(),
 		ClassPerk::Steadfast => words.perk_steadfast(),
@@ -76,7 +76,7 @@ pub fn perk_name(words: &dyn Messages, value: ClassPerk) -> &'static str {
 	}
 }
 
-pub fn perk_line(words: &dyn Messages, value: ClassPerk) -> &'static str {
+pub fn perk_line(words: &(impl Messages + ?Sized), value: ClassPerk) -> &'static str {
 	match value {
 		ClassPerk::Cleave => words.perk_cleave_line(),
 		ClassPerk::Steadfast => words.perk_steadfast_line(),
@@ -87,7 +87,7 @@ pub fn perk_line(words: &dyn Messages, value: ClassPerk) -> &'static str {
 	}
 }
 
-pub fn weapon_name(words: &dyn Messages, value: WeaponKind) -> &'static str {
+pub fn weapon_name(words: &(impl Messages + ?Sized), value: WeaponKind) -> &'static str {
 	match value {
 		WeaponKind::Scythe => words.weapon_scythe(),
 		WeaponKind::LanternPole => words.weapon_lantern_pole(),
@@ -101,7 +101,7 @@ pub fn weapon_name(words: &dyn Messages, value: WeaponKind) -> &'static str {
 }
 
 /// What sets a heavy weapon apart, or `None` for any other.
-pub fn weapon_trait(words: &dyn Messages, value: WeaponKind) -> Option<&'static str> {
+pub fn weapon_trait(words: &(impl Messages + ?Sized), value: WeaponKind) -> Option<&'static str> {
 	match value {
 		WeaponKind::Greatsword => Some(words.weapon_greatsword_trait()),
 		WeaponKind::Axe => Some(words.weapon_axe_trait()),
@@ -109,7 +109,7 @@ pub fn weapon_trait(words: &dyn Messages, value: WeaponKind) -> Option<&'static 
 	}
 }
 
-pub fn art_name(words: &dyn Messages, value: Art) -> &'static str {
+pub fn art_name(words: &(impl Messages + ?Sized), value: Art) -> &'static str {
 	match value {
 		Art::Cinder => words.art_cinder(),
 		Art::Rime => words.art_rime(),
@@ -117,7 +117,7 @@ pub fn art_name(words: &dyn Messages, value: Art) -> &'static str {
 	}
 }
 
-pub fn art_line(words: &dyn Messages, value: Art) -> &'static str {
+pub fn art_line(words: &(impl Messages + ?Sized), value: Art) -> &'static str {
 	match value {
 		Art::Cinder => words.art_cinder_line(),
 		Art::Rime => words.art_rime_line(),
@@ -125,7 +125,7 @@ pub fn art_line(words: &dyn Messages, value: Art) -> &'static str {
 	}
 }
 
-pub fn temper_name(words: &dyn Messages, value: Temper) -> &'static str {
+pub fn temper_name(words: &(impl Messages + ?Sized), value: Temper) -> &'static str {
 	match value {
 		Temper::Shrouded => words.temper_shrouded(),
 		Temper::Sworn => words.temper_sworn(),
@@ -135,7 +135,7 @@ pub fn temper_name(words: &dyn Messages, value: Temper) -> &'static str {
 }
 
 /// An outfit is named after the same four states as a temper.
-pub fn outfit_name(words: &dyn Messages, value: Outfit) -> &'static str {
+pub fn outfit_name(words: &(impl Messages + ?Sized), value: Outfit) -> &'static str {
 	match value {
 		Outfit::Shrouded => words.temper_shrouded(),
 		Outfit::Sworn => words.temper_sworn(),
@@ -144,7 +144,7 @@ pub fn outfit_name(words: &dyn Messages, value: Outfit) -> &'static str {
 	}
 }
 
-pub fn outfit_line(words: &dyn Messages, value: Outfit) -> &'static str {
+pub fn outfit_line(words: &(impl Messages + ?Sized), value: Outfit) -> &'static str {
 	match value {
 		Outfit::Shrouded => words.outfit_shrouded_line(),
 		Outfit::Sworn => words.outfit_sworn_line(),
@@ -153,7 +153,7 @@ pub fn outfit_line(words: &dyn Messages, value: Outfit) -> &'static str {
 	}
 }
 
-pub fn rarity_name(words: &dyn Messages, value: Rarity) -> &'static str {
+pub fn rarity_name(words: &(impl Messages + ?Sized), value: Rarity) -> &'static str {
 	match value {
 		Rarity::Common => words.rarity_common(),
 		Rarity::Uncommon => words.rarity_uncommon(),
@@ -162,7 +162,7 @@ pub fn rarity_name(words: &dyn Messages, value: Rarity) -> &'static str {
 	}
 }
 
-pub fn feeding_name(words: &dyn Messages, value: Feeding) -> &'static str {
+pub fn feeding_name(words: &(impl Messages + ?Sized), value: Feeding) -> &'static str {
 	match value {
 		Feeding::Meagre => words.feeding_meagre(),
 		Feeding::Fair => words.feeding_fair(),
@@ -171,7 +171,7 @@ pub fn feeding_name(words: &dyn Messages, value: Feeding) -> &'static str {
 	}
 }
 
-pub fn grade_name(words: &dyn Messages, value: CaptureGrade) -> &'static str {
+pub fn grade_name(words: &(impl Messages + ?Sized), value: CaptureGrade) -> &'static str {
 	match value {
 		CaptureGrade::Excellent => words.hunt_grade_excellent(),
 		CaptureGrade::Great => words.hunt_grade_great(),
@@ -179,7 +179,7 @@ pub fn grade_name(words: &dyn Messages, value: CaptureGrade) -> &'static str {
 	}
 }
 
-pub fn omen_name(words: &dyn Messages, value: Omen) -> &'static str {
+pub fn omen_name(words: &(impl Messages + ?Sized), value: Omen) -> &'static str {
 	match value {
 		Omen::None => words.omen_none(),
 		Omen::Ashen => words.omen_ashen(),
@@ -188,7 +188,7 @@ pub fn omen_name(words: &dyn Messages, value: Omen) -> &'static str {
 	}
 }
 
-pub fn refusal_message(words: &dyn Messages, value: Refusal) -> &'static str {
+pub fn refusal_message(words: &(impl Messages + ?Sized), value: Refusal) -> &'static str {
 	match value {
 		Refusal::OathAlreadyTaken => words.refusal_oath_already_taken(),
 		Refusal::OathRequired => words.refusal_oath_required(),
@@ -217,7 +217,7 @@ pub fn refusal_message(words: &dyn Messages, value: Refusal) -> &'static str {
 	}
 }
 
-pub fn aura_name(words: &dyn Messages, value: Aura) -> &'static str {
+pub fn aura_name(words: &(impl Messages + ?Sized), value: Aura) -> &'static str {
 	match value {
 		Aura::Motes => words.studio_aura_motes(),
 		Aura::Embers => words.studio_aura_embers(),
@@ -226,7 +226,7 @@ pub fn aura_name(words: &dyn Messages, value: Aura) -> &'static str {
 	}
 }
 
-pub fn difficulty_name(words: &dyn Messages, value: Difficulty) -> &'static str {
+pub fn difficulty_name(words: &(impl Messages + ?Sized), value: Difficulty) -> &'static str {
 	match value {
 		Difficulty::Easy => words.difficulty_easy(),
 		Difficulty::Normal => words.difficulty_normal(),
@@ -234,7 +234,10 @@ pub fn difficulty_name(words: &dyn Messages, value: Difficulty) -> &'static str 
 	}
 }
 
-pub fn simnet_instruction_name(words: &dyn Messages, value: SimnetInstruction) -> &'static str {
+pub fn simnet_instruction_name(
+	words: &(impl Messages + ?Sized),
+	value: SimnetInstruction,
+) -> &'static str {
 	match value {
 		SimnetInstruction::Airdrop => words.simnet_instruction_airdrop(),
 		SimnetInstruction::Buy => words.simnet_instruction_buy(),
@@ -243,7 +246,7 @@ pub fn simnet_instruction_name(words: &dyn Messages, value: SimnetInstruction) -
 	}
 }
 
-pub fn simnet_role_name(words: &dyn Messages, value: SimnetRole) -> &'static str {
+pub fn simnet_role_name(words: &(impl Messages + ?Sized), value: SimnetRole) -> &'static str {
 	match value {
 		SimnetRole::Wallet => words.simnet_role_wallet(),
 		SimnetRole::Faucet => words.simnet_role_faucet(),
@@ -255,7 +258,7 @@ pub fn simnet_role_name(words: &dyn Messages, value: SimnetRole) -> &'static str
 	}
 }
 
-pub fn soul_path_name(words: &dyn Messages, value: SoulPath) -> &'static str {
+pub fn soul_path_name(words: &(impl Messages + ?Sized), value: SoulPath) -> &'static str {
 	match value {
 		SoulPath::Unseen => words.soul_unseen(),
 		SoulPath::Stillness => words.soul_stillness(),
@@ -263,7 +266,7 @@ pub fn soul_path_name(words: &dyn Messages, value: SoulPath) -> &'static str {
 	}
 }
 
-pub fn soul_path_help(words: &dyn Messages, value: SoulPath) -> &'static str {
+pub fn soul_path_help(words: &(impl Messages + ?Sized), value: SoulPath) -> &'static str {
 	match value {
 		SoulPath::Unseen => words.soul_unseen_help(),
 		SoulPath::Stillness => words.soul_stillness_help(),
@@ -271,7 +274,7 @@ pub fn soul_path_help(words: &dyn Messages, value: SoulPath) -> &'static str {
 	}
 }
 
-pub fn temperament_name(words: &dyn Messages, value: Temperament) -> &'static str {
+pub fn temperament_name(words: &(impl Messages + ?Sized), value: Temperament) -> &'static str {
 	match value {
 		Temperament::Patient => words.temperament_patient(),
 		Temperament::Keen => words.temperament_keen(),
@@ -280,7 +283,7 @@ pub fn temperament_name(words: &dyn Messages, value: Temperament) -> &'static st
 	}
 }
 
-pub fn temperament_help(words: &dyn Messages, value: Temperament) -> &'static str {
+pub fn temperament_help(words: &(impl Messages + ?Sized), value: Temperament) -> &'static str {
 	match value {
 		Temperament::Patient => words.temperament_patient_help(),
 		Temperament::Keen => words.temperament_keen_help(),
@@ -289,7 +292,7 @@ pub fn temperament_help(words: &dyn Messages, value: Temperament) -> &'static st
 	}
 }
 
-pub fn gift_name(words: &dyn Messages, value: ReaperGift) -> &'static str {
+pub fn gift_name(words: &(impl Messages + ?Sized), value: ReaperGift) -> &'static str {
 	match value {
 		ReaperGift::Furrow => words.gift_furrow(),
 		ReaperGift::Aftermath => words.gift_aftermath(),
@@ -312,7 +315,7 @@ pub fn gift_name(words: &dyn Messages, value: ReaperGift) -> &'static str {
 	}
 }
 
-pub fn gift_lore(words: &dyn Messages, value: ReaperGift) -> &'static str {
+pub fn gift_lore(words: &(impl Messages + ?Sized), value: ReaperGift) -> &'static str {
 	match value {
 		ReaperGift::Furrow => words.gift_furrow_lore(),
 		ReaperGift::Aftermath => words.gift_aftermath_lore(),
@@ -337,7 +340,7 @@ pub fn gift_lore(words: &dyn Messages, value: ReaperGift) -> &'static str {
 
 /// What a gift does at `strength`. Every changing value is taken from the
 /// same rules the simulation runs.
-pub fn gift_effect(words: &dyn Messages, gift: ReaperGift, strength: i64) -> String {
+pub fn gift_effect(words: &(impl Messages + ?Sized), gift: ReaperGift, strength: i64) -> String {
 	let bonus = (SoulRules::GIFT_STRIKE_PER_STRENGTH * strength as f64 * 100.0).round() as i64;
 	let seconds = |ticks: i64| format!("{:.1}", ticks as f64 / HuntRules::TICK_RATE as f64);
 	match gift {
@@ -397,7 +400,10 @@ pub fn gift_effect(words: &dyn Messages, gift: ReaperGift, strength: i64) -> Str
 /// What the player is told when the cluster or their wallet did not do its
 /// part. The program's own errors are named one by one, so a new one
 /// cannot ship without words.
-pub fn chain_failure_message(words: &dyn Messages, value: &ChainFailure) -> &'static str {
+pub fn chain_failure_message(
+	words: &(impl Messages + ?Sized),
+	value: &ChainFailure,
+) -> &'static str {
 	match value {
 		ChainFailure::NoWallet => words.chain_no_wallet(),
 		ChainFailure::Declined => words.chain_declined(),
@@ -409,7 +415,10 @@ pub fn chain_failure_message(words: &dyn Messages, value: &ChainFailure) -> &'st
 	}
 }
 
-pub fn program_error_message(words: &dyn Messages, value: &ReapersProgramError) -> &'static str {
+pub fn program_error_message(
+	words: &(impl Messages + ?Sized),
+	value: &ReapersProgramError,
+) -> &'static str {
 	match value {
 		ReapersProgramError::Paused => words.chain_paused(),
 		ReapersProgramError::NotOwner => words.chain_not_owner(),
@@ -429,7 +438,7 @@ pub fn program_error_message(words: &dyn Messages, value: &ReapersProgramError) 
 	}
 }
 
-pub fn cluster_name(words: &dyn Messages, value: ClusterName) -> &'static str {
+pub fn cluster_name(words: &(impl Messages + ?Sized), value: ClusterName) -> &'static str {
 	match value {
 		ClusterName::Devnet => words.chain_devnet(),
 		ClusterName::Localnet => words.chain_localnet(),

@@ -19,7 +19,7 @@ use reapers_rules::Weapon;
 use reapers_rules::WeaponKind;
 
 use super::with_player;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::lookups::art_line;
 use crate::lookups::art_name;
 use crate::lookups::outfit_line;
@@ -113,7 +113,7 @@ pub fn page() -> Element {
 )]
 fn armory_page(player: &PlayerState) -> Element {
 	let game = Game::get();
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let (Some(reaper), Some(wielded)) = (player.active_reaper().cloned(), player.weapon()) else {
 		return View();
 	};
@@ -134,12 +134,12 @@ fn armory_page(player: &PlayerState) -> Element {
 	if tried_weapon != wielded {
 		preview_parts.push(format!(
 			"{} {}",
-			temper_name(&*words, tried_weapon.temper),
-			weapon_name(&*words, tried_weapon.kind)
+			temper_name(words, tried_weapon.temper),
+			weapon_name(words, tried_weapon.kind)
 		));
 	}
 	if tried_outfit != player.outfit() {
-		preview_parts.push(outfit_name(&*words, tried_outfit).to_owned());
+		preview_parts.push(outfit_name(words, tried_outfit).to_owned());
 	}
 	let preview_item = (!preview_parts.is_empty()).then(|| preview_parts.join(" · "));
 
@@ -177,12 +177,12 @@ fn armory_page(player: &PlayerState) -> Element {
 					/ reapers_rules::weapon_profile(kind).swing_ticks as f64;
 				rows.push(
 					View().class("w-full pt-4").child(
-						SectionHeading::new(weapon_name(&*words, kind))
+						SectionHeading::new(weapon_name(words, kind))
 							.detail(words.armory_tempo(&format!("{tempo:.1}")))
 							.view(),
 					),
 				);
-				if let Some(trait_text) = weapon_trait(&*words, kind) {
+				if let Some(trait_text) = weapon_trait(words, kind) {
 					rows.push(View().class("w-full pb-1").child(aside(trait_text)));
 				}
 				for temper in Temper::ALL {
@@ -474,13 +474,13 @@ fn armory_row(
 }
 
 fn weapon_row(game: Game, player: &PlayerState, weapon: Weapon, tried: bool, spot: Rgb) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let owned = player.weapons().contains(&weapon);
 	let price = weapon.price_for(player.genome().reaper_class);
 	let reachable = player.level() >= weapon.level_required();
 	let affordable = player.anima() >= price;
-	let temper = temper_name(&*words, weapon.temper);
-	let full_name = format!("{temper} {}", weapon_name(&*words, weapon.kind));
+	let temper = temper_name(words, weapon.temper);
+	let full_name = format!("{temper} {}", weapon_name(words, weapon.kind));
 	let strike = format!("{:.2}", weapon.profile().strike * weapon.temper.strike());
 	let buy = move || {
 		game.change_optimistic(
@@ -540,12 +540,12 @@ fn weapon_row(game: Game, player: &PlayerState, weapon: Weapon, tried: bool, spo
 }
 
 fn outfit_row(game: Game, player: &PlayerState, outfit: Outfit, tried: bool, spot: Rgb) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let owned = player.outfits().contains(&outfit);
 	let reachable = player.level() >= outfit.level_required();
 	let price = outfit.price();
 	let affordable = player.anima() >= price;
-	let name = outfit_name(&*words, outfit);
+	let name = outfit_name(words, outfit);
 	let buy = move || {
 		game.change_optimistic(
 			move |state| state.buy_outfit(outfit),
@@ -589,7 +589,7 @@ fn outfit_row(game: Game, player: &PlayerState, outfit: Outfit, tried: bool, spo
 		&format!("armory-outfit-{}", outfit.name()),
 		name,
 		words.armory_preview_action(name),
-		aside(outfit_line(&*words, outfit)),
+		aside(outfit_line(words, outfit)),
 		action,
 		tried,
 		move || fitting().outfit.set(Some(outfit)),
@@ -600,11 +600,11 @@ fn outfit_row(game: Game, player: &PlayerState, outfit: Outfit, tried: bool, spo
 /// One art: what it does, how deep the reaper knows it, and whether it is
 /// the one the reaper throws.
 fn art_row(game: Game, art: Art, reaper: &ReaperState, spot: Rgb) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let rank = reaper.art_rank(art);
 	let absorbed = reaper.art_absorbed_count(art);
 	let seed = seed_for(art.name());
-	let name = art_name(&*words, art);
+	let name = art_name(words, art);
 	// How many more it takes to go deeper, once the art is known at all.
 	let next = (rank > 0 && rank < ArtRules::MAX_RANK)
 		.then(|| ArtRules::ABSORBED_FOR_RANK[rank as usize] as i64 - absorbed as i64);
@@ -656,7 +656,7 @@ fn art_row(game: Game, art: Art, reaper: &ReaperState, spot: Rgb) -> Element {
 			Step::S4.size(),
 			if rank > 0 { PAPER } else { ASH },
 		))
-		.child(aside(art_line(&*words, art)));
+		.child(aside(art_line(words, art)));
 	if !facts.is_empty() {
 		details = details.child(figure(facts.join(" · "), Step::S2.size(), PAPER));
 	}

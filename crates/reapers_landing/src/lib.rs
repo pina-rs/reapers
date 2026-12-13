@@ -21,48 +21,23 @@ pub mod page;
 )]
 pub mod routes;
 
-/// Mounts the page when the browser loads its Wasm module.
-///
-/// The strings live in one owner for the life of the page, and every render
-/// runs in a fresh root that is given them: the root before it is disposed, so
-/// its cleanup runs. This mirrors `reapers_app::app::RenderScope`, which the
-/// game and its native guest share; the landing is a separate frontend and
-/// keeps its own copy.
+/// Mounts the page when the browser loads its Wasm module: static English copy,
+/// rendered once in its frame.
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start() {
-	use routes::Navigation;
-	use routes::Route;
-
+	// Debug builds print panics to the console; release builds keep the
+	// formatting machinery out of the module.
 	#[cfg(debug_assertions)]
-	console_error_panic_hook::set_once();
+	std::panic::set_hook(Box::new(|info| console_error(&info.to_string())));
 	#[cfg(feature = "devtools")]
 	leptoskit::devtools::install(env!("CARGO_PKG_NAME"));
-	let owner = leptoskit::reactive::Owner::new_root(None);
-	let l10n = owner.with(|| l10n::L10n::new(&leptoskit_l10n::browser_locales()));
-	let navigation = Navigation::from_browser().unwrap_or_else(|_| Navigation::new(Route::Index));
-	let current = std::sync::Mutex::new(None::<leptoskit::reactive::Owner>);
-	leptoskit::web::mount_element_to_body(move || {
-		let screen_state =
-			leptoskit::reactive::owner::use_context::<leptoskit::native::remember::ScreenState>();
-		let next = leptoskit::reactive::Owner::new_root(None);
-		let element = next.with(|| {
-			if let Some(state) = &screen_state {
-				state.provide();
-			}
-			l10n.provide();
-			navigation.render()
-		});
-		let previous = current
-			.lock()
-			.expect("the render owner is not poisoned")
-			.replace(next);
-		if let Some(previous) = previous {
-			previous.dispose();
-		}
-		// Keep the owner that owns the strings alive for the page's life.
-		let _ = &owner;
-		element
-	})
-	.forget();
+	leptoskit::web::mount_element_to_body(page::framed).forget();
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "web", debug_assertions))]
+#[wasm_bindgen::prelude::wasm_bindgen]
+extern "C" {
+	#[wasm_bindgen(js_namespace = console, js_name = error)]
+	fn console_error(message: &str);
 }

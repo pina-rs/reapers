@@ -1,6 +1,5 @@
 //! The game, started: the state, the router, and the arrival.
 
-use std::cell::RefCell;
 use std::time::Duration;
 
 use leptoskit::prelude::*;
@@ -12,9 +11,6 @@ use leptoskit::reactive::traits::GetUntracked;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 use leptoskit::reactive::traits::Set;
 
-use crate::l10n::AppTranslations;
-use crate::l10n::L10n;
-use crate::l10n::Messages;
 use crate::platform;
 use crate::routes::Navigation;
 use crate::routes::Route;
@@ -30,15 +26,9 @@ const STILL: Duration = Duration::from_millis(250);
 /// The arrival never hides loading or recovery for longer than this.
 const CEILING: Duration = Duration::from_secs(4);
 
-thread_local! {
-	/// The active locale's messages, for non-render callbacks (tickers, async
-	/// handlers) that run outside a reactive owner.
-	static MESSAGES: RefCell<&'static dyn Messages> = RefCell::new(&crate::l10n::En);
-}
-
-/// The active locale's messages, for code running outside a component render.
-pub fn messages() -> &'static dyn Messages {
-	MESSAGES.with_borrow(|messages| *messages)
+/// The active locale's messages.
+pub const fn messages() -> &'static crate::l10n::En {
+	&crate::l10n::En
 }
 
 /// Owns each render's [`on_cleanup`](leptoskit::reactive::owner::on_cleanup) hooks
@@ -104,38 +94,28 @@ pub struct Started {
 	pub game: Game,
 	/// The route stack.
 	pub navigation: Navigation,
-	/// The active strings.
-	l10n: L10n,
-	/// The owner that owns the strings, game and lasting state.
+	/// The owner that owns the game and lasting state.
 	_root: Owner,
 }
 
 impl Started {
-	/// Provides the strings, router and game to the current owner.
+	/// Provides the router and game to the current owner.
 	pub fn provide(&self) {
-		self.l10n.provide();
 		provide_context(self.navigation.clone());
 		provide_context(self.game);
 	}
 }
 
-/// Starts the game in the current reactive owner: the strings, the state,
-/// the router (from the address bar in a browser), and the arrival.
+/// Starts the game in the current reactive owner: the state, the router (from
+/// the address bar in a browser), and the arrival.
 ///
 /// # Panics
 ///
-/// Panics when called outside an owner: the game and strings have to outlive
-/// every render, so the caller makes the owner that holds them.
+/// Panics when called outside an owner: the game has to outlive every render,
+/// so the caller makes the owner that holds it.
 pub fn start(navigation: Navigation) -> Started {
-	use leptoskit_l10n::Translations as _;
-
 	let root = Owner::current().expect("app::start runs inside an owner");
 
-	let preferred = preferred_locales();
-	let l10n = L10n::new(&preferred);
-	let chosen = AppTranslations::messages(&l10n.locale());
-	MESSAGES.with_borrow_mut(|messages| *messages = chosen);
-	l10n.provide();
 	crate::screens::install_navigation(navigation.clone());
 	provide_context(navigation.clone());
 	let game = Game::start();
@@ -145,7 +125,6 @@ pub fn start(navigation: Navigation) -> Started {
 	Started {
 		game,
 		navigation,
-		l10n,
 		_root: root,
 	}
 }
@@ -212,17 +191,6 @@ pub fn navigation() -> Navigation {
 	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
 	{
 		Navigation::new(Route::Index)
-	}
-}
-
-fn preferred_locales() -> Vec<leptoskit_l10n::Locale> {
-	#[cfg(all(target_arch = "wasm32", feature = "web"))]
-	{
-		leptoskit_l10n::browser_locales()
-	}
-	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
-	{
-		Vec::new()
 	}
 }
 

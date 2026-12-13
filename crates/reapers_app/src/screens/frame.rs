@@ -11,7 +11,7 @@ use leptoskit::prelude::*;
 use super::simnet;
 use super::vault;
 use crate::brand::reapers_mark;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 #[cfg(any(debug_assertions, test, reapers_cluster))]
 use crate::lookups::chain_failure_message;
 #[cfg(any(debug_assertions, test, reapers_simnet, reapers_cluster))]
@@ -99,13 +99,13 @@ pub fn frame(children: &Children) -> Element {
 }
 
 fn overlay_view(game: Game, overlay: &Overlay) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	match overlay {
 		Overlay::Refused(refusal) => {
 			notice(
 				game,
 				words.common_refused_title(),
-				refusal_message(&*words, *refusal),
+				refusal_message(words, *refusal),
 			)
 		}
 		Overlay::Unreachable => {
@@ -129,7 +129,7 @@ fn overlay_view(game: Game, overlay: &Overlay) -> Element {
 			notice(
 				game,
 				words.chain_failed_title(),
-				chain_failure_message(&*words, failure),
+				chain_failure_message(words, failure),
 			)
 		}
 		#[cfg(not(any(debug_assertions, test, reapers_cluster)))]
@@ -141,7 +141,7 @@ fn overlay_view(game: Game, overlay: &Overlay) -> Element {
 /// sheet with a wound heading, key body copy, and a paper-polarity dismiss
 /// button.
 fn notice(game: Game, title: &str, text: &str) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	PaperSheet::new(
 		seed_for(title),
 		vec![
@@ -166,9 +166,9 @@ fn notice(game: Game, title: &str, text: &str) -> Element {
 /// screen: key frame, key title, raised figures, and never small spot text.
 #[cfg(any(debug_assertions, test, reapers_simnet, reapers_cluster))]
 fn slip_view(slip: &Slip) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let transaction = &slip.transaction;
-	let instruction = simnet_instruction_name(&*words, transaction.instruction);
+	let instruction = simnet_instruction_name(words, transaction.instruction);
 	let status = if slip.finalized {
 		words.simnet_finalized()
 	} else {
@@ -202,7 +202,7 @@ fn slip_view(slip: &Slip) -> Element {
 		"{} · {instruction}",
 		slip.cluster.map_or_else(
 			|| words.simnet_overline(),
-			|cluster| cluster_name(&*words, cluster)
+			|cluster| cluster_name(words, cluster)
 		)
 	);
 	let entrance = if steady() {
@@ -238,7 +238,7 @@ fn slip_view(slip: &Slip) -> Element {
 /// The arrival: the mark on the vigil page, and the name beneath it. The
 /// game beneath stays inert until it lifts.
 fn arrival() -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let title_motion = if steady() {
 		""
 	} else {

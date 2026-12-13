@@ -8,16 +8,22 @@
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 
-use super::ui::ASH;
-use super::ui::BONE;
-use super::ui::COLUMN;
-use super::ui::HAIRLINE;
-use super::ui::label;
+use super::ui::ash_label;
 use super::ui::paragraph;
 use super::ui::prose;
 use super::ui::section;
+use super::ui::text_class;
 use super::ui::title;
-use crate::l10n::use_l10n;
+use super::ui::token;
+use crate::l10n::En;
+use crate::l10n::Messages as _;
+
+const PORTRAIT_FRAME_CLASS: &str = concat!(
+	"w-full aspect-square border border-[",
+	token!(HAIRLINE),
+	"]"
+);
+const HUSK_NAME_CLASS: &str = concat!("text-[16px] font-medium text-[", token!(BONE), "]");
 
 /// Where a plate sits in the grid.
 #[derive(Clone, Copy)]
@@ -31,19 +37,19 @@ enum Place {
 
 impl Place {
 	/// The list item's classes: the cells it takes.
-	fn cell(self) -> &'static str {
+	const fn cell(self) -> &'static str {
 		match self {
 			Self::Paired => "w-full",
 			Self::Alone => "w-full col-span-2 md:col-span-1 items-center",
 		}
 	}
 
-	/// The plate's own width in its cell.
-	fn width(self) -> &'static str {
+	/// The plate's classes: its own width in its cell and the gap under its portrait.
+	const fn plate_class(self) -> &'static str {
 		match self {
-			Self::Paired => "w-full",
+			Self::Paired => "w-full gap-3",
 			// About a pair's cell: half the row, less half the gap.
-			Self::Alone => "w-[48%] md:w-full",
+			Self::Alone => "w-[48%] md:w-full gap-3",
 		}
 	}
 }
@@ -58,25 +64,25 @@ fn plate(source: &str, name: &str, moves: &str, lean: f32, place: Place) -> Elem
 	.easing(Easing::Linear)
 	.in_view(ViewRange::cover());
 	let held = View()
-		.class(format!("{} gap-3", place.width()))
+		.class(place.plate_class())
 		.motion(watch)
 		.child(
 			View()
-				.class(format!("w-full aspect-square border border-[{HAIRLINE}]"))
+				.class(PORTRAIT_FRAME_CLASS)
 				.child(Image(source).class("w-full h-full").aria_hidden(true)),
 		)
 		.child(
 			View()
 				.class("w-full gap-1")
-				.child(Text(name).class(format!("text-[16px] font-medium text-[{BONE}]")))
-				.child(label(moves, ASH)),
+				.child(Text(name).class(HUSK_NAME_CLASS))
+				.child(ash_label(moves)),
 		);
 	View().role(Role::ListItem).class(place.cell()).child(held)
 }
 
 /// What you hunt.
 pub fn husks() -> Element {
-	let words = use_l10n();
+	let words = &En;
 	let walks = words.husks_walks();
 	let plates = View()
 		.role(Role::List)
@@ -118,7 +124,7 @@ pub fn husks() -> Element {
 		));
 	section("husks", words.husks_title()).child(
 		View()
-			.class(format!("{COLUMN} py-20 md:py-28 gap-12"))
+			.class(concat!(token!(COLUMN), " py-20 md:py-28 gap-12"))
 			.child(
 				View()
 					.class("w-full gap-6 md:flex-row md:items-end md:justify-between")
@@ -130,6 +136,6 @@ pub fn husks() -> Element {
 					),
 			)
 			.child(plates)
-			.child(paragraph(words.husks_rarity(), 16, ASH)),
+			.child(paragraph(words.husks_rarity(), text_class!(16, ASH))),
 	)
 }

@@ -19,7 +19,7 @@ use super::soul::soul_ledger;
 use super::with_player;
 use crate::chain::HuskPlace;
 use crate::chain::WalletHusk;
-use crate::l10n::use_l10n;
+use crate::l10n::Messages as _;
 use crate::lookups::feeding_name;
 use crate::lookups::gift_name;
 use crate::lookups::grade_name;
@@ -95,7 +95,7 @@ pub fn unburned(husks: &[WalletHusk], entry: &Absorption) -> bool {
 /// Why `nft` is still in escrow, and the button that has the wallet burn
 /// it with the receipt it was reaped with, styled for `surface`.
 pub fn finish_burn_on(game: Game, nft: Nft, surface: Surface) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let busy = game.busy.get();
 	let button = Secondary::new(words.codex_finish_burn())
 		.surface(surface)
@@ -243,7 +243,7 @@ fn empty_record(spot: Rgb, expanded: bool) -> Element {
 
 fn codex_page(player: &PlayerState) -> Element {
 	let game = Game::get();
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let spot = light();
 	let husks = game.wallet_husks.get();
 	let mut entries = Vec::new();
@@ -344,12 +344,12 @@ fn codex_page(player: &PlayerState) -> Element {
 					.class("flex-row items-center gap-1")
 					.child(View().aria_hidden(true).child(status_dot(true, spot, seed)))
 					.child(label(
-						feeding_name(&*words, entry.feeding),
+						feeding_name(words, entry.feeding),
 						Step::S1.size(),
 						PAPER,
 					))
 			} else {
-				label(feeding_name(&*words, entry.feeding), Step::S1.size(), ASH)
+				label(feeding_name(words, entry.feeding), Step::S1.size(), ASH)
 			};
 			let mut title_col = View()
 				.class("flex-1 min-w-0 gap-1")
@@ -363,10 +363,10 @@ fn codex_page(player: &PlayerState) -> Element {
 							View()
 								.class("flex-row items-center gap-2")
 								.child(pips(rarity_pips(rarity), seed))
-								.child(label(rarity_name(&*words, rarity), Step::S1.size(), ASH)),
+								.child(label(rarity_name(words, rarity), Step::S1.size(), ASH)),
 						)
 						.child(label(
-							grade_name(&*words, entry.grade),
+							grade_name(words, entry.grade),
 							Step::S1.size(),
 							ASH,
 						))

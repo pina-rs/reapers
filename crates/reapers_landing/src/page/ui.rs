@@ -11,25 +11,86 @@
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 
+/// Expands a named palette or layout token as a string literal so `concat!` can
+/// assemble static Tailwind class lists at compile time without runtime
+/// `format!`.
+macro_rules! token {
+	(INK) => {
+		"#07080b"
+	};
+	(RAISED) => {
+		"#0f1116"
+	};
+	(BONE) => {
+		"#e9e4d4"
+	};
+	(ASH) => {
+		"#8e897d"
+	};
+	(HAIRLINE) => {
+		"#e9e4d42e"
+	};
+	(AMBER) => {
+		"#ffb347"
+	};
+	(WOUND) => {
+		"#d4553f"
+	};
+	(SOUL) => {
+		"#ffc65a"
+	};
+	(COLUMN) => {
+		"w-full max-w-[1120px] mx-auto px-6 md:px-10"
+	};
+}
+
+/// Builds a static `"text-[<size>px] text-[<colour>]"` class list at compile
+/// time from a pixel size and a `token!` palette name, with optional extra
+/// classes appended.
+macro_rules! text_class {
+	($size:literal, $colour:ident) => {
+		concat!(
+			"text-[",
+			$size,
+			"px] text-[",
+			$crate::page::ui::token!($colour),
+			"]"
+		)
+	};
+	($size:literal, $colour:ident, $extra:literal) => {
+		concat!(
+			"text-[",
+			$size,
+			"px] text-[",
+			$crate::page::ui::token!($colour),
+			"] ",
+			$extra
+		)
+	};
+}
+
+pub(super) use text_class;
+pub(super) use token;
+
 /// The page: a blue-black, never a neutral one.
-pub const INK: &str = "#07080b";
+pub const INK: &str = token!(INK);
 /// A surface raised off the page.
-pub const RAISED: &str = "#0f1116";
+pub const RAISED: &str = token!(RAISED);
 /// Text and rules.
-pub const BONE: &str = "#e9e4d4";
+pub const BONE: &str = token!(BONE);
 /// Text that gives way to other text.
-pub const ASH: &str = "#8e897d";
+pub const ASH: &str = token!(ASH);
 /// A rule that is barely there: bone at 18%.
-pub const HAIRLINE: &str = "#e9e4d42e";
+pub const HAIRLINE: &str = token!(HAIRLINE);
 /// A husk drawing breath: hold still.
-pub const AMBER: &str = "#ffb347";
+pub const AMBER: &str = token!(AMBER);
 /// A husk charging: swing.
-pub const WOUND: &str = "#d4553f";
+pub const WOUND: &str = token!(WOUND);
 /// A soul, and the light a sigil burns with.
-pub const SOUL: &str = "#ffc65a";
+pub const SOUL: &str = token!(SOUL);
 
 /// The column every section's content keeps to.
-pub const COLUMN: &str = "w-full max-w-[1120px] mx-auto px-6 md:px-10";
+pub const COLUMN: &str = token!(COLUMN);
 
 /// A section of the page: a landmark named `name`, which in-page links
 /// reach as `#id`.
@@ -43,34 +104,43 @@ pub fn section(id: &str, name: &str) -> Element {
 
 /// A section's title: the second level of the page's outline.
 pub fn title(text: &str) -> Element {
-	Heading(2, text).class(format!(
-		"text-[40px] md:text-[64px] font-normal text-[{BONE}]"
+	Heading(2, text).class(concat!(
+		"text-[40px] md:text-[64px] font-normal text-[",
+		token!(BONE),
+		"]"
 	))
 }
 
 /// A title inside a section.
 pub fn subtitle(text: &str) -> Element {
-	Heading(3, text).class(format!(
-		"text-[26px] md:text-[30px] font-normal text-[{BONE}]"
+	Heading(3, text).class(concat!(
+		"text-[26px] md:text-[30px] font-normal text-[",
+		token!(BONE),
+		"]"
 	))
 }
 
-/// A paragraph of running text, at `size` pixels, in `colour`.
-pub fn paragraph(text: &str, size: u32, colour: &str) -> Element {
-	View()
-		.role(Role::Paragraph)
-		.class(format!("text-[{size}px] text-[{colour}]"))
-		.child(Text(text))
+/// A paragraph of running text, styled with a static Tailwind class list.
+pub fn paragraph(text: &str, class: &str) -> Element {
+	View().role(Role::Paragraph).class(class).child(Text(text))
 }
 
 /// Running text at the page's usual size.
 pub fn prose(text: &str) -> Element {
-	paragraph(text, 17, BONE)
+	paragraph(text, text_class!(17, BONE))
 }
 
 /// Small capitals in the margin: what a group of things is.
-pub fn label(text: &str, colour: &str) -> Element {
-	Text(text.to_uppercase()).class(format!("text-[12px] font-semibold text-[{colour}]"))
+pub fn label(text: &str, class: &str) -> Element {
+	Text(text.to_ascii_uppercase()).class(class)
+}
+
+/// Small capitals in the margin, set in ash.
+pub fn ash_label(text: &str) -> Element {
+	label(
+		text,
+		concat!("text-[12px] font-semibold text-[", token!(ASH), "]"),
+	)
 }
 
 /// How loud a link into the game is.
@@ -88,13 +158,20 @@ pub enum Weight {
 pub fn link(text: &str, href: &str, weight: Weight) -> Element {
 	let frame = match weight {
 		Weight::Primary => {
-			format!(
-				"min-h-[56px] px-6 justify-center items-center border border-[{BONE}b3] \
-				 text-[{BONE}]"
+			concat!(
+				"min-h-[56px] px-6 justify-center items-center border border-[",
+				token!(BONE),
+				"b3] text-[",
+				token!(BONE),
+				"]"
 			)
 		}
 		Weight::Quiet => {
-			format!("min-h-[56px] min-w-[48px] px-3 justify-center items-center text-[{ASH}]")
+			concat!(
+				"min-h-[56px] min-w-[48px] px-3 justify-center items-center text-[",
+				token!(ASH),
+				"]"
+			)
 		}
 	};
 	let mut element = Pressable(text)
@@ -111,5 +188,5 @@ pub fn link(text: &str, href: &str, weight: Weight) -> Element {
 pub fn rule() -> Element {
 	View()
 		.aria_hidden(true)
-		.class(format!("w-full h-[1px] bg-[{HAIRLINE}]"))
+		.class(concat!("w-full h-[1px] bg-[", token!(HAIRLINE), "]"))
 }
