@@ -204,7 +204,7 @@ fn blank_book(spot: Rgb) -> Element {
 }
 
 fn empty_record(spot: Rgb, expanded: bool) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let (_, height) = platform::viewport();
 	let message = if expanded || height < 552.0 {
 		View()
@@ -275,8 +275,8 @@ fn codex_page(player: &PlayerState) -> Element {
 		let soul = reaper.soul();
 		let rank = SoulRules::rank(reaper.level(), reaper.memory(), soul.gift);
 		let birth = words.soul_birth_link(
-			gift_name(&*words, soul.gift),
-			temperament_name(&*words, soul.temperament),
+			gift_name(words, soul.gift),
+			temperament_name(words, soul.temperament),
 		);
 		let rank = words.soul_rank(rank, SoulRules::MAX_RANK);
 		let row = Row::new(words.soul_title());
@@ -365,11 +365,7 @@ fn codex_page(player: &PlayerState) -> Element {
 								.child(pips(rarity_pips(rarity), seed))
 								.child(label(rarity_name(words, rarity), Step::S1.size(), ASH)),
 						)
-						.child(label(
-							grade_name(words, entry.grade),
-							Step::S1.size(),
-							ASH,
-						))
+						.child(label(grade_name(words, entry.grade), Step::S1.size(), ASH))
 						.child(feeding_row),
 				);
 			if is_unburned {

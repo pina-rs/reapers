@@ -36,11 +36,13 @@ use crate::theme::PAPER;
 use crate::theme::Rgb;
 use crate::theme::SCRIM;
 use crate::theme::Step;
+use crate::theme::class;
 use crate::theme::light as class_light;
 use crate::theme::roman_numeral;
 use crate::theme::seed_for;
 #[cfg(any(debug_assertions, test, reapers_simnet, reapers_remote))]
 use crate::theme::sol_amount;
+use crate::theme::space;
 use crate::theme::stroke;
 use crate::ui::aside;
 use crate::ui::body;

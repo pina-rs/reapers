@@ -11,13 +11,9 @@ use reapers_rules::PlayerState;
 use reapers_rules::REAPER_GIVEN_NAMES;
 
 use super::home;
-<<<<<<< HEAD
 use super::home::spread;
 use super::home::wide;
-use crate::l10n::use_l10n;
-=======
 use crate::l10n::Messages as _;
->>>>>>> 068bcae (perf(wave2): devirtualize l10n, strip landing runtime, compact GLB models)
 use crate::lookups::class_line;
 use crate::lookups::class_name;
 use crate::lookups::light_name;

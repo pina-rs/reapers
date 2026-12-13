@@ -463,7 +463,7 @@ mod tests {
 
 	fn tester(asks_camera: bool) -> WidgetTester {
 		let owner = Owner::new();
-		let (game, l10n) = owner.with(|| {
+		let game = owner.with(|| {
 			let game = Game::new(
 				BuildFlags {
 					depth_probe: true,

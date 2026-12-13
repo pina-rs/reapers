@@ -444,6 +444,7 @@
   "riftFailedTitle": "The rift stays open",
   "riftFailedBody": "The circle could not close it this time. Nothing was lost but the chance.",
   "riftMemberCut": "Cut",
+  "riftMemberNoCut": "No cut",
   "riftMemberCastOut": "Cast out",
   "riftLostTitle": "The rift is gone",
   "riftLostBody": "The way to it closed: {reason}",

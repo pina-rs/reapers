@@ -163,7 +163,7 @@ fn pair(wide: bool, place: Element, action: Element, alignment: &str) -> Element
 }
 
 fn instructions(expanded: bool, demo: bool) -> Element {
-	let words = use_l10n();
+	let words = crate::app::messages();
 	let open_signal = how_open();
 	let mut how_block = View()
 		.class("w-full gap-1")

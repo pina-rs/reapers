@@ -81,15 +81,17 @@ pub fn home() {
 pub fn with_player(
 	render: impl FnOnce(&reapers_rules::PlayerState) -> leptoskit::prelude::Element,
 ) -> leptoskit::prelude::Element {
-	use leptoskit::reactive::traits::Get as _;
+	use leptoskit::reactive::traits::With as _;
 
 	let game = crate::state::Game::get();
-	match game.books.get() {
-		crate::state::Books::Open(player) if player.oath_taken() => render(&player),
-		crate::state::Books::Open(_) => threshold::page(),
-		crate::state::Books::Opening => home::opening_books(),
-		crate::state::Books::Unreadable(failure) => home::unreadable(game, &failure),
-	}
+	game.books.with(|books| {
+		match books {
+			crate::state::Books::Open(player) if player.oath_taken() => render(player),
+			crate::state::Books::Open(_) => threshold::page(),
+			crate::state::Books::Opening => home::opening_books(),
+			crate::state::Books::Unreadable(failure) => home::unreadable(game, failure),
+		}
+	})
 }
 
 /// Handles a platform Back action (Android Back gesture or hardware button).

@@ -18,6 +18,7 @@
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use leptoskit::native::vector::PathCommand;
 use leptoskit::native::vector::Point;
@@ -283,16 +284,10 @@ impl Recipe {
 	}
 }
 
-/// The key a stroke is kept under: its recipe, and the hand it was drawn
-/// in.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Kept {
-	recipe: Recipe,
-	roughness: u64,
-}
+type KeptLayers = Rc<[(PathData, usize)]>;
 
 thread_local! {
-	static KEPT: RefCell<HashMap<Kept, Vec<PathData>>> = RefCell::new(HashMap::new());
+	static KEPT: RefCell<HashMap<Recipe, KeptLayers>> = RefCell::new(HashMap::new());
 	static DRAWN: Cell<u64> = const { Cell::new(0) };
 	static ASKED: Cell<u64> = const { Cell::new(0) };
 }
@@ -313,10 +308,15 @@ pub fn asked() -> u64 {
 pub fn path(recipe: &Recipe) -> PathData {
 	let layers = kept(recipe);
 	if layers.len() == 1 {
-		return layers.into_iter().next().expect("one layer");
+		return layers[0].0.clone();
 	}
-	PathData::from_commands(layers.iter().flat_map(PathData::commands).copied())
-		.expect("a drawn stroke is finite")
+	PathData::from_commands(
+		layers
+			.iter()
+			.flat_map(|(layer, _)| layer.commands())
+			.copied(),
+	)
+	.expect("a drawn stroke is finite")
 }
 
 /// The paths `recipe` prints as: one when the stroke fits a printed layer,
@@ -328,22 +328,22 @@ pub fn path(recipe: &Recipe) -> PathData {
 /// limit.
 pub fn paths(recipe: &Recipe) -> Vec<PathData> {
 	kept(recipe)
+		.iter()
+		.map(|(layer, _)| layer.clone())
+		.collect()
 }
 
-/// The stroke for `recipe`, drawn once and kept with its printed layers.
-fn kept(recipe: &Recipe) -> Vec<PathData> {
+/// The stroke for `recipe`, drawn once and kept with its printed layers and
+/// their canonical text lengths.
+fn kept(recipe: &Recipe) -> KeptLayers {
 	ASKED.set(ASKED.get() + 1);
-	let key = Kept {
-		recipe: recipe.clone(),
-		roughness: SECOND_INK.roughness.to_bits(),
-	};
-	if let Some(kept) = KEPT.with_borrow(|kept| kept.get(&key).cloned()) {
+	if let Some(kept) = KEPT.with_borrow(|kept| kept.get(recipe).cloned()) {
 		return kept;
 	}
 	let path = generate(recipe, &SECOND_INK);
-	let kept = printed_layers(&path);
+	let kept: KeptLayers = printed_layers(&path).into();
 	DRAWN.set(DRAWN.get() + 1);
-	KEPT.with_borrow_mut(|cache| cache.insert(key, kept.clone()));
+	KEPT.with_borrow_mut(|cache| cache.insert(recipe.clone(), Rc::clone(&kept)));
 	kept
 }
 
@@ -353,16 +353,18 @@ fn kept(recipe: &Recipe) -> Vec<PathData> {
 /// plate's class string.
 const LAYER_TEXT: usize = 48 * 1024;
 
-/// `path` as the printed layers it takes: one when it fits, more when it
-/// does not, cut at subpath boundaries.
+/// `path` as the printed layers it takes (with each layer's canonical text
+/// byte length): one when it fits, more when it does not, cut at subpath
+/// boundaries.
 ///
 /// Every mark Second Ink draws is a set of shapes of its own: a halftone's
 /// dots, a pen's passes, a frame's edges. Separating them into layers prints
 /// the same ink in the same order. A single subpath is never cut: no mark
 /// draws one too long for a layer, and cutting it would break the shape.
-fn printed_layers(path: &PathData) -> Vec<PathData> {
-	if path.to_string().len() <= LAYER_TEXT {
-		return vec![path.clone()];
+fn printed_layers(path: &PathData) -> Vec<(PathData, usize)> {
+	let full_bytes = path.to_string().len();
+	if full_bytes <= LAYER_TEXT {
+		return vec![(path.clone(), full_bytes)];
 	}
 	let commands = path.commands();
 	let mut layers = Vec::new();
@@ -378,10 +380,11 @@ fn printed_layers(path: &PathData) -> Vec<PathData> {
 				PathData::from_commands(subpath.iter().copied()).expect("a drawn stroke is finite");
 			let text = piece.to_string().len();
 			if bytes > 0 && bytes + 1 + text > LAYER_TEXT {
-				layers.push(
+				layers.push((
 					PathData::from_commands(std::mem::take(&mut layer))
 						.expect("a drawn stroke is finite"),
-				);
+					bytes,
+				));
 				bytes = 0;
 			}
 			let separator = usize::from(!layer.is_empty());
@@ -396,15 +399,22 @@ fn printed_layers(path: &PathData) -> Vec<PathData> {
 			PathData::from_commands(subpath.iter().copied()).expect("a drawn stroke is finite");
 		let text = piece.to_string().len();
 		if bytes > 0 && bytes + 1 + text > LAYER_TEXT {
-			layers.push(
+			layers.push((
 				PathData::from_commands(std::mem::take(&mut layer))
 					.expect("a drawn stroke is finite"),
-			);
+				bytes,
+			));
+			bytes = 0;
 		}
+		let separator = usize::from(!layer.is_empty());
 		layer.extend_from_slice(subpath);
+		bytes += separator + text;
 	}
 	if !layer.is_empty() {
-		layers.push(PathData::from_commands(layer).expect("a drawn stroke is finite"));
+		layers.push((
+			PathData::from_commands(layer).expect("a drawn stroke is finite"),
+			bytes,
+		));
 	}
 	layers
 }
@@ -790,8 +800,13 @@ impl Plate {
 
 	/// Prints `path` on the plate, on the last layer when it has room and on
 	/// a layer of its own when it does not.
-	fn push(mut self, path: VectorPath) -> Self {
+	fn push(self, path: VectorPath) -> Self {
 		let text_bytes = path.data().to_string().len();
+		self.push_measured(path, text_bytes)
+	}
+
+	/// Prints `path` whose canonical text length is already known.
+	fn push_measured(mut self, path: VectorPath, text_bytes: usize) -> Self {
 		match self.layers.last_mut() {
 			Some(layer) if layer.text_bytes + 1 + text_bytes <= LAYER_TEXT => {
 				// A path in a layer follows another, joined to it by a space.
@@ -814,8 +829,12 @@ impl Plate {
 		let stroke = leptoskit::prelude::Stroke::new(ink.into().paint(), width)
 			.expect("a positive width")
 			.round();
-		for piece in paths(recipe) {
-			self = self.push(VectorPath::new(piece).stroke(stroke.clone()));
+		let layers = kept(recipe);
+		for (piece, text_bytes) in layers.iter() {
+			self = self.push_measured(
+				VectorPath::new(piece.clone()).stroke(stroke.clone()),
+				*text_bytes,
+			);
 		}
 		self
 	}
@@ -835,8 +854,12 @@ impl Plate {
 			.round()
 			.dashes(&[on, off], 0.0)
 			.expect("positive dashes");
-		for piece in paths(recipe) {
-			self = self.push(VectorPath::new(piece).stroke(stroke.clone()));
+		let layers = kept(recipe);
+		for (piece, text_bytes) in layers.iter() {
+			self = self.push_measured(
+				VectorPath::new(piece.clone()).stroke(stroke.clone()),
+				*text_bytes,
+			);
 		}
 		self
 	}
@@ -846,8 +869,9 @@ impl Plate {
 	#[must_use]
 	pub fn fill(mut self, recipe: &Recipe, ink: impl Into<Ink>) -> Self {
 		let paint = ink.into().paint();
-		for piece in paths(recipe) {
-			self = self.push(VectorPath::new(piece).fill(paint));
+		let layers = kept(recipe);
+		for (piece, text_bytes) in layers.iter() {
+			self = self.push_measured(VectorPath::new(piece.clone()).fill(paint), *text_bytes);
 		}
 		self
 	}

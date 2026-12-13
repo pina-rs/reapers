@@ -340,10 +340,10 @@ pub fn reapers() -> Element {
 		.class("w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-10")
 		.stagger(Duration::from_millis(90));
 	for calling in Calling::ALL {
-		callings = callings.child(
-			entry(calling)
-				.motion(Motion::enter(Pose::new().y(24.0).opacity(0.0)).in_view(ViewRange::entry())),
-		);
+		callings =
+			callings.child(entry(calling).motion(
+				Motion::enter(Pose::new().y(24.0).opacity(0.0)).in_view(ViewRange::entry()),
+			));
 	}
 	section("reapers", words.reapers_title()).child(
 		View()
