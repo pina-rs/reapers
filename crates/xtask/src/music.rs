@@ -39,10 +39,10 @@ struct Piece {
 const ORIGINALS: &str = "art/build/music";
 const ENCODED: &str = "assets/music";
 
-/// Vorbis's quality scale: 2 is about 96 kbit/s at 44.1 kHz stereo, and
-/// in practice 80 for these quiet, slow pieces. Enough for a phone's speaker
-/// or a pair of earphones, at a size the web build can fetch.
-const VORBIS_QUALITY: &str = "2";
+/// Vorbis's quality scale: 0 is about 64 kbit/s at 44.1 kHz stereo, and
+/// in practice ~55 kbit/s for these quiet, slow ambient pieces. Enough for
+/// a phone's speaker or earphones while saving ~2 MB on the bundle.
+const VORBIS_QUALITY: &str = "0";
 
 const PIECES: [Piece; 3] = [
 	// "At the intersection of relaxation and horror": a slow drone, uneasy
@@ -216,7 +216,7 @@ mod tests {
 	}
 
 	#[test]
-	fn encodes_vorbis_at_quality_two_changing_only_the_level() {
+	fn encodes_vorbis_at_quality_zero_changing_only_the_level() {
 		let arguments = encode_arguments(&PIECES[1], Path::new("in.mp3"), Path::new("out.ogg"));
 
 		assert!(
@@ -224,7 +224,7 @@ mod tests {
 				.windows(2)
 				.any(|pair| pair == ["-c:a", "libvorbis"])
 		);
-		assert!(arguments.windows(2).any(|pair| pair == ["-q:a", "2"]));
+		assert!(arguments.windows(2).any(|pair| pair == ["-q:a", "0"]));
 		assert!(
 			arguments
 				.windows(2)
