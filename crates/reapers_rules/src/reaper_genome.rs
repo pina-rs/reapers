@@ -246,32 +246,32 @@ impl ReaperGenome {
 		format!("{given} {epithet}")
 	}
 
-	fn write_code(&self, out: &mut impl fmt::Write) -> fmt::Result {
-		write!(
-			out,
-			"{}-{}-h{}-m{}-r{}-p{}-o{}-a{}-s{}-g{}-z{}-t{}-n{}-e{}",
-			Self::VERSION,
-			self.reaper_class.code(),
-			self.head,
-			self.mantle,
-			self.robe,
-			self.palette,
-			self.omen.index(),
-			self.aura.index(),
-			self.stature,
-			self.gauntness,
-			self.gaze,
-			self.tatter,
-			self.given_name,
-			self.epithet,
-		)
+	fn format_code<'a>(&self, buf: &'a mut [u8; 144]) -> &'a str {
+		let mut len = 0;
+		push_bytes(buf, &mut len, Self::VERSION.as_bytes());
+		buf[len] = b'-';
+		len += 1;
+		push_bytes(buf, &mut len, self.reaper_class.code().as_bytes());
+		push_field(buf, &mut len, b'h', self.head);
+		push_field(buf, &mut len, b'm', self.mantle);
+		push_field(buf, &mut len, b'r', self.robe);
+		push_field(buf, &mut len, b'p', self.palette);
+		push_field(buf, &mut len, b'o', self.omen.index() as u32);
+		push_field(buf, &mut len, b'a', self.aura.index() as u32);
+		push_field(buf, &mut len, b's', self.stature);
+		push_field(buf, &mut len, b'g', self.gauntness);
+		push_field(buf, &mut len, b'z', self.gaze);
+		push_field(buf, &mut len, b't', self.tatter);
+		push_field(buf, &mut len, b'n', self.given_name);
+		push_field(buf, &mut len, b'e', self.epithet);
+
+		core::str::from_utf8(&buf[..len]).unwrap_or("")
 	}
 
 	/// The permanent, compact record of this genome.
 	pub fn code(&self) -> String {
-		let mut out = String::with_capacity(64);
-		let _ = self.write_code(&mut out);
-		out
+		let mut buf = [0_u8; 144];
+		self.format_code(&mut buf).to_owned()
 	}
 
 	/// Tries birth traits in the studio. A bound reaper's genome stays
@@ -283,25 +283,24 @@ impl ReaperGenome {
 			Some(class) if class != self.reaper_class => 0,
 			_ => self.epithet,
 		};
+		let candidate = Self {
+			reaper_class: changes.reaper_class.unwrap_or(self.reaper_class),
+			head: changes.head.unwrap_or(self.head),
+			mantle: changes.mantle.unwrap_or(self.mantle),
+			robe: changes.robe.unwrap_or(self.robe),
+			palette: changes.palette.unwrap_or(self.palette),
+			omen: changes.omen.unwrap_or(self.omen),
+			aura: changes.aura.unwrap_or(self.aura),
+			stature: changes.stature.unwrap_or(self.stature),
+			gauntness: changes.gauntness.unwrap_or(self.gauntness),
+			gaze: changes.gaze.unwrap_or(self.gaze),
+			tatter: changes.tatter.unwrap_or(self.tatter),
+			given_name: self.given_name,
+			epithet,
+		};
+		let mut buf = [0_u8; 144];
 
-		Self::parse(
-			&Self {
-				reaper_class: changes.reaper_class.unwrap_or(self.reaper_class),
-				head: changes.head.unwrap_or(self.head),
-				mantle: changes.mantle.unwrap_or(self.mantle),
-				robe: changes.robe.unwrap_or(self.robe),
-				palette: changes.palette.unwrap_or(self.palette),
-				omen: changes.omen.unwrap_or(self.omen),
-				aura: changes.aura.unwrap_or(self.aura),
-				stature: changes.stature.unwrap_or(self.stature),
-				gauntness: changes.gauntness.unwrap_or(self.gauntness),
-				gaze: changes.gaze.unwrap_or(self.gaze),
-				tatter: changes.tatter.unwrap_or(self.tatter),
-				given_name: self.given_name,
-				epithet,
-			}
-			.code(),
-		)
+		Self::parse(candidate.format_code(&mut buf))
 	}
 
 	/// A continuous trait as a fraction from 0 to 1.
@@ -310,39 +309,50 @@ impl ReaperGenome {
 	}
 }
 
+fn push_bytes(buf: &mut [u8], len: &mut usize, bytes: &[u8]) {
+	buf[*len..*len + bytes.len()].copy_from_slice(bytes);
+	*len += bytes.len();
+}
+
+fn push_u32(buf: &mut [u8], len: &mut usize, mut value: u32) {
+	if value < 10 {
+		buf[*len] = b'0' + value as u8;
+		*len += 1;
+		return;
+	}
+	let mut digits = [0_u8; 10];
+	let mut count = 0;
+	while value > 0 {
+		digits[count] = b'0' + (value % 10) as u8;
+		value /= 10;
+		count += 1;
+	}
+	for &digit in digits[..count].iter().rev() {
+		buf[*len] = digit;
+		*len += 1;
+	}
+}
+
+fn push_field(buf: &mut [u8], len: &mut usize, tag: u8, value: u32) {
+	buf[*len] = b'-';
+	buf[*len + 1] = tag;
+	*len += 2;
+	push_u32(buf, len, value);
+}
+
 impl fmt::Display for ReaperGenome {
 	fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+		let mut buf = [0_u8; 144];
 		formatter.write_str("ReaperGenome(")?;
-		self.write_code(formatter)?;
+		formatter.write_str(self.format_code(&mut buf))?;
 		formatter.write_str(")")
 	}
 }
 
 impl Serialize for ReaperGenome {
 	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-		struct StackStr {
-			buf: [u8; 96],
-			len: usize,
-		}
-		impl fmt::Write for StackStr {
-			fn write_str(&mut self, s: &str) -> fmt::Result {
-				let bytes = s.as_bytes();
-				if self.len + bytes.len() > self.buf.len() {
-					return Err(fmt::Error);
-				}
-				self.buf[self.len..self.len + bytes.len()].copy_from_slice(bytes);
-				self.len += bytes.len();
-				Ok(())
-			}
-		}
-
-		let mut out = StackStr {
-			buf: [0; 96],
-			len: 0,
-		};
-		let _ = self.write_code(&mut out);
-		let text = core::str::from_utf8(&out.buf[..out.len]).unwrap_or("");
-		serializer.serialize_str(text)
+		let mut buf = [0_u8; 144];
+		serializer.serialize_str(self.format_code(&mut buf))
 	}
 }
 

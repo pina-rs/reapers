@@ -146,6 +146,35 @@ pub async fn sign_in_wallet(
 	sign_in_wallet_with_session(keeper, account, None, proof).await
 }
 
+/// Loads `account`'s open challenge outside any `SERIALIZABLE` transaction and
+/// verifies `proof`'s Ed25519 signature so invalid proofs never open a
+/// serializable transaction and valid ones do not hold DB locks across
+/// cryptographic verification.
+async fn verify_challenge(
+	keeper: &Keeper,
+	account: Id<Account>,
+	proof: &WalletSignIn,
+) -> rpc::Result<WalletChallenge> {
+	let now = leptoskit_db::now();
+	let challenge = WalletChallenge::query()
+		.filter(|challenge| {
+			challenge.challenge_id.eq(proof.challenge_id.clone()) & challenge.account_id.eq(account)
+		})
+		.first(keeper.db())
+		.await?;
+	let Some(challenge) =
+		challenge.filter(|challenge| !challenge.consumed && challenge.expires_at > now)
+	else {
+		return Err(refused(Refusal::WalletUnproven));
+	};
+
+	if !wallet::verify(&challenge.address, &challenge.message, &proof.signature) {
+		return Err(refused(Refusal::WalletUnproven));
+	}
+
+	Ok(challenge)
+}
+
 async fn sign_in_wallet_with_session(
 	keeper: &Keeper,
 	account: Id<Account>,
@@ -164,23 +193,28 @@ async fn sign_in_wallet_with_session(
 		return Err(refused(Refusal::WalletUnproven));
 	}
 
+	let challenge = verify_challenge(keeper, account, proof).await?;
+
 	books::transact_serializable!(keeper.db(), |tx| {
 		async {
 			let now = leptoskit_db::now();
-			let challenge = WalletChallenge::query()
-				.filter(|challenge| {
-					challenge.challenge_id.eq(proof.challenge_id.clone())
-						& challenge.account_id.eq(account)
+			let consumed = tx
+				.execute(Statement {
+					sql: "UPDATE \"wallet_challenges\" SET \"consumed\" = TRUE \
+					      WHERE \"id\" = $1 AND \"account_id\" = $2 \
+					        AND \"consumed\" = FALSE AND \"expires_at\" > $3"
+						.to_owned(),
+					args: vec![
+						Value::Uuid(challenge.id.uuid()),
+						Value::Uuid(account.uuid()),
+						Value::Timestamp(now),
+					],
 				})
-				.first(tx)
 				.await?;
-			let Some(challenge) = challenge.filter(|challenge| {
-				!challenge.consumed
-					&& challenge.expires_at > now
-					&& wallet::verify(&challenge.address, &challenge.message, &proof.signature)
-			}) else {
+			if consumed != 1 {
 				return Err(refused(Refusal::WalletUnproven));
-			};
+			}
+
 			let linked = WalletIdentity::query()
 				.filter(|identity| identity.address.eq(challenge.address.clone()))
 				.first(tx)
@@ -215,13 +249,7 @@ async fn sign_in_wallet_with_session(
 				return Err(rpc::Error::forbidden("this account cannot sign in"));
 			}
 
-			books::open(tx, owner).await?;
-
-			WalletChallenge::update()
-				.filter(|row| row.id.eq(challenge.id))
-				.set(|row| row.consumed, true)
-				.run(tx)
-				.await?;
+			books::ensure_exists(tx, owner).await?;
 
 			// When switching from a throwaway guest to an existing wallet
 			// account, revoke the old guest session so it cannot linger.
@@ -230,7 +258,7 @@ async fn sign_in_wallet_with_session(
 			{
 				tx.execute(Statement {
 					sql: "UPDATE \"auth\".\"sessions\" SET \"revoked_at\" = $1 WHERE \"id\" = $2 \
-				      AND \"account_id\" = $3 AND \"revoked_at\" IS NULL"
+					      AND \"account_id\" = $3 AND \"revoked_at\" IS NULL"
 						.to_owned(),
 					args: vec![
 						Value::Timestamp(now),

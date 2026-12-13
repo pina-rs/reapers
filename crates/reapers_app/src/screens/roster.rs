@@ -2,22 +2,29 @@
 //! light (§3) — the one that hunts tonight, and the wallet that proves the
 //! NFT ones.
 
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use std::rc::Rc;
 
 use leptoskit::prelude::*;
 use reapers_rules::PlayerState;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use reapers_rules::Refusal;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use solana_kit_core::Address;
 
 use super::open;
 use super::with_player;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::backend::ChainStatus;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::backend::KeeperError;
+#[cfg(any(debug_assertions, test, reapers_simnet, reapers_remote))]
 use crate::backend::KeeperKind;
 use crate::l10n::use_l10n;
 use crate::lookups::class_name;
 use crate::lookups::gift_name;
 use crate::lookups::light_name;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::lookups::refusal_message;
 use crate::lookups::temperament_name;
 use crate::platform;
@@ -29,12 +36,11 @@ use crate::theme::PAPER;
 use crate::theme::Rgb;
 use crate::theme::SCRIM;
 use crate::theme::Step;
-use crate::theme::class;
 use crate::theme::light as class_light;
 use crate::theme::roman_numeral;
 use crate::theme::seed_for;
+#[cfg(any(debug_assertions, test, reapers_simnet, reapers_remote))]
 use crate::theme::sol_amount;
-use crate::theme::space;
 use crate::theme::stroke;
 use crate::ui::aside;
 use crate::ui::body;
@@ -45,27 +51,39 @@ use crate::ui::ink::Mark;
 use crate::ui::ink::Plate;
 use crate::ui::ink::Recipe;
 use crate::ui::kit::BackButton;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::ui::kit::Field;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::ui::kit::FieldState;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::ui::kit::Primary;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::ui::kit::Quiet;
 use crate::ui::kit::Row;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::ui::kit::Secondary;
 use crate::ui::kit::SectionHeading;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::ui::kit::Slip;
+#[cfg(any(debug_assertions, test, reapers_simnet, reapers_remote))]
 use crate::ui::kit::StatRow;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::ui::kit::State;
 use crate::ui::kit::class_mark;
 use crate::ui::kit::divider;
 use crate::ui::kit::measure;
 use crate::ui::kit::stamp;
 use crate::ui::label;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::ui::light;
 use crate::ui::prose;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::ui::status_body;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::wallet::device_wallet;
 
 /// What the roster has asked the server about the chain.
+#[cfg(any(debug_assertions, test, reapers_remote))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Chain {
 	Unasked,
@@ -74,6 +92,7 @@ enum Chain {
 	Unreachable,
 }
 
+#[cfg(any(debug_assertions, test, reapers_remote))]
 #[derive(Clone, Copy)]
 struct Panel {
 	chain: RwSignal<Chain>,
@@ -83,6 +102,7 @@ struct Panel {
 	submitted: RwSignal<bool>,
 }
 
+#[cfg(any(debug_assertions, test, reapers_remote))]
 fn panel() -> Panel {
 	thread_local! {
 		static PANEL: Panel = crate::ui::lasting(|| Panel {
@@ -97,6 +117,7 @@ fn panel() -> Panel {
 }
 
 /// Asks the server what chain it verifies against.
+#[cfg(any(debug_assertions, test, reapers_remote))]
 fn ask_chain(game: Game, panel: Panel) {
 	let Some(keeper) = game.keeper() else {
 		return;
@@ -113,6 +134,7 @@ fn ask_chain(game: Game, panel: Panel) {
 /// Runs a wallet action, one at a time, and says what went wrong when it
 /// does. Wallet cancellation, missing transports and launcher failures are
 /// a failed action, never a successful link or import.
+#[cfg(any(debug_assertions, test, reapers_remote))]
 fn run(
 	game: Game,
 	panel: Panel,
@@ -173,9 +195,14 @@ pub fn page() -> Element {
 fn roster_page(player: &PlayerState) -> Element {
 	let game = Game::get();
 	let words = use_l10n();
+	#[cfg(any(debug_assertions, test, reapers_remote))]
 	let spot = light();
+	#[cfg(any(debug_assertions, test, reapers_remote))]
 	let panel = panel();
+	#[cfg(any(debug_assertions, test, reapers_remote))]
 	let busy = panel.busy.get();
+	#[cfg(not(any(debug_assertions, test, reapers_remote)))]
+	let busy = false;
 	let locked = !player.sightings().is_empty();
 	let wide = platform::viewport().0 >= f64::from(2 * space::COLUMN_OUTER);
 	let width = if wide {
@@ -365,6 +392,7 @@ fn roster_page(player: &PlayerState) -> Element {
 	];
 
 	match game.keeper_kind.get() {
+		#[cfg(any(debug_assertions, test, reapers_simnet))]
 		Some(KeeperKind::Simnet) => {
 			let wallet = game
 				.simnet()
@@ -386,10 +414,12 @@ fn roster_page(player: &PlayerState) -> Element {
 			});
 			entries.push(Row::new(words.sanctum_simnet()).on_press(|| open(Route::Simnet)));
 		}
+		#[cfg(any(debug_assertions, test, reapers_remote))]
 		Some(KeeperKind::Server) => entries.extend(chain_panel(game, panel, spot)),
 		_ => entries.push(aside(words.roster_offline())),
 	}
 
+	#[cfg(any(debug_assertions, test, reapers_remote))]
 	if let Some(message) = panel.failure.get() {
 		entries.push(
 			View()
@@ -417,7 +447,7 @@ fn roster_page(player: &PlayerState) -> Element {
 		.child(reapers)
 		.child(wallet);
 	View()
-		.class(format!("flex-1 min-h-screen w-full {}", class::VIGIL_BG))
+		.class("flex-1 min-h-screen w-full bg-[#342f33]")
 		.test_id("roster")
 		.child(
 			ScrollView().class("flex-1 w-full").child(
@@ -434,6 +464,7 @@ fn roster_page(player: &PlayerState) -> Element {
 
 /// The server's chain, the linked wallet, and the ways to link one and to
 /// bring a reaper NFT in.
+#[cfg(any(debug_assertions, test, reapers_remote))]
 fn chain_panel(game: Game, panel: Panel, spot: Rgb) -> Vec<Element> {
 	let words = use_l10n();
 	let busy = panel.busy.get();

@@ -109,87 +109,105 @@ impl Timestamp {
 	/// seconds, and optionally `Z` or an offset. Text with no offset is
 	/// taken as UTC, never as the device's local time.
 	pub fn parse(text: &str) -> Result<Self, FormatError> {
-		parse_iso(text).ok_or_else(|| FormatError::with_input("Invalid date format", text))
+		parse_canonical_utc_millis(text.as_bytes())
+			.or_else(|| parse_iso(text))
+			.ok_or_else(|| FormatError::with_input("Invalid date format", text))
 	}
 
-	/// Writes the moment as ISO 8601 text in UTC into `out`.
-	fn write_iso8601(self, out: &mut impl fmt::Write) -> fmt::Result {
+	/// Formats the moment as ISO 8601 text in UTC into a fixed ASCII buffer.
+	fn format_iso8601(self, buf: &mut [u8; 40]) -> &str {
 		let days = self.micros.div_euclid(MICROS_PER_DAY);
 		let within = self.micros.rem_euclid(MICROS_PER_DAY);
 		let (year, month, day) = civil_from_days(days);
 		let seconds = within / MICROS_PER_SECOND;
 		let fraction = within % MICROS_PER_SECOND;
+		let hour = seconds / 3600;
+		let minute = (seconds / 60) % 60;
+		let second = seconds % 60;
 
-		if (0..=9999).contains(&year) {
-			write!(out, "{year:04}")?;
+		let mut len = if (0..=9999).contains(&year) {
+			let y = year as u32;
+			buf[0] = b'0' + (y / 1000) as u8;
+			buf[1] = b'0' + ((y / 100) % 10) as u8;
+			buf[2] = b'0' + ((y / 10) % 10) as u8;
+			buf[3] = b'0' + (y % 10) as u8;
+			4
 		} else {
-			write!(out, "{}{:06}", if year < 0 { '-' } else { '+' }, year.abs())?;
-		}
+			buf[0] = if year < 0 { b'-' } else { b'+' };
+			let mut pos = 1;
+			let mut abs_year = year.unsigned_abs();
+			let mut digits = [0_u8; 20];
+			let mut count = 0;
+			while abs_year > 0 || count < 6 {
+				digits[count] = b'0' + (abs_year % 10) as u8;
+				abs_year /= 10;
+				count += 1;
+			}
+			for &digit in digits[..count].iter().rev() {
+				buf[pos] = digit;
+				pos += 1;
+			}
+			pos
+		};
 
-		write!(
-			out,
-			"-{month:02}-{day:02}T{:02}:{:02}:{:02}.",
-			seconds / 3600,
-			seconds / 60 % 60,
-			seconds % 60,
-		)?;
+		buf[len] = b'-';
+		buf[len + 1] = b'0' + (month / 10) as u8;
+		buf[len + 2] = b'0' + (month % 10) as u8;
+		buf[len + 3] = b'-';
+		buf[len + 4] = b'0' + (day / 10) as u8;
+		buf[len + 5] = b'0' + (day % 10) as u8;
+		buf[len + 6] = b'T';
+		buf[len + 7] = b'0' + (hour / 10) as u8;
+		buf[len + 8] = b'0' + (hour % 10) as u8;
+		buf[len + 9] = b':';
+		buf[len + 10] = b'0' + (minute / 10) as u8;
+		buf[len + 11] = b'0' + (minute % 10) as u8;
+		buf[len + 12] = b':';
+		buf[len + 13] = b'0' + (second / 10) as u8;
+		buf[len + 14] = b'0' + (second % 10) as u8;
+		buf[len + 15] = b'.';
+		len += 16;
 
 		if fraction % 1000 == 0 {
-			write!(out, "{:03}Z", fraction / 1000)
+			let millis = (fraction / 1000) as u32;
+			buf[len] = b'0' + (millis / 100) as u8;
+			buf[len + 1] = b'0' + ((millis / 10) % 10) as u8;
+			buf[len + 2] = b'0' + (millis % 10) as u8;
+			buf[len + 3] = b'Z';
+			len += 4;
 		} else {
-			write!(out, "{fraction:06}Z")
+			let frac = fraction as u32;
+			buf[len] = b'0' + (frac / 100_000) as u8;
+			buf[len + 1] = b'0' + ((frac / 10_000) % 10) as u8;
+			buf[len + 2] = b'0' + ((frac / 1_000) % 10) as u8;
+			buf[len + 3] = b'0' + ((frac / 100) % 10) as u8;
+			buf[len + 4] = b'0' + ((frac / 10) % 10) as u8;
+			buf[len + 5] = b'0' + (frac % 10) as u8;
+			buf[len + 6] = b'Z';
+			len += 7;
 		}
+
+		core::str::from_utf8(&buf[..len]).unwrap_or("")
 	}
 
 	/// The moment as ISO 8601 text in UTC, as saves write it.
 	pub fn to_iso8601(self) -> String {
-		let mut out = String::with_capacity(32);
-		let _ = self.write_iso8601(&mut out);
-		out
-	}
-}
-
-struct StackBuf<const N: usize> {
-	buf: [u8; N],
-	len: usize,
-}
-
-impl<const N: usize> StackBuf<N> {
-	const fn new() -> Self {
-		Self {
-			buf: [0; N],
-			len: 0,
-		}
-	}
-
-	fn as_str(&self) -> &str {
-		core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
-	}
-}
-
-impl<const N: usize> fmt::Write for StackBuf<N> {
-	fn write_str(&mut self, s: &str) -> fmt::Result {
-		let bytes = s.as_bytes();
-		if self.len + bytes.len() > N {
-			return Err(fmt::Error);
-		}
-		self.buf[self.len..self.len + bytes.len()].copy_from_slice(bytes);
-		self.len += bytes.len();
-		Ok(())
+		let mut buf = [0_u8; 40];
+		self.format_iso8601(&mut buf).to_owned()
 	}
 }
 
 impl fmt::Display for Timestamp {
 	fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-		self.write_iso8601(formatter)
+		let mut buf = [0_u8; 40];
+		formatter.write_str(self.format_iso8601(&mut buf))
 	}
 }
 
 impl Serialize for Timestamp {
 	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-		let mut buf = StackBuf::<40>::new();
-		let _ = self.write_iso8601(&mut buf);
-		serializer.serialize_str(buf.as_str())
+		let mut buf = [0_u8; 40];
+		serializer.serialize_str(self.format_iso8601(&mut buf))
 	}
 }
 
@@ -278,6 +296,50 @@ impl Reader<'_> {
 				.fold(0, |value, digit| value * 10 + i64::from(digit - b'0')),
 		)
 	}
+}
+
+/// Fast path for canonical 24-byte `YYYY-MM-DDTHH:MM:SS.mmmZ` timestamps.
+#[inline]
+fn parse_canonical_utc_millis(bytes: &[u8]) -> Option<Timestamp> {
+	if bytes.len() != 24
+		|| bytes[4] != b'-'
+		|| bytes[7] != b'-'
+		|| bytes[10] != b'T'
+		|| bytes[13] != b':'
+		|| bytes[16] != b':'
+		|| bytes[19] != b'.'
+		|| bytes[23] != b'Z'
+	{
+		return None;
+	}
+
+	let d = |index: usize| -> Option<i64> {
+		let byte = bytes[index];
+		byte.is_ascii_digit().then(|| i64::from(byte - b'0'))
+	};
+
+	let year = d(0)? * 1000 + d(1)? * 100 + d(2)? * 10 + d(3)?;
+	let month = d(5)? * 10 + d(6)?;
+	let day = d(8)? * 10 + d(9)?;
+	let hour = d(11)? * 10 + d(12)?;
+	let minute = d(14)? * 10 + d(15)?;
+	let second = d(17)? * 10 + d(18)?;
+	let millis = d(20)? * 100 + d(21)? * 10 + d(22)?;
+
+	if !(1..=12).contains(&month) || !(1..=days_in_month(year, month)).contains(&day) {
+		return None;
+	}
+
+	if hour >= 24 || minute > 59 || second > 59 {
+		return None;
+	}
+
+	let days = days_from_civil(year, month, day);
+	let seconds = ((days * 24 + hour) * 60 + minute) * 60 + second;
+
+	Some(Timestamp::from_micros(
+		seconds * MICROS_PER_SECOND + millis * 1000,
+	))
 }
 
 fn parse_iso(text: &str) -> Option<Timestamp> {

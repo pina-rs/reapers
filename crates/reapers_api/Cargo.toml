@@ -17,6 +17,11 @@ base64 = { workspace = true, features = ["alloc"] }
 futures = { workspace = true, features = ["alloc"] }
 leptoskit_rpc = { workspace = true }
 reapers_rules = { workspace = true }
+# `leptoskit_rpc` unconditionally requires `schemars::JsonSchema` on every
+# `#[rpc::*]` operation's argument types (`Argument` trait and generated arg
+# structs on all targets, including `Shared<T>`), so `schemars` cannot be gated
+# completely behind `server`. Response and plain-HTTP DTOs still gate their
+# `JsonSchema` derives behind `feature = "server"`.
 schemars = { workspace = true }
 serde = { workspace = true, features = ["std"] }
 serde_json = { workspace = true }

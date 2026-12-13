@@ -263,6 +263,7 @@ impl Gate {
 	}
 
 	/// Whether the screen should give the manual route to Settings.
+	#[cfg(any(not(target_arch = "wasm32"), debug_assertions, test))]
 	pub(crate) fn settings_failed(&self) -> bool {
 		self.notice == Some(Notice::SettingsFailed)
 	}

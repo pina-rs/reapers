@@ -28,7 +28,6 @@ use reapers_api::chain::Husks;
 use reapers_api::player::ChainReceipt;
 use reapers_api::player::SettledHunt;
 use reapers_rules::Art;
-use reapers_rules::GeoFix;
 use reapers_rules::HuntLog;
 use reapers_rules::HuntSettlement;
 use reapers_rules::Nft;
@@ -116,7 +115,10 @@ pub struct WalletChallenge {
 /// Implementations sign in on their own: a stored session is restored, or a
 /// guest account is opened on first use, and the session is kept on the
 /// device. Every method answers in the rules' types.
-#[async_trait(?Send)]
+#[allow(
+	async_fn_in_trait,
+	reason = "ReapersApi is always used statically via RemoteBackend<A>"
+)]
 pub trait ReapersApi {
 	/// Monotonic counter incremented whenever the underlying auth session
 	/// switches accounts (such as silent guest fallback after 401 or wallet
@@ -130,7 +132,6 @@ pub trait ReapersApi {
 
 	// PlayerEndpoint.
 	async fn load(&self) -> ApiResult<PlayerState>;
-	async fn update_location(&self, fix: Option<GeoFix>) -> ApiResult<()>;
 	async fn take_oath(&self) -> ApiResult<PlayerState>;
 	async fn select_reaper(&self, id: &str) -> ApiResult<PlayerState>;
 	async fn acquire(&self, nft_id: &str) -> ApiResult<PlayerState>;
@@ -281,10 +282,6 @@ impl<A: ReapersApi + 'static> GameBackend for RemoteBackend<A> {
 
 	async fn load(&self) -> KeeperResult<PlayerState> {
 		self.ask(async |api| api.load().await).await
-	}
-
-	async fn locate(&self, fix: Option<GeoFix>) -> KeeperResult<()> {
-		self.ask(async |api| api.update_location(fix).await).await
 	}
 
 	async fn take_oath(&self) -> KeeperResult<PlayerState> {
@@ -588,7 +585,7 @@ mod tests {
 		burn: Option<ChainReceipt>,
 	}
 
-	#[async_trait(?Send)]
+	#[allow(clippy::unused_async_trait_impl, reason = "in-memory test stub")]
 	impl ReapersApi for Refusing {
 		async fn sign_in(&self) -> ApiResult<()> {
 			self.sign_ins.set(self.sign_ins.get() + 1);
@@ -599,16 +596,12 @@ mod tests {
 			Ok(PlayerState::initial())
 		}
 
-		async fn update_location(&self, _fix: Option<GeoFix>) -> ApiResult<()> {
-			Err(ApiError::Unavailable("timed out".into()))
-		}
-
 		async fn take_oath(&self) -> ApiResult<PlayerState> {
 			Err(ApiError::Refused(self.refusal.into()))
 		}
 
 		async fn select_reaper(&self, _id: &str) -> ApiResult<PlayerState> {
-			unimplemented!()
+			Err(ApiError::Unavailable("timed out".into()))
 		}
 
 		async fn acquire(&self, _nft_id: &str) -> ApiResult<PlayerState> {
@@ -704,7 +697,7 @@ mod tests {
 		block_on(keeper.load()).unwrap();
 		assert_eq!(keeper.api.sign_ins.get(), 1);
 
-		let _ = block_on(keeper.locate(None));
+		let _ = block_on(keeper.select_reaper("starter"));
 		block_on(keeper.load()).unwrap();
 		assert_eq!(keeper.api.sign_ins.get(), 2);
 	}
@@ -1123,7 +1116,7 @@ mod tests {
 		}
 	}
 
-	#[async_trait(?Send)]
+	#[allow(clippy::unused_async_trait_impl, reason = "in-memory test stub")]
 	impl ReapersApi for ReleaseStub {
 		async fn sign_in(&self) -> ApiResult<()> {
 			Ok(())
@@ -1131,10 +1124,6 @@ mod tests {
 
 		async fn load(&self) -> ApiResult<PlayerState> {
 			Ok(self.player.clone())
-		}
-
-		async fn update_location(&self, _fix: Option<GeoFix>) -> ApiResult<()> {
-			unimplemented!()
 		}
 
 		async fn take_oath(&self) -> ApiResult<PlayerState> {

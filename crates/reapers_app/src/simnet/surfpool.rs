@@ -609,9 +609,11 @@ async fn read(prefs: &dyn Prefs) -> SurfpoolResult<FaucetRecord> {
 	{
 		None => Ok(FaucetRecord::default()),
 		Some(value) => {
-			serde_json::from_value(value).map_err(|error| {
-				record_error(format!("the saved faucet record is unreadable: {error}"))
-			})
+			serde_json::to_vec(&value)
+				.and_then(|bytes| serde_json::from_slice(&bytes))
+				.map_err(|error| {
+					record_error(format!("the saved faucet record is unreadable: {error}"))
+				})
 		}
 	}
 }

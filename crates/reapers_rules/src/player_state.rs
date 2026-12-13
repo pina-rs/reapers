@@ -360,7 +360,7 @@ struct PlayerRecord {
 
 	// Schema two: the one reaper, at the top level.
 	#[serde(default)]
-	genome: Option<String>,
+	genome: Option<ReaperGenome>,
 	#[serde(default)]
 	xp: Option<i64>,
 	#[serde(default)]
@@ -732,10 +732,32 @@ impl PlayerState {
 
 	/// Collections with a full set absorbed.
 	pub fn completed_sets(&self) -> i64 {
-		NftCollection::ALL
-			.into_iter()
-			.filter(|&collection| self.absorbed_from(collection) >= NftCollection::SET_SIZE)
-			.count() as i64
+		let mut mask = 0_u64;
+		let mut has_extra = false;
+
+		for entry in self.codex() {
+			if let Some(bit) = entry.nft.catalogue_bit() {
+				mask |= bit;
+			} else {
+				has_extra = true;
+			}
+		}
+
+		if has_extra {
+			return NftCollection::ALL
+				.into_iter()
+				.filter(|&collection| self.absorbed_from(collection) >= NftCollection::SET_SIZE)
+				.count() as i64;
+		}
+
+		let mut completed = 0_i64;
+		for collection in NftCollection::ALL {
+			let count = ((mask >> (collection.index() * 8)) & 0xFF).count_ones() as usize;
+			if count >= NftCollection::SET_SIZE {
+				completed += 1;
+			}
+		}
+		completed
 	}
 
 	/// Collections whose codex holds a full set, counting every entry as a
@@ -756,15 +778,22 @@ impl PlayerState {
 
 	/// How many distinct NFTs of `collection` the reaper has absorbed.
 	pub fn absorbed_from(&self, collection: NftCollection) -> usize {
-		let mut seen = BTreeSet::new();
+		let mut mask = 0_u64;
+		let mut extra: Option<BTreeSet<usize>> = None;
 
 		for entry in self.codex() {
 			if entry.nft.collection == collection {
-				seen.insert(entry.nft);
+				if let Some(bit) = entry.nft.catalogue_bit() {
+					mask |= bit;
+				} else {
+					extra
+						.get_or_insert_with(BTreeSet::new)
+						.insert(entry.nft.serial);
+				}
 			}
 		}
 
-		seen.len()
+		mask.count_ones() as usize + extra.as_ref().map_or(0, BTreeSet::len)
 	}
 
 	/// What the reaper takes into a hunt under `rules`.
@@ -919,7 +948,7 @@ impl PlayerState {
 			return Ok(self.with_active(|reaper| {
 				let lost = reaper.hunts_lost().saturating_add(1);
 
-				reaper.with_hunts_lost(lost)
+				reaper.set_hunts_lost(lost);
 			}));
 		};
 
@@ -947,16 +976,14 @@ impl PlayerState {
 		let memory = reaper.memory().remember(outcome);
 		let xp = reaper.xp().saturating_add(absorption.xp);
 		let anima = self.anima.saturating_add(absorption.anima);
-		let mut codex = reaper.codex().to_vec();
-
-		codex.push(absorption);
 
 		let mut next = self.with_active(|reaper| {
-			let reaper = reaper.with_xp(xp).with_codex(codex).with_memory(memory);
+			reaper.set_xp(xp);
+			reaper.push_absorption(absorption);
+			reaper.set_memory(memory);
 
-			match art {
-				Some(art) => reaper.with_art(art),
-				None => reaper,
+			if let Some(art) = art {
+				reaper.set_art(art);
 			}
 		});
 
@@ -971,17 +998,7 @@ impl PlayerState {
 	#[must_use]
 	pub fn sign_absorption(&self, nft: Nft, signature: &str) -> Self {
 		self.with_active(|reaper| {
-			let mut codex = reaper.codex().to_vec();
-
-			if let Some(entry) = codex
-				.iter_mut()
-				.rev()
-				.find(|entry| entry.nft == nft && entry.signature.is_none())
-			{
-				*entry = entry.signed_with(signature);
-			}
-
-			reaper.with_codex(codex)
+			reaper.sign_absorption(nft, signature);
 		})
 	}
 
@@ -1023,18 +1040,20 @@ impl PlayerState {
 		};
 
 		let settled = self.settle_hunt(sighting_id, &outcome, now, feeding_seed)?;
-		let absorption = if outcome.absorbed() {
-			settled.codex().last().cloned()
+		let (xp, anima, feeding) = if outcome.absorbed() {
+			settled.codex().last().map_or((0, 0, None), |entry| {
+				(entry.xp, entry.anima, Some(entry.feeding))
+			})
 		} else {
-			None
+			(0, 0, None)
 		};
 
 		Ok(HuntSettlement {
 			state: settled,
 			outcome,
-			xp: absorption.as_ref().map_or(0, |absorption| absorption.xp),
-			anima: absorption.as_ref().map_or(0, |absorption| absorption.anima),
-			feeding: absorption.map(|absorption| absorption.feeding),
+			xp,
+			anima,
+			feeding,
 		})
 	}
 
@@ -1087,7 +1106,8 @@ impl PlayerState {
 				let paid = reaper.xp().saturating_add(xp);
 				let sealed = reaper.rifts_sealed().saturating_add(1);
 
-				*reaper = reaper.clone().with_xp(paid).with_rifts_sealed(sealed);
+				reaper.set_xp(paid);
+				reaper.set_rifts_sealed(sealed);
 			}
 		}
 
@@ -1109,7 +1129,7 @@ impl PlayerState {
 		self.require_level(weapon.level_required())?;
 		self.require_anima(price)?;
 
-		let mut next = self.with_active(|reaper| reaper.with_weapon(weapon));
+		let mut next = self.with_active(|reaper| reaper.add_weapon(weapon));
 
 		next.anima -= price;
 
@@ -1122,7 +1142,7 @@ impl PlayerState {
 			return refuse(Refusal::NotOwned);
 		}
 
-		Ok(self.with_active(|reaper| reaper.wielding(weapon)))
+		Ok(self.with_active(|reaper| reaper.set_weapon(weapon)))
 	}
 
 	/// Makes `art` the one the reaper throws. Only an art it has learned, by
@@ -1136,7 +1156,7 @@ impl PlayerState {
 			return refuse(Refusal::NotOwned);
 		}
 
-		Ok(self.with_active(|reaper| reaper.with_art(art)))
+		Ok(self.with_active(|reaper| reaper.set_art(art)))
 	}
 
 	/// Buys `outfit` with anima.
@@ -1150,7 +1170,7 @@ impl PlayerState {
 		self.require_level(outfit.level_required())?;
 		self.require_anima(outfit.price())?;
 
-		let mut next = self.with_active(|reaper| reaper.with_outfit(outfit));
+		let mut next = self.with_active(|reaper| reaper.add_outfit(outfit));
 
 		next.anima -= outfit.price();
 
@@ -1165,7 +1185,7 @@ impl PlayerState {
 			return refuse(Refusal::NotOwned);
 		}
 
-		Ok(self.with_active(|reaper| reaper.wearing(outfit)))
+		Ok(self.with_active(|reaper| reaper.set_outfit(outfit)))
 	}
 
 	fn require_oath(&self) -> RuleResult<()> {
@@ -1192,8 +1212,8 @@ impl PlayerState {
 		}
 	}
 
-	/// This state with the active reaper changed by `change`.
-	fn with_active(&self, change: impl FnOnce(ReaperState) -> ReaperState) -> Self {
+	/// This state with the active reaper changed in place by `change`.
+	fn with_active(&self, change: impl FnOnce(&mut ReaperState)) -> Self {
 		let mut next = self.clone();
 
 		if let Some(reaper) = next
@@ -1201,7 +1221,7 @@ impl PlayerState {
 			.iter_mut()
 			.find(|reaper| Some(reaper.id()) == self.active_reaper_id.as_deref())
 		{
-			*reaper = change(reaper.clone());
+			change(reaper);
 		}
 
 		next

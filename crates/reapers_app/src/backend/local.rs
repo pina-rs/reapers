@@ -11,7 +11,6 @@ use std::rc::Rc;
 use async_trait::async_trait;
 use reapers_rules::Absorption;
 use reapers_rules::Art;
-use reapers_rules::GeoFix;
 use reapers_rules::HuntLog;
 use reapers_rules::HuntSettlement;
 use reapers_rules::Judging;
@@ -194,19 +193,19 @@ impl GameBackend for LocalBackend {
 	async fn load(&self) -> KeeperResult<PlayerState> {
 		match self.prefs.get(self.storage_key).await? {
 			None => Ok(PlayerState::initial()),
-			// The Flutter game stored the JSON as text; read either.
+			// The Flutter game stored the JSON as text; read either via one
+			// SliceRead deserializer to avoid triple-monomorphizing PlayerState.
 			Some(serde_json::Value::String(text)) => {
-				serde_json::from_str(&text).map_err(|error| KeeperError::Damaged(error.to_string()))
+				serde_json::from_slice(text.as_bytes())
+					.map_err(|error| KeeperError::Damaged(error.to_string()))
 			}
 			Some(value) => {
-				serde_json::from_value(value)
+				let bytes = serde_json::to_vec(&value)
+					.map_err(|error| KeeperError::Damaged(error.to_string()))?;
+				serde_json::from_slice(&bytes)
 					.map_err(|error| KeeperError::Damaged(error.to_string()))
 			}
 		}
-	}
-
-	async fn locate(&self, _fix: Option<GeoFix>) -> KeeperResult<()> {
-		Ok(())
 	}
 
 	async fn take_oath(&self) -> KeeperResult<PlayerState> {

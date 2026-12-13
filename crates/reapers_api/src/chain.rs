@@ -6,7 +6,6 @@
 
 use leptoskit_rpc as rpc;
 use reapers_rules::PlayerState;
-use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -43,7 +42,8 @@ pub async fn import_reaper(cx: &rpc::MutationCx, asset: String) -> rpc::Result<P
 }
 
 /// The chain the keeper reads, and the player's wallet on it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "server", derive(schemars::JsonSchema))]
 pub struct Chain {
 	/// `solana:devnet` or `solana:mainnet`.
 	pub chain: String,
@@ -75,7 +75,8 @@ pub struct Chain {
 }
 
 /// One demo husk collection on the chain.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "server", derive(schemars::JsonSchema))]
 pub struct Husks {
 	/// The rules' collection it stands for, by name, such as `thugbirdz`.
 	pub collection: String,
@@ -88,7 +89,8 @@ pub struct Husks {
 }
 
 /// A message for a wallet to sign, proving it to the keeper.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "server", derive(schemars::JsonSchema))]
 pub struct Challenge {
 	/// Names this challenge when the signature comes back.
 	pub challenge_id: String,

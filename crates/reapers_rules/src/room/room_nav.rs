@@ -231,7 +231,7 @@ pub struct RoomNav {
 	pub(crate) level: Vec<i8>,
 
 	/// The region of every cell, or -1 where it has none.
-	pub(crate) region: Vec<i64>,
+	pub(crate) region: Vec<i16>,
 
 	/// Whether a husk's body fits on each cell.
 	pub(crate) standable: Vec<bool>,
@@ -248,6 +248,9 @@ pub struct RoomNav {
 
 	/// First index in `self.spots` where `RoomSpotKind::Open` begins.
 	pub(crate) open_spot_start: usize,
+
+	/// Whether the grid contains at least one [`RoomCellKind::Wall`] cell.
+	pub(crate) has_walls: bool,
 }
 
 impl RoomNav {
@@ -295,7 +298,7 @@ impl RoomNav {
 		near_metres: f64,
 		keep_clear: f64,
 	) -> Self {
-		let level = build_levels(&grid);
+		let (level, has_walls) = build_levels(&grid);
 		let (region, region_cells) = build_regions(&grid, &level);
 		let inset = build_inset(&grid, &region);
 		let standable = build_standable(
@@ -333,13 +336,7 @@ impl RoomNav {
 		let standable_region: Vec<i16> = standable
 			.iter()
 			.zip(region.iter())
-			.map(|(&ok, &reg)| {
-				if ok && reg >= 0 {
-					i16::try_from(reg).unwrap_or(-1)
-				} else {
-					-1
-				}
-			})
+			.map(|(&ok, &reg)| if ok && reg >= 0 { reg } else { -1 })
 			.collect();
 
 		Self {
@@ -357,6 +354,7 @@ impl RoomNav {
 			links_by_region,
 			reachable,
 			open_spot_start,
+			has_walls,
 		}
 	}
 
@@ -416,27 +414,21 @@ impl RoomNav {
 	) -> Option<usize> {
 		let start_x = self.grid.cell_x_at(point.x, point.z);
 		let start_z = self.grid.cell_z_at(point.x, point.z);
+		let depth = i64::from(self.grid.depth);
 		let mut best_distance = f64::INFINITY;
 		let mut best: Option<usize> = None;
 
 		for radius in 0..=max_radius {
-			for dz in -radius..=radius {
-				for dx in -radius..=radius {
-					if dx.abs().max(dz.abs()) != radius {
-						continue;
-					}
-
-					let x = start_x + dx;
-					let z = start_z + dz;
-
+			{
+				let mut check = |x: i64, z: i64| {
 					if !self.is_standable_at(x, z) {
-						continue;
+						return;
 					}
 
 					let cell = self.grid.index_of(x, z);
 
 					if !keep(cell) {
-						continue;
+						return;
 					}
 
 					let centre = self.grid.centre_of(x, z);
@@ -455,6 +447,22 @@ impl RoomNav {
 					{
 						best_distance = distance;
 						best = Some(cell);
+					}
+				};
+
+				for dz in -radius..=radius {
+					let z = start_z + dz;
+					if z < 0 || z >= depth {
+						continue;
+					}
+
+					if dz == -radius || dz == radius {
+						for dx in -radius..=radius {
+							check(start_x + dx, z);
+						}
+					} else {
+						check(start_x - radius, z);
+						check(start_x + radius, z);
 					}
 				}
 			}
@@ -527,17 +535,23 @@ fn compute_reachability(
 	table
 }
 
-/// The level index of every cell, or -1 where it is not walkable.
-fn build_levels(grid: &RoomGrid) -> Vec<i8> {
+/// The level index of every cell, or -1 where it is not walkable, together
+/// with whether any cell in the grid is a [`RoomCellKind::Wall`].
+fn build_levels(grid: &RoomGrid) -> (Vec<i8>, bool) {
 	let mut level = vec![-1_i8; grid.cell_count()];
+	let mut has_walls = false;
 
-	for index in 0..grid.cell_count() {
-		if let Some(cell_level) = RoomCell::from_byte(grid.cells[index]).and_then(RoomCell::level) {
-			level[index] = cell_level as i8;
+	for (index, &byte) in grid.cells.iter().enumerate() {
+		if let Some(cell) = RoomCell::from_byte(byte) {
+			if let Some(cell_level) = cell.level() {
+				level[index] = cell_level as i8;
+			} else if cell.kind == RoomCellKind::Wall {
+				has_walls = true;
+			}
 		}
 	}
 
-	level
+	(level, has_walls)
 }
 
 /// Flood-fills the walkable cells into regions, 8-connected within one
@@ -545,8 +559,8 @@ fn build_levels(grid: &RoomGrid) -> Vec<i8> {
 ///
 /// Returns the region of every cell, -1 where it has none, and the cells
 /// of every kept region in index order.
-fn build_regions(grid: &RoomGrid, level: &[i8]) -> (Vec<i64>, Vec<Vec<usize>>) {
-	let mut region = vec![-1_i64; grid.cell_count()];
+fn build_regions(grid: &RoomGrid, level: &[i8]) -> (Vec<i16>, Vec<Vec<usize>>) {
+	let mut region = vec![-1_i16; grid.cell_count()];
 	let mut raw: Vec<Vec<usize>> = Vec::new();
 
 	for index in 0..grid.cell_count() {
@@ -594,7 +608,7 @@ fn build_regions(grid: &RoomGrid, level: &[i8]) -> (Vec<i64>, Vec<Vec<usize>>) {
 		}
 
 		cells.sort_unstable();
-		let id = kept.len() as i64;
+		let id = kept.len() as i16;
 
 		for &cell in &cells {
 			region[cell] = id;
@@ -607,8 +621,8 @@ fn build_regions(grid: &RoomGrid, level: &[i8]) -> (Vec<i64>, Vec<Vec<usize>>) {
 
 /// How deep inside its region each cell sits: edges are 0, and each step
 /// inward from an edge is one more.
-fn build_inset(grid: &RoomGrid, region: &[i64]) -> Vec<i64> {
-	let mut inset = vec![-1_i64; region.len()];
+fn build_inset(grid: &RoomGrid, region: &[i16]) -> Vec<i16> {
+	let mut inset = vec![-1_i16; region.len()];
 	let mut queue: Vec<usize> = Vec::with_capacity(region.len() / 4);
 
 	for index in 0..grid.cell_count() {
@@ -686,9 +700,9 @@ fn build_foot_offsets(profile: &LocomotionProfile, foot_cells: i64) -> Vec<(i64,
 #[inline]
 fn foot_clear(
 	grid: &RoomGrid,
-	region: &[i64],
+	region: &[i16],
 	cell: usize,
-	cell_region: i64,
+	cell_region: i16,
 	foot_offsets: &[(i64, i64)],
 ) -> bool {
 	let (x, z) = (grid.x_of(cell), grid.z_of(cell));
@@ -725,9 +739,9 @@ fn build_standable(
 	profile: &LocomotionProfile,
 	range: f64,
 	keep_clear: f64,
-	region: &[i64],
+	region: &[i16],
 	region_cells: &[Vec<usize>],
-	inset: &[i64],
+	inset: &[i16],
 ) -> Vec<bool> {
 	let requested =
 		math::ceil_int((profile.foot_radius + 0.05 * range) / RoomGrid::CELL_METRES).max(1);
@@ -739,7 +753,7 @@ fn build_standable(
 		.max()
 		.unwrap_or(0);
 	let keep_clear_sq = keep_clear * keep_clear;
-	let mut deepest = vec![0_i64; region_cells.len()];
+	let mut deepest = vec![0_i16; region_cells.len()];
 
 	for (index, &cell_region) in region.iter().enumerate() {
 		if cell_region >= 0 {
@@ -756,9 +770,9 @@ fn build_standable(
 			continue;
 		}
 
-		let erosion = requested.min(deepest[cell_region as usize]);
+		let erosion = requested.min(i64::from(deepest[cell_region as usize]));
 
-		if inset[index] < erosion {
+		if i64::from(inset[index]) < erosion {
 			continue;
 		}
 
@@ -772,7 +786,7 @@ fn build_standable(
 
 		// Any cell at least `max_offset` Chebyshev steps inside its region has
 		// every foot-radius neighbour inside the same region.
-		standable[index] = inset[index] >= max_offset
+		standable[index] = i64::from(inset[index]) >= max_offset
 			|| foot_clear(grid, region, index, cell_region, &foot_offsets);
 	}
 
@@ -782,7 +796,7 @@ fn build_standable(
 /// Puts the kept regions together with their standable cells.
 fn assemble_regions(
 	grid: &RoomGrid,
-	region: &[i64],
+	region: &[i16],
 	level: &[i8],
 	region_cells: Vec<Vec<usize>>,
 	standable: &[bool],
@@ -815,7 +829,7 @@ fn assemble_regions(
 
 /// Every boundary cell of a standable region, with an outward normal
 /// taken from its neighbours, ready to be sampled for links.
-fn build_edges(grid: &RoomGrid, region: &[i64], standable: &[bool]) -> Vec<Edge> {
+fn build_edges(grid: &RoomGrid, region: &[i16], standable: &[bool]) -> Vec<Edge> {
 	let mut edges: Vec<Edge> = Vec::new();
 
 	for index in 0..grid.cell_count() {
@@ -908,7 +922,7 @@ fn cast_link(
 	grid: &RoomGrid,
 	profile: &LocomotionProfile,
 	regions: &[RoomRegion],
-	region: &[i64],
+	region: &[i16],
 	standable: &[bool],
 	edge: &Edge,
 	direction_x: f64,
@@ -986,7 +1000,7 @@ fn build_links(
 	grid: &RoomGrid,
 	profile: &LocomotionProfile,
 	regions: &[RoomRegion],
-	region: &[i64],
+	region: &[i16],
 	standable: &[bool],
 	edges: &[Edge],
 ) -> Vec<JumpLink> {
@@ -1117,28 +1131,37 @@ fn obstacle_within(grid: &RoomGrid, x: i64, z: i64, radius: i64) -> bool {
 /// The first exposed cell within `radius` cells of `x`, `z` on the same
 /// level, or nothing.
 fn exposed_within(grid: &RoomGrid, level: &[i8], x: i64, z: i64, radius: i64) -> Option<usize> {
-	let here = grid.index_of(x, z);
+	let here_level = level[grid.index_of(x, z)];
+	let depth = i64::from(grid.depth);
+	let check = |nx: i64, nz: i64| -> Option<usize> {
+		if !grid.contains(nx, nz) {
+			return None;
+		}
+		let cell = grid.index_of(nx, nz);
+		(level[cell] == here_level
+			&& RoomCell::from_byte(grid.cells[cell])
+				.is_some_and(|c| c.kind == RoomCellKind::Walkable))
+		.then_some(cell)
+	};
 
 	for ring in 1..=radius {
 		for dz in -ring..=ring {
-			for dx in -ring..=ring {
-				if dx.abs().max(dz.abs()) != ring {
-					continue;
+			let nz = z + dz;
+			if nz < 0 || nz >= depth {
+				continue;
+			}
+
+			if dz == -ring || dz == ring {
+				for dx in -ring..=ring {
+					if let Some(cell) = check(x + dx, nz) {
+						return Some(cell);
+					}
 				}
-
-				let nx = x + dx;
-				let nz = z + dz;
-
-				if !grid.contains(nx, nz) {
-					continue;
+			} else {
+				if let Some(cell) = check(x - ring, nz) {
+					return Some(cell);
 				}
-
-				let cell = grid.index_of(nx, nz);
-
-				if level[cell] == level[here]
-					&& RoomCell::from_byte(grid.cells[cell])
-						.is_some_and(|c| c.kind == RoomCellKind::Walkable)
-				{
+				if let Some(cell) = check(x + ring, nz) {
 					return Some(cell);
 				}
 			}
@@ -1169,10 +1192,8 @@ fn seen_from_eye(grid: &RoomGrid, point: Vec3) -> bool {
 /// The hidden cells in index order, and how deep into the hidden floor
 /// each cell sits: a cell next to seen floor is one deep, and each
 /// further step is one more.
-fn hidden_depths(grid: &RoomGrid, level: &[i8]) -> (Vec<usize>, Vec<i64>) {
+fn hidden_depths(grid: &RoomGrid, level: &[i8]) -> (Vec<usize>, Vec<u8>) {
 	let mut hidden: Vec<usize> = Vec::new();
-	let mut depth = vec![0_i64; grid.cell_count()];
-	let mut queue: Vec<usize> = Vec::new();
 
 	for (index, &cell_level) in level.iter().enumerate() {
 		if cell_level >= 0
@@ -1182,6 +1203,13 @@ fn hidden_depths(grid: &RoomGrid, level: &[i8]) -> (Vec<usize>, Vec<i64>) {
 			hidden.push(index);
 		}
 	}
+
+	if hidden.is_empty() {
+		return (hidden, Vec::new());
+	}
+
+	let mut depth = vec![0_u8; grid.cell_count()];
+	let mut queue: Vec<usize> = Vec::new();
 
 	for &cell in &hidden {
 		let (x, z) = (grid.x_of(cell), grid.z_of(cell));
@@ -1229,7 +1257,7 @@ fn hidden_depths(grid: &RoomGrid, level: &[i8]) -> (Vec<usize>, Vec<i64>) {
 				&& RoomCell::from_byte(grid.cells[neighbour])
 					.is_some_and(|c| c.kind == RoomCellKind::Hidden)
 			{
-				depth[neighbour] = depth[cell] + 1;
+				depth[neighbour] = depth[cell].saturating_add(1);
 				queue.push(neighbour);
 			}
 		}
@@ -1295,10 +1323,9 @@ fn build_spots(
 
 		let (x, z) = (grid.x_of(cell), grid.z_of(cell));
 		let point = grid.centre_of(x, z);
-		let peek = exposed_within(grid, level, x, z, 2);
 
-		if obstacle_within(grid, x, z, near_cover)
-			&& let Some(exposed) = peek
+		if let Some(exposed) = exposed_within(grid, level, x, z, 2)
+			&& obstacle_within(grid, x, z, near_cover)
 		{
 			found.push(RoomSpot {
 				kind: RoomSpotKind::Peek,
@@ -1309,7 +1336,7 @@ fn build_spots(
 			});
 		}
 
-		if hidden_depth[cell] >= foot_depth {
+		if i64::from(hidden_depth[cell]) >= foot_depth {
 			found.push(RoomSpot {
 				kind: RoomSpotKind::Hide,
 				cell,

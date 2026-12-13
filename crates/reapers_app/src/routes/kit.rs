@@ -6,5 +6,12 @@ use leptoskit::prelude::*;
 /// The kit page.
 #[component]
 pub fn Page() -> Element {
-	crate::dev::kit::page()
+	#[cfg(any(debug_assertions, test))]
+	{
+		crate::dev::kit::page()
+	}
+	#[cfg(not(any(debug_assertions, test)))]
+	{
+		crate::screens::home::page()
+	}
 }

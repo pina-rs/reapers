@@ -164,16 +164,17 @@ impl Sigil {
 
 			Self::attempt_into(shape, band, &mut random, &mut scratch);
 
-			if Self::passes_over_with_dirs(&scratch, clearance, &mut dirs) {
+			let miss = Self::count_crossings(&scratch).abs_diff(shape.crossings);
+
+			if miss >= nearest_miss || Self::passes_over_with_dirs(&scratch, clearance, &mut dirs) {
 				continue;
 			}
 
-			let miss = Self::count_crossings(&scratch).abs_diff(shape.crossings);
-
-			if miss < nearest_miss {
-				nearest = Some(scratch.clone());
-				nearest_miss = miss;
+			match &mut nearest {
+				Some(best) => best.clone_from(&scratch),
+				None => nearest = Some(scratch.clone()),
 			}
+			nearest_miss = miss;
 		}
 
 		Self {

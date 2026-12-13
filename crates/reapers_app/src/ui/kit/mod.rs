@@ -69,8 +69,6 @@ pub use tabs::sub_tabs;
 pub use tabs::tab_bar;
 
 use crate::platform;
-use crate::theme::KEY;
-use crate::theme::PAPER;
 use crate::theme::motion;
 use crate::theme::space;
 
@@ -157,28 +155,24 @@ pub fn measure() -> f32 {
 /// The press of a control (§13): the snap spring, about 120 ms, as a
 /// transition of its transform. Empty under reduced motion, where nothing
 /// slides.
-fn snap() -> String {
+fn snap() -> &'static str {
 	if steady() {
-		String::new()
+		""
 	} else {
-		format!(
-			"transition-transform duration-[{}ms] ease-out",
-			motion::SNAP.settles_ms
-		)
+		"transition-transform duration-[120ms] ease-out"
 	}
 }
 
 /// How a slip, a stamp or a sheet enters (§13): risen `rise` points over
 /// the rise's 333 ms, or nothing under reduced motion, where it appears in
 /// place (§14).
-fn rise(rise: u32) -> String {
+fn rise(rise: u32) -> &'static str {
 	if steady() {
-		String::new()
+		""
+	} else if rise == motion::RISE_PT {
+		"starting:translate-y-[8px] transition-transform duration-[333ms] ease-out"
 	} else {
-		format!(
-			"starting:translate-y-[{rise}px] transition-transform duration-[{}ms] ease-out",
-			motion::RISE_MS
-		)
+		"starting:translate-y-[16px] transition-transform duration-[333ms] ease-out"
 	}
 }
 
@@ -199,21 +193,16 @@ pub fn crop_marks_on(surface: Surface) -> Element {
 		"right-[-1px] bottom-[-11px] w-[2px] h-[6px]",
 	];
 	let ink = match surface {
-		Surface::Vigil => PAPER.hex(),
-		Surface::Paper => KEY.hex(),
+		Surface::Vigil => "bg-[#ece3cf]",
+		Surface::Paper => "bg-[#16121a]",
 	};
 	MARKS.into_iter().fold(
 		View()
 			.class("absolute inset-0")
 			.enabled(false)
 			.aria_hidden(true),
-		|marks, place| marks.child(View().class(format!("absolute {place} bg-[{ink}]"))),
+		|marks, place| marks.child(View().class(format!("absolute {place} {ink}"))),
 	)
-}
-
-/// Paper crop marks on the vigil page.
-pub fn crop_marks() -> Element {
-	crop_marks_on(Surface::Vigil)
 }
 
 #[cfg(test)]

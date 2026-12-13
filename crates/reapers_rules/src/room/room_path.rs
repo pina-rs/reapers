@@ -23,6 +23,7 @@ struct PathScratch {
 	/// Packed min-heap entries: `u64::MAX - ((estimate << 16) | cell)` so a
 	/// standard max-heap pops smallest `(estimate, cell)` in a single register.
 	open: BinaryHeap<u64>,
+	astar_path: Vec<usize>,
 	route_distance: Vec<i64>,
 	route_previous: Vec<usize>,
 	route_visited: Vec<bool>,
@@ -73,11 +74,12 @@ impl RoomNav {
 		}
 
 		if from_region == to_region {
-			let walking = self.astar(from_cell, to_cell, from_region)?;
+			let mut steps = Vec::new();
+			if !self.append_leg(from_cell, to_cell, from_region, &mut steps) {
+				return None;
+			}
 
-			return Some(RoomPath {
-				steps: self.steps_of(self.pull(walking)),
-			});
+			return Some(RoomPath { steps });
 		}
 
 		if !self
@@ -92,25 +94,22 @@ impl RoomNav {
 		let mut current = from_cell;
 
 		for link in route {
-			let walking = self.astar(current, link.from_cell, self.region[current])?;
-			Self::add_steps(&mut steps, self.steps_of(self.pull(walking)));
-
-			if steps.last().is_none_or(|last| last.cell != link.from_cell) {
+			if !self.append_leg(current, link.from_cell, self.region[current], &mut steps) {
 				return None;
 			}
 
-			let take_off = steps.pop().expect("checked above");
+			let take_off = steps
+				.last_mut()
+				.filter(|last| last.cell == link.from_cell)?;
 
-			steps.push(RoomStep {
-				leap: Some(*link),
-				..take_off
-			});
+			take_off.leap = Some(*link);
 			steps.push(self.step_of(link.to_cell));
 			current = link.to_cell;
 		}
 
-		let walking = self.astar(current, to_cell, self.region[current])?;
-		Self::add_steps(&mut steps, self.steps_of(self.pull(walking)));
+		if !self.append_leg(current, to_cell, self.region[current], &mut steps) {
+			return None;
+		}
 
 		Some(RoomPath { steps })
 	}
@@ -157,8 +156,8 @@ impl RoomNav {
 		&self,
 		from_cell: usize,
 		to_cell: usize,
-		from_region: i64,
-		to_region: i64,
+		from_region: i16,
+		to_region: i16,
 	) -> Option<Vec<&JumpLink>> {
 		let count = self.links.len();
 
@@ -167,6 +166,7 @@ impl RoomNav {
 		}
 
 		let from_reg = usize::try_from(from_region).ok()?;
+		let to_reg = usize::try_from(to_region).ok()?;
 		if self.links_by_region.get(from_reg).is_none_or(Vec::is_empty) {
 			return None;
 		}
@@ -232,7 +232,7 @@ impl RoomNav {
 			let mut end_cost = unreached;
 
 			for index in 0..count {
-				if self.links[index].to_region as i64 != to_region || distance[index] >= unreached {
+				if self.links[index].to_region != to_reg || distance[index] >= unreached {
 					continue;
 				}
 
@@ -285,10 +285,15 @@ impl RoomNav {
 		math::round(octile as f64 / 100.0 / speed * HuntRules::TICK_RATE as f64)
 	}
 
-	/// The shortest way across one region, 8-connected with octile costs.
-	fn astar(&self, start: usize, goal: usize, region: i64) -> Option<Vec<usize>> {
+	/// Finds the shortest way across one region with 8-connected octile A*,
+	/// string-pulls it, and appends its deduplicated steps directly into `into`.
+	fn append_leg(&self, start: usize, goal: usize, region: i16, into: &mut Vec<RoomStep>) -> bool {
 		if start == goal {
-			return Some(vec![start]);
+			self.push_step(start, into);
+			return true;
+		}
+		if region < 0 {
+			return false;
 		}
 
 		let cell_count = self.grid.cell_count();
@@ -296,7 +301,6 @@ impl RoomNav {
 		let depth = usize::from(self.grid.depth);
 		let goal_x = goal % width;
 		let goal_z = goal / width;
-		let target_reg = i16::try_from(region).ok()?;
 		let sr = self.standable_region.as_slice();
 
 		let heuristic_at = |x: usize, z: usize| -> u32 {
@@ -329,7 +333,9 @@ impl RoomNav {
 				}
 
 				if cell == goal {
-					return Some(Self::reconstruct(&scratch.previous, cell));
+					Self::reconstruct_into(&scratch.previous, cell, &mut scratch.astar_path);
+					self.append_pulled_steps(&scratch.astar_path, into);
+					return true;
 				}
 
 				scratch.closed[cell] = stamp;
@@ -349,7 +355,7 @@ impl RoomNav {
 					let nzu = nz as usize;
 					let next = nzu * width + nxu;
 
-					if sr[next] != target_reg {
+					if sr[next] != region {
 						continue;
 					}
 
@@ -357,7 +363,7 @@ impl RoomNav {
 					// corner are open too.
 					if dx != 0
 						&& dz != 0
-						&& (sr[z * width + nxu] != target_reg || sr[nzu * width + x] != target_reg)
+						&& (sr[z * width + nxu] != region || sr[nzu * width + x] != region)
 					{
 						continue;
 					}
@@ -375,46 +381,58 @@ impl RoomNav {
 				}
 			}
 
-			None
+			false
 		})
 	}
 
-	/// The way back from the A* search, start first.
-	fn reconstruct(previous: &[u16], goal: usize) -> Vec<usize> {
-		let mut path = vec![goal];
+	/// The way back from the A* search, start first, written into `out`.
+	fn reconstruct_into(previous: &[u16], goal: usize, out: &mut Vec<usize>) {
+		out.clear();
+		out.push(goal);
 		let mut at = goal;
 
 		while previous[at] != PathScratch::NONE {
 			at = usize::from(previous[at]);
-			path.push(at);
+			out.push(at);
 		}
 
-		path.reverse();
-		path
+		out.reverse();
 	}
 
-	/// Drops the waypoints a straight walk makes redundant: whenever one
-	/// grid line of sight reaches past a waypoint, that waypoint goes.
-	fn pull(&self, cells: Vec<usize>) -> Vec<usize> {
+	/// Drops the waypoints a straight walk makes redundant and appends the
+	/// kept cells as steps into `into`, skipping consecutive duplicates.
+	fn append_pulled_steps(&self, cells: &[usize], into: &mut Vec<RoomStep>) {
 		if cells.len() <= 2 {
-			return cells;
+			for &cell in cells {
+				self.push_step(cell, into);
+			}
+			return;
 		}
 
-		let mut kept = vec![cells[0]];
+		self.push_step(cells[0], into);
 		let mut anchor = 0;
+		let mut last_pushed = cells[0];
 
 		for index in 2..cells.len() {
 			if !self.line_of_sight(cells[anchor], cells[index]) {
-				kept.push(cells[index - 1]);
+				let waypoint = cells[index - 1];
+				self.push_step(waypoint, into);
+				last_pushed = waypoint;
 				anchor = index - 1;
 			}
 		}
 
-		if kept.last() != cells.last() {
-			kept.push(cells[cells.len() - 1]);
+		let end = cells[cells.len() - 1];
+		if last_pushed != end {
+			self.push_step(end, into);
 		}
+	}
 
-		kept
+	/// Appends `cell` as a step unless `into` already ends on `cell`.
+	fn push_step(&self, cell: usize, into: &mut Vec<RoomStep>) {
+		if into.last().is_none_or(|last| last.cell != cell) {
+			into.push(self.step_of(cell));
+		}
 	}
 
 	/// Whether every cell the grid walk between two cells crosses stays
@@ -473,11 +491,6 @@ impl RoomNav {
 		}
 	}
 
-	/// The route's cells as steps, each with its place and level.
-	fn steps_of(&self, cells: Vec<usize>) -> Vec<RoomStep> {
-		cells.into_iter().map(|cell| self.step_of(cell)).collect()
-	}
-
 	/// One cell as a step.
 	pub(crate) fn step_of(&self, cell: usize) -> RoomStep {
 		let (x, z) = (self.grid.x_of(cell), self.grid.z_of(cell));
@@ -487,18 +500,6 @@ impl RoomNav {
 			level_index: self.level[cell],
 			point: self.grid.centre_of(x, z),
 			leap: None,
-		}
-	}
-
-	/// Adds steps to a route, skipping where one ends where the next
-	/// begins.
-	fn add_steps(into: &mut Vec<RoomStep>, steps: Vec<RoomStep>) {
-		for step in steps {
-			if into.last().is_some_and(|last| last.cell == step.cell) {
-				continue;
-			}
-
-			into.push(step);
 		}
 	}
 }

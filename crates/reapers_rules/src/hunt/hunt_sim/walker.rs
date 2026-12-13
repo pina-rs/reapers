@@ -404,45 +404,60 @@ fn flat_length(point: Vec3) -> f64 {
 	math::sqrt(point.x * point.x + point.z * point.z)
 }
 
-/// How much each place is worth to a walker `here` from the recorded
-/// `eye`. A close player makes an away perch worth more; a far one makes a
-/// hiding place at hand, or a perch that closes the gap, worth more. Every
-/// other place keeps a weight of one, so the walker still varies.
+/// How much `spot` is worth to a walker `here` from the recorded `eye`. A
+/// close player makes an away perch worth more; a far one makes a hiding
+/// place at hand, or a perch that closes the gap, worth more. Every other
+/// place keeps a weight of one, so the walker still varies.
+fn furniture_weight(spot: &RoomSpot, here: f64, eye: Vec3) -> f64 {
+	let preferred = if here < HuntRules::FURNITURE_CLOSE_METRES {
+		spot.kind == RoomSpotKind::Perch
+			&& flat_length(spot.point - eye) + 1e-9 >= here + HuntRules::FURNITURE_AWAY_METRES
+	} else if here > HuntRules::FURNITURE_FAR_METRES {
+		match spot.kind {
+			RoomSpotKind::Perch => {
+				flat_length(spot.point - eye) + 1e-9 <= here - HuntRules::FURNITURE_FORWARD_METRES
+			}
+			RoomSpotKind::Peek | RoomSpotKind::Hide => flat_length(spot.point - eye) <= here + 1e-9,
+			RoomSpotKind::Open => false,
+		}
+	} else {
+		false
+	};
+
+	if preferred {
+		HuntRules::FURNITURE_PREFERENCE_WEIGHT
+	} else {
+		1.0
+	}
+}
+
+#[cfg(test)]
 fn furniture_weights(spots: &[RoomSpot], here: f64, eye: Vec3) -> Vec<f64> {
 	spots
 		.iter()
-		.map(|spot| {
-			let away = flat_length(spot.point - eye);
-			let preferred = if here < HuntRules::FURNITURE_CLOSE_METRES {
-				spot.kind == RoomSpotKind::Perch
-					&& away + 1e-9 >= here + HuntRules::FURNITURE_AWAY_METRES
-			} else if here > HuntRules::FURNITURE_FAR_METRES {
-				match spot.kind {
-					RoomSpotKind::Perch => {
-						away + 1e-9 <= here - HuntRules::FURNITURE_FORWARD_METRES
-					}
-					RoomSpotKind::Peek | RoomSpotKind::Hide => away <= here + 1e-9,
-					RoomSpotKind::Open => false,
-				}
-			} else {
-				false
-			};
-
-			if preferred {
-				HuntRules::FURNITURE_PREFERENCE_WEIGHT
-			} else {
-				1.0
-			}
-		})
+		.map(|spot| furniture_weight(spot, here, eye))
 		.collect()
 }
 
-/// Picks a place by its weight. The stream is the cover stream, so the same
-/// seed and the same eye always choose the same place.
+/// Picks a place by its weight without allocating a weight vector. The stream
+/// is the cover stream, so the same seed and the same eye always choose the
+/// same place.
+#[cfg(test)]
 fn pick_furniture(spots: &[RoomSpot], here: f64, eye: Vec3, random: &mut SeededRandom) -> usize {
-	let weights = furniture_weights(spots, here, eye);
+	let total = spots
+		.iter()
+		.fold(0.0, |sum, spot| sum + furniture_weight(spot, here, eye));
+	let mut roll = random.next_double() * total;
 
-	random.pick_weighted(&weights)
+	for (index, spot) in spots.iter().enumerate() {
+		roll -= furniture_weight(spot, here, eye);
+
+		if roll < 0.0 {
+			return index;
+		}
+	}
+
+	spots.len().saturating_sub(1)
 }
 
 impl HuntSim {
@@ -698,18 +713,22 @@ impl HuntSim {
 			return;
 		}
 
-		let spots = self.cover_spots(self.bearing, radians(HuntRules::COVER_SEARCH_DEGREES), 0.0);
-		let chance = if self.room_traversal {
-			HuntRules::ROOM_AMBLE_FURNITURE_CHANCE
-		} else {
-			HuntRules::AMBLE_COVER_CHANCE
-		};
+		if self.tick >= self.exposed_until {
+			let chance = if self.room_traversal {
+				HuntRules::ROOM_AMBLE_FURNITURE_CHANCE
+			} else {
+				HuntRules::AMBLE_COVER_CHANCE
+			};
 
-		if !spots.is_empty() && self.tick >= self.exposed_until && self.cover.next_chance(chance) {
-			let spot = self.pick_furniture_spot(&spots);
-
-			self.walk_to_spot(spot, MotionPace::Walk);
-			return;
+			if let Some(spot) = self.try_pick_cover_spot(
+				self.bearing,
+				radians(HuntRules::COVER_SEARCH_DEGREES),
+				0.0,
+				chance,
+			) {
+				self.walk_to_spot(spot, MotionPace::Walk);
+				return;
+			}
 		}
 
 		let by = radians(
@@ -728,20 +747,18 @@ impl HuntSim {
 	/// floor.
 	pub(super) fn bolt_walking(&mut self, events: &mut Vec<HuntEvent>) {
 		if self.tick >= self.exposed_until {
-			let spots = self.cover_spots(
-				self.bearing,
-				radians(HuntRules::BOLT_MAX_DEGREES),
-				radians(HuntRules::BOLT_MIN_DEGREES / 2.0),
-			);
 			let chance = if self.room_traversal {
 				HuntRules::ROOM_BOLT_FURNITURE_CHANCE
 			} else {
 				HuntRules::BOLT_COVER_CHANCE
 			};
 
-			if !spots.is_empty() && self.cover.next_chance(chance) {
-				let spot = self.pick_furniture_spot(&spots);
-
+			if let Some(spot) = self.try_pick_cover_spot(
+				self.bearing,
+				radians(HuntRules::BOLT_MAX_DEGREES),
+				radians(HuntRules::BOLT_MIN_DEGREES / 2.0),
+				chance,
+			) {
 				self.walk_to_spot(spot, MotionPace::Run);
 				events.push(HuntEvent::Relocating);
 				return;
@@ -883,24 +900,6 @@ impl HuntSim {
 		}
 	}
 
-	/// Picks one of `spots`. A room hunt weights the places that suit the
-	/// range the player is at; an older room log picks uniformly, as its
-	/// walker did.
-	fn pick_furniture_spot(&mut self, spots: &[RoomSpot]) -> RoomSpot {
-		if !self.room_traversal {
-			return self.cover.pick(spots);
-		}
-
-		let eye = self.eye.point();
-		let here = self
-			.walker
-			.as_ref()
-			.map_or(self.range, |walker| flat_length(walker.position() - eye));
-		let index = pick_furniture(spots, here, eye, &mut self.cover);
-
-		spots[index]
-	}
-
 	/// Walks, or runs, to the open floor nearest `outward` of the way
 	/// across the band it keeps to along `to_bearing`.
 	fn walk_out(&mut self, to_bearing: f64, outward: f64, pace: MotionPace) {
@@ -948,70 +947,110 @@ impl HuntSim {
 		nearest
 	}
 
-	/// Perches, peeks and hiding places within `within` radians of the
-	/// bearing `around`, no nearer to it than `beyond`, inside the plan, no
-	/// farther than the husk ever hides, and somewhere its body can get to
-	/// from where it stands.
-	fn cover_spots(&self, around: f64, within: f64, beyond: f64) -> Vec<RoomSpot> {
-		let Some(walker) = &self.walker else {
-			return Vec::new();
-		};
+	/// Checks whether any perch, peek or hiding place qualifies within
+	/// `[beyond, within]` radians of `around`, rolls `chance` on the cover
+	/// stream only if at least one qualifies, and selects one without
+	/// allocating a candidate or weight vector.
+	fn try_pick_cover_spot(
+		&mut self,
+		around: f64,
+		within: f64,
+		beyond: f64,
+		chance: f64,
+	) -> Option<RoomSpot> {
+		let walker = self.walker.as_ref()?;
 		let nav = &walker.motion.nav;
 		let current_cell = walker.motion.cell();
-		let Some(here) = nav.region_of(current_cell) else {
-			return Vec::new();
-		};
-		let Some(reachable) = nav.reachable_slice(here.id) else {
-			return Vec::new();
-		};
+		let here_region = nav.region_of(current_cell)?;
+		let reachable = nav.reachable_slice(here_region.id)?;
 		let farthest = HuntRules::STAGING_FAR_METRES + HuntRules::HIDE_BEYOND;
 		let farthest_sq = farthest * farthest;
 		let lowest = math::round(HuntRules::LOWEST_LEDGE * 100.0);
 		// A room hunt searches from the eye recorded on this tick, and keeps
 		// a place no nearer the player than the husk may ever stand. An
 		// older log searches from the stance's origin, as its walker did.
-		let origin = if self.room_traversal {
-			self.eye.point()
-		} else {
-			Vec3::ZERO
-		};
-		let around = if self.room_traversal {
-			let at = walker.position();
-
-			math::atan2(at.x - origin.x, at.z - origin.z)
+		let room_traversal = self.room_traversal;
+		let eye = self.eye.point();
+		let origin = if room_traversal { eye } else { Vec3::ZERO };
+		let walker_pos = walker.position();
+		let around = if room_traversal {
+			math::atan2(walker_pos.x - origin.x, walker_pos.z - origin.z)
 		} else {
 			around
 		};
+		let here = flat_length(walker_pos - eye);
+		let plan = &self.plan;
 
-		nav.non_open_spots()
-			.iter()
-			.filter(|spot| {
-				if spot.cell == current_cell {
-					return false;
-				}
-				let offset = spot.point - origin;
-				let dist_sq = offset.x * offset.x + offset.z * offset.z;
-				if dist_sq > farthest_sq {
-					return false;
-				}
-				if self.room_traversal && flat_length(offset) < HuntRules::NEAREST_METRES {
-					return false;
-				}
-				let Some(region) = nav.region_of(spot.cell) else {
-					return false;
-				};
-				if !reachable.get(region.id).copied().unwrap_or(false)
-					|| (spot.kind == RoomSpotKind::Perch && region.height_centimetres < lowest)
-				{
-					return false;
-				}
-				let bearing = math::atan2(offset.x, offset.z);
-				let away = wrap_angle(bearing - around).abs();
+		let matches = |spot: &RoomSpot| -> bool {
+			if spot.cell == current_cell {
+				return false;
+			}
+			let offset = spot.point - origin;
+			let dist_sq = offset.x * offset.x + offset.z * offset.z;
+			if dist_sq > farthest_sq {
+				return false;
+			}
+			if room_traversal && math::sqrt(dist_sq) < HuntRules::NEAREST_METRES {
+				return false;
+			}
+			let Some(region) = nav.region_of(spot.cell) else {
+				return false;
+			};
+			if !reachable.get(region.id).copied().unwrap_or(false)
+				|| (spot.kind == RoomSpotKind::Perch && region.height_centimetres < lowest)
+			{
+				return false;
+			}
+			let bearing = math::atan2(offset.x, offset.z);
+			let away = wrap_angle(bearing - around).abs();
 
-				away <= within && away >= beyond && self.plan.contains(bearing)
-			})
-			.copied()
-			.collect()
+			away <= within && away >= beyond && plan.contains(bearing)
+		};
+
+		let spots = nav.non_open_spots();
+		let mut count = 0_usize;
+		let mut total_weight = 0.0;
+
+		for spot in spots {
+			if matches(spot) {
+				count += 1;
+				if room_traversal {
+					total_weight += furniture_weight(spot, here, eye);
+				}
+			}
+		}
+
+		if count == 0 || !self.cover.next_chance(chance) {
+			return None;
+		}
+
+		if !room_traversal {
+			let chosen = self.cover.next_index(count);
+			let mut seen = 0_usize;
+			for spot in spots {
+				if matches(spot) {
+					if seen == chosen {
+						return Some(*spot);
+					}
+					seen += 1;
+				}
+			}
+			return None;
+		}
+
+		let mut roll = self.cover.next_double() * total_weight;
+		let mut last = None;
+		for spot in spots {
+			if matches(spot) {
+				last = Some(*spot);
+				roll -= furniture_weight(spot, here, eye);
+				if roll < 0.0 {
+					return Some(*spot);
+				}
+			}
+		}
+
+		last
 	}
 }
 

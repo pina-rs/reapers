@@ -13,7 +13,6 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use reapers_rules::Absorption;
 use reapers_rules::Art;
-use reapers_rules::GeoFix;
 use reapers_rules::HuntLog;
 use reapers_rules::HuntSettlement;
 use reapers_rules::Nft;
@@ -103,10 +102,6 @@ impl GameBackend for SimnetBackend {
 
 	async fn load(&self) -> KeeperResult<PlayerState> {
 		self.books.load().await
-	}
-
-	async fn locate(&self, fix: Option<GeoFix>) -> KeeperResult<()> {
-		self.books.locate(fix).await
 	}
 
 	async fn take_oath(&self) -> KeeperResult<PlayerState> {

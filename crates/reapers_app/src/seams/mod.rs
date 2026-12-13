@@ -28,7 +28,6 @@ mod viewmodel;
 pub use hunt::HuntBrief;
 pub use hunt::HuntReward;
 pub use hunt::HuntViewProps;
-pub use hunt::autoplay_log;
 pub use hunt::hunt_view;
 pub use husk::HuskPortraitProps;
 pub use husk::husk_portrait;

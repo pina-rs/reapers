@@ -13,7 +13,6 @@ use crate::room_grid::RoomGridBuilder;
 use crate::room_map::Cloud;
 use crate::room_map::RoomMap;
 use crate::room_map::STRIDE;
-use crate::room_map::level_points;
 
 /// A reading of the room, made while the player traces the husk's sigil,
 /// that ends in a plan of where the husk may go.
@@ -116,17 +115,24 @@ impl RoomSurvey {
 		grid: Option<&mut RoomGridBuilder>,
 		estimated: bool,
 	) -> bool {
+		let Some(grid) = grid else {
+			let learnt = if estimated {
+				self.map.add_estimated(frame)
+			} else {
+				self.map.add(frame)
+			};
+			return self.add_occlusion(frame, learnt);
+		};
+
 		let columns = frame.width / STRIDE;
 		let rows = frame.height / STRIDE;
 		let cloud = Cloud::of(frame);
-		let level = level_points(&cloud, columns, rows);
+		let frame_yaw = grid.prepare_frame(frame, &cloud, columns, rows);
 		let learnt = self
 			.map
-			.add_prepared(&cloud, &level, frame.origin, estimated);
+			.add_prepared(&cloud, grid.prepared_level(), frame.origin, estimated);
 		let learnt = self.add_occlusion(frame, learnt);
-		if let Some(grid) = grid {
-			let _ = grid.add_prepared(frame, &cloud, &level, estimated);
-		}
+		let _ = grid.add_prepared_frame(frame, &cloud, &frame_yaw, estimated);
 		learnt
 	}
 

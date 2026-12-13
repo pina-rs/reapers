@@ -6,6 +6,7 @@
 //! see docs/architecture.md.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
@@ -22,7 +23,9 @@ use leptoskit_auth::Account;
 use leptoskit_db::Id;
 use leptoskit_rpc as rpc;
 use reapers_api::refused;
+use reapers_rules::GunRules;
 use reapers_rules::HuntRules;
+use reapers_rules::HuntStats;
 use reapers_rules::Refusal;
 use reapers_rules::RiftEntrant;
 use reapers_rules::RiftError;
@@ -139,102 +142,60 @@ impl RiftHall {
 		seed: i64,
 		settler: Option<RiftSettler>,
 	) -> rpc::Result<Chair> {
-		let mut seats = locked(&self.seats);
-
-		if seats.contains_key(&account) {
+		// Reject duplicate seats quickly without holding `seats` across room
+		// allocation, loadout derivation, or `gathering` lock acquisition.
+		if locked(&self.seats).contains_key(&account) {
 			return Err(rpc::Error::conflict("this reaper is already in a rift"));
 		}
 
-		let mut gathering = locked(&self.gathering);
-		let key = (site, demo);
-
-		// Try to join an existing gathering circle, falling back seamlessly to
-		// a new room if the existing one filled or started on the last tick.
-		let (rift, seat) = {
-			let mut joined = None;
-			if let Some(existing) = gathering.get(&key).cloned() {
-				let mut room = locked(&existing.room);
-				if room.is_open() && !room.is_abandoned() {
-					match room.join(entrant.clone()) {
-						Ok(seat) => {
-							let closed = !room.is_open();
-							drop(room);
-							if closed {
-								gathering.remove(&key);
-							}
-							joined = Some((existing, seat));
-						}
-						Err(RiftError::NotTakingReapers) => {
-							drop(room);
-							gathering.remove(&key);
-						}
-						Err(RiftError::InvalidLoadout(_)) => {
-							return Err(rpc::Error::server("the reaper's loadout is invalid"));
-						}
-					}
-				} else {
-					drop(room);
-					gathering.remove(&key);
-				}
-			}
-
-			if let Some(pair) = joined {
-				pair
-			} else {
-				if self.active_rooms.load(Ordering::Relaxed) >= MAX_ACTIVE_ROOMS {
-					return Err(rpc::Error::retry(
-						"too many rifts are open right now; try again shortly",
-					));
-				}
-
-				let rift = HostedRift::new(
-					RiftRoom::new(site, seed),
-					key,
-					Arc::clone(&self.gathering),
-					Arc::clone(&self.active_rooms),
-					settler,
-				);
-				let seat = match locked(&rift.room).join(entrant) {
-					Ok(seat) => seat,
-					Err(RiftError::NotTakingReapers) => {
-						return Err(rpc::Error::conflict(
-							"the rift began as you arrived; enter again",
-						));
-					}
-					Err(RiftError::InvalidLoadout(_)) => {
-						return Err(rpc::Error::server("the reaper's loadout is invalid"));
-					}
-				};
-
-				gathering.insert(key, Arc::clone(&rift));
-				(rift, seat)
-			}
-		};
-
-		drop(gathering);
+		// Derive combat stats once at join time (outside all locks) so hot
+		// `report()` validation never re-runs `HuntStats::derive`.
+		let stats = HuntStats::derive(&entrant.loadout, 1.0)
+			.map_err(|_| rpc::Error::server("the reaper's loadout is invalid"))?;
+		let hit = stats.hit;
+		let peak_shot = hit * GunRules::SHOT_STRIKE * 2.0 * 1.25 * 2.0 * 3.0;
 
 		let ticket = self.tickets.fetch_add(1, Ordering::Relaxed);
 		let failure = Arc::new(Mutex::new(None));
 		let settled_error = Arc::new(Mutex::new(None));
+		let key = (site, demo);
 
-		locked(&rift.participants).push(Participant {
-			seat,
-			account,
-			reaper,
-			failure: Arc::clone(&failure),
-			settled_error: Arc::clone(&settled_error),
-		});
-
-		seats.insert(
-			account,
-			Seat {
-				rift: Arc::clone(&rift),
-				index: seat,
-				ticket,
+		// Try to join an existing gathering circle, falling back seamlessly to
+		// a new room if the existing one filled or started on the last tick.
+		let (rift, seat) = self.take_gathering_seat(key, seed, entrant, settler, |seat| {
+			Participant {
+				seat,
+				account,
+				reaper,
 				failure: Arc::clone(&failure),
-			},
-		);
-		drop(seats);
+				settled_error: Arc::clone(&settled_error),
+			}
+		})?;
+
+		let inserted = {
+			let mut seats = locked(&self.seats);
+			match seats.entry(account) {
+				Entry::Vacant(slot) => {
+					slot.insert(Seat {
+						rift: Arc::clone(&rift),
+						index: seat,
+						ticket,
+						failure: Arc::clone(&failure),
+						hit,
+						peak_shot,
+					});
+					true
+				}
+				Entry::Occupied(_) => false,
+			}
+		};
+
+		if !inserted {
+			let mut room = locked(&rift.room);
+			locked(&rift.participants).retain(|participant| participant.seat != seat);
+			room.leave(seat);
+			return Err(rpc::Error::conflict("this reaper is already in a rift"));
+		}
 
 		let beats = rift.beats.subscribe();
 
@@ -252,6 +213,77 @@ impl RiftHall {
 		})
 	}
 
+	fn take_gathering_seat(
+		&self,
+		key: (RiftSite, bool),
+		seed: i64,
+		entrant: RiftEntrant,
+		settler: Option<RiftSettler>,
+		make_participant: impl FnOnce(usize) -> Participant,
+	) -> rpc::Result<(Arc<HostedRift>, usize)> {
+		let mut gathering = locked(&self.gathering);
+
+		if let Some(existing) = gathering.get(&key).cloned() {
+			let mut room = locked(&existing.room);
+			if room.is_open() && !room.is_abandoned() {
+				match room.join(entrant.clone()) {
+					Ok(seat) => {
+						let closed = !room.is_open();
+						locked(&existing.participants).push(make_participant(seat));
+						drop(room);
+						if closed {
+							gathering.remove(&key);
+						}
+						return Ok((existing, seat));
+					}
+					Err(RiftError::NotTakingReapers) => {
+						drop(room);
+						gathering.remove(&key);
+					}
+					Err(RiftError::InvalidLoadout(_)) => {
+						return Err(rpc::Error::server("the reaper's loadout is invalid"));
+					}
+				}
+			} else {
+				drop(room);
+				gathering.remove(&key);
+			}
+		}
+
+		if self.active_rooms.load(Ordering::Relaxed) >= MAX_ACTIVE_ROOMS {
+			return Err(rpc::Error::retry(
+				"too many rifts are open right now; try again shortly",
+			));
+		}
+
+		let rift = HostedRift::new(
+			RiftRoom::new(key.0, seed),
+			key,
+			Arc::clone(&self.gathering),
+			Arc::clone(&self.active_rooms),
+			settler,
+		);
+		let seat = {
+			let mut room = locked(&rift.room);
+			let seat = match room.join(entrant) {
+				Ok(seat) => seat,
+				Err(RiftError::NotTakingReapers) => {
+					return Err(rpc::Error::conflict(
+						"the rift began as you arrived; enter again",
+					));
+				}
+				Err(RiftError::InvalidLoadout(_)) => {
+					return Err(rpc::Error::server("the reaper's loadout is invalid"));
+				}
+			};
+			locked(&rift.participants).push(make_participant(seat));
+			seat
+		};
+
+		gathering.insert(key, Arc::clone(&rift));
+		Ok((rift, seat))
+	}
+
 	/// Takes in `report` from `account`'s seat, rejecting non-finite,
 	/// implausibly inflated damage claims, premature reap outcomes during
 	/// `Gathering`/`Fight`, or reports for a seat that has already failed.
@@ -261,7 +293,7 @@ impl RiftHall {
 	/// Not found when the account is in no rift, or a refusal when the report
 	/// violates rift bounds.
 	pub fn report(&self, account: Id<Account>, report: &RiftReport) -> rpc::Result<()> {
-		let (rift, index, failure) = {
+		let (rift, index, hit, peak_shot, failure) = {
 			let seats = locked(&self.seats);
 			let Some(seat) = seats.get(&account) else {
 				return Err(rpc::Error::not_found("this reaper is in no rift"));
@@ -270,6 +302,8 @@ impl RiftHall {
 			(
 				Arc::clone(&seat.rift),
 				seat.index,
+				seat.hit,
+				seat.peak_shot,
 				Arc::clone(&seat.failure),
 			)
 		};
@@ -278,12 +312,11 @@ impl RiftHall {
 			return Err(existing);
 		}
 
-		let mut room = locked(&rift.room);
-
 		if !report.dealt.is_finite() || report.dealt < 0.0 {
 			return Err(refused(Refusal::RiftUnproven));
 		}
 
+		let mut room = locked(&rift.room);
 		let phase = room.phase();
 
 		if !phase.is_over() {
@@ -294,7 +327,7 @@ impl RiftHall {
 			}
 
 			if phase != RiftPhase::Gathering {
-				let limit = room.max_plausible_dealt(index);
+				let limit = max_plausible_dealt(hit, peak_shot, room.tick(), room.ward_max());
 				if report.dealt > limit + 1e-6 {
 					return Err(refused(Refusal::RiftUnproven));
 				}
@@ -328,12 +361,24 @@ impl RiftHall {
 	}
 }
 
+/// Upper bound on plausible damage for a seat whose base `hit` and `peak_shot`
+/// were derived once at join time, matching [`RiftRoom::max_plausible_dealt`]
+/// without calling [`HuntStats::derive`] on every report.
+fn max_plausible_dealt(hit: f64, peak_shot: f64, tick: i64, ward_max: f64) -> f64 {
+	let effective_ticks = (tick.max(0) + 120) as f64;
+	let max_shots = effective_ticks / GunRules::FIRE_INTERVAL_TICKS as f64;
+	let art_burst = hit * 6.0 * (1.0 + effective_ticks / 420.0);
+	ward_max.min(max_shots * peak_shot + art_burst)
+}
+
 /// Who is in a seat, so their reports reach it.
 struct Seat {
 	rift: Arc<HostedRift>,
 	index: usize,
 	ticket: u64,
 	failure: Arc<Mutex<Option<rpc::Error>>>,
+	hit: f64,
+	peak_shot: f64,
 }
 
 /// Human participant metadata tracked by a [`HostedRift`] so the rift's own

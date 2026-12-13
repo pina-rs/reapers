@@ -6,6 +6,7 @@
 use std::rc::Rc;
 
 use leptoskit::prelude::*;
+#[cfg(any(debug_assertions, test, reapers_simnet))]
 use solana_kit_core::Hash;
 
 use super::back_or_home;
@@ -262,12 +263,14 @@ fn transaction_row(game: Game, transaction: &SimnetTransaction) -> Element {
 
 /// What happened when a specific transaction (keyed by its signature) was
 /// sent to the local validator, so state never leaks between sheets.
+#[cfg(any(debug_assertions, test, reapers_simnet))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum SendState {
 	Sending(String),
 	Done(String, Result<String, String>),
 }
 
+#[cfg(any(debug_assertions, test, reapers_simnet))]
 fn sent() -> RwSignal<Option<SendState>> {
 	thread_local! {
 		static SENT: RwSignal<Option<SendState>> = crate::ui::lasting(|| RwSignal::new(None));
@@ -276,6 +279,7 @@ fn sent() -> RwSignal<Option<SendState>> {
 }
 
 /// Signs `transaction` again over the validator's blockhash and sends it.
+#[cfg(any(debug_assertions, test, reapers_simnet))]
 fn send_local(chain: Rc<SimnetChain>, rpc: Rc<SurfpoolRpc>, transaction: SimnetTransaction) {
 	let sent = sent();
 	let key = transaction.signature.clone();
@@ -399,6 +403,7 @@ pub fn transaction_sheet(game: Game, signature: &str) -> Element {
 			.view(),
 		);
 	}
+	#[cfg(any(debug_assertions, test, reapers_simnet))]
 	if let (Some(_), Some(_), Some(_)) = (game.simnet(), game.surfpool(), &transaction.wire) {
 		let mut sending = false;
 		match sent().get() {

@@ -182,6 +182,7 @@ pub struct Gateway {
 	genesis_lock: tokio::sync::Mutex<()>,
 	cache_blockhash: bool,
 	cached_blockhash: Mutex<Option<(Hash, u64, Instant)>>,
+	blockhash_lock: tokio::sync::Mutex<()>,
 }
 
 impl std::fmt::Debug for Gateway {
@@ -204,6 +205,7 @@ impl Gateway {
 			genesis_lock: tokio::sync::Mutex::new(()),
 			cache_blockhash: false,
 			cached_blockhash: Mutex::new(None),
+			blockhash_lock: tokio::sync::Mutex::new(()),
 		}
 	}
 
@@ -295,16 +297,47 @@ impl Gateway {
 	/// Confirmed rather than finalized: a finalized blockhash is already some
 	/// 32 slots (about 13 s) old, time the player then no longer has to
 	/// approve the burn in their wallet. A blockhash only dates the
-	/// transaction; ownership is still read at finalized.
+	/// transaction; ownership is still read at finalized. When caching is
+	/// enabled, refreshes are single-flighted so concurrent settlements do not
+	/// stampede RPC on TTL expiry.
 	pub async fn latest_blockhash(&self) -> Result<(Hash, u64), Refusal> {
-		if self.cache_blockhash
-			&& let Some((hash, height, at)) = *self
+		if self.cache_blockhash {
+			if let Some((hash, height, at)) = *self
 				.cached_blockhash
 				.lock()
 				.unwrap_or_else(PoisonError::into_inner)
-			&& at.elapsed() < BLOCKHASH_TTL
-		{
-			return Ok((hash, height));
+				&& at.elapsed() < BLOCKHASH_TTL
+			{
+				return Ok((hash, height));
+			}
+
+			let _flight = self.blockhash_lock.lock().await;
+
+			if let Some((hash, height, at)) = *self
+				.cached_blockhash
+				.lock()
+				.unwrap_or_else(PoisonError::into_inner)
+				&& at.elapsed() < BLOCKHASH_TTL
+			{
+				return Ok((hash, height));
+			}
+
+			self.check_cluster().await?;
+
+			let latest = self
+				.call(LatestBlockhash(Some(ReadConfig {
+					commitment: Some(Commitment::Confirmed),
+					min_context_slot: None,
+				})))
+				.await?;
+			let pair = (latest.value.blockhash, latest.value.last_valid_block_height);
+
+			*self
+				.cached_blockhash
+				.lock()
+				.unwrap_or_else(PoisonError::into_inner) = Some((pair.0, pair.1, Instant::now()));
+
+			return Ok(pair);
 		}
 
 		self.check_cluster().await?;
@@ -315,16 +348,8 @@ impl Gateway {
 				min_context_slot: None,
 			})))
 			.await?;
-		let pair = (latest.value.blockhash, latest.value.last_valid_block_height);
 
-		if self.cache_blockhash {
-			*self
-				.cached_blockhash
-				.lock()
-				.unwrap_or_else(PoisonError::into_inner) = Some((pair.0, pair.1, Instant::now()));
-		}
-
-		Ok(pair)
+		Ok((latest.value.blockhash, latest.value.last_valid_block_height))
 	}
 
 	/// Which of `assets` `wallet` owns as reapers of the configured

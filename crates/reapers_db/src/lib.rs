@@ -53,6 +53,9 @@ pub struct PlayerBooks {
 	/// When they last changed.
 	#[db(updated_at)]
 	pub updated_at: Timestamp,
+	/// Monotonic revision bumped on every state change.
+	#[db(default = 0)]
+	pub version: i64,
 }
 
 /// A wallet proved to belong to an account. A wallet is linked to one
@@ -70,7 +73,7 @@ pub struct WalletIdentity {
 }
 
 /// The one open challenge of an account: a message for a wallet to sign.
-#[table(name = "wallet_challenges")]
+#[table(name = "wallet_challenges", index(consumed, expires_at))]
 pub struct WalletChallenge {
 	pub id: Id<Self>,
 	/// What the game names the challenge by, and the message's nonce.
@@ -112,7 +115,11 @@ pub struct ReaperRecord {
 /// A mint is bound to one husk at most, so one escrow cannot earn two
 /// receipts. The absorption is kept so the same receipt can be built again
 /// when the wallet's burn did not land: never a new one.
-#[table(name = "husk_escrows", unique(account_id, sighting_id))]
+#[table(
+	name = "husk_escrows",
+	unique(account_id, sighting_id),
+	index(account_id, nft)
+)]
 pub struct HuskEscrow {
 	pub id: Id<Self>,
 	#[db(on_delete = cascade)]

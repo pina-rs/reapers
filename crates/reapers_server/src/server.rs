@@ -16,6 +16,9 @@
 //! game is served from its own host, and signs in as a native app does.
 
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::Hash;
+use std::hash::Hasher;
 use std::net::IpAddr;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -70,6 +73,9 @@ use leptoskit_rpc::server::Live;
 use reapers_api::keeper::KeeperHandle;
 use tower_http::CompressionLevel;
 use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::DefaultPredicate;
+use tower_http::compression::predicate::Predicate;
+use tower_http::compression::predicate::SizeAbove;
 use tower_http::cors::CorsLayer;
 use tower_http::decompression::DecompressionLayer;
 
@@ -157,7 +163,11 @@ pub fn start(db: &Db, keys: Keys, options: Options) -> Result<Reapers, AuthError
 			db.system("auth: session inspection"),
 		))
 		.layer(DecompressionLayer::new())
-		.layer(CompressionLayer::new().quality(CompressionLevel::Precise(4)));
+		.layer(
+			CompressionLayer::new()
+				.quality(CompressionLevel::Precise(4))
+				.compress_when(DefaultPredicate::new().and(SizeAbove::new(512))),
+		);
 	let router = http_routes
 		.merge(live.router())
 		// Rate limiting runs after auth resolution so authenticated accounts
@@ -295,19 +305,22 @@ enum ActorKey {
 
 type RateBuckets = HashMap<(ActorKey, &'static str), (Instant, u32)>;
 
-/// Fixed-window per-client/per-bucket rate limiter with bounded cardinality so
-/// unauthenticated endpoints (`/auth/guest`, `/auth/wallet`, `/auth/refresh`)
-/// and expensive RPCs cannot be flooded into DB/RPC exhaustion.
+/// Fixed-window per-client/per-bucket rate limiter sharded across independent
+/// mutexes with bounded per-shard cardinality so concurrent traffic does not
+/// contend on one global lock while unauthenticated endpoints (`/auth/guest`,
+/// `/auth/wallet`, `/auth/refresh`) and expensive RPCs cannot be flooded into
+/// DB/RPC exhaustion.
 struct RateLimits {
 	window: Duration,
 	auth_guest_limit: u32,
 	auth_wallet_limit: u32,
 	api_limit: u32,
-	buckets: Mutex<RateBuckets>,
+	shards: [Mutex<RateBuckets>; Self::SHARDS],
 }
 
 impl RateLimits {
-	const MAX_BUCKETS: usize = 8192;
+	const MAX_BUCKETS_PER_SHARD: usize = 8192 / Self::SHARDS;
+	const SHARDS: usize = 32;
 
 	fn for_mode(mode: RunMode) -> Self {
 		// Tests run many `oneshot` calls from the same synthetic peer; give
@@ -323,17 +336,25 @@ impl RateLimits {
 			auth_guest_limit,
 			auth_wallet_limit,
 			api_limit,
-			buckets: Mutex::new(HashMap::new()),
+			shards: std::array::from_fn(|_| Mutex::new(HashMap::new())),
 		}
+	}
+
+	fn shard_index(actor: ActorKey, bucket: &'static str) -> usize {
+		let mut hasher = DefaultHasher::new();
+		actor.hash(&mut hasher);
+		bucket.hash(&mut hasher);
+		(hasher.finish() as usize) & (Self::SHARDS - 1)
 	}
 
 	fn allow(&self, actor: ActorKey, bucket: &'static str, limit: u32) -> Result<(), u64> {
 		let now = Instant::now();
-		let mut map = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
+		let shard = &self.shards[Self::shard_index(actor, bucket)];
+		let mut map = shard.lock().unwrap_or_else(PoisonError::into_inner);
 
-		if map.len() >= Self::MAX_BUCKETS {
+		if map.len() >= Self::MAX_BUCKETS_PER_SHARD {
 			map.retain(|_, (started, _)| now.duration_since(*started) < self.window);
-			if map.len() >= Self::MAX_BUCKETS {
+			if map.len() >= Self::MAX_BUCKETS_PER_SHARD {
 				map.clear();
 			}
 		}

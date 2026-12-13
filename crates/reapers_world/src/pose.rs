@@ -93,30 +93,38 @@ impl ArPose {
 	/// y up, or `None` when it is behind the player.
 	#[inline]
 	pub fn project(&self, direction: Vec3, vertical_fov: f64, aspect: f64) -> Option<(f64, f64)> {
-		if !vertical_fov.is_finite()
-			|| vertical_fov <= 0.0
-			|| vertical_fov >= PI
-			|| !aspect.is_finite()
-			|| aspect <= 0.0
+		if !vertical_fov.is_finite() || vertical_fov <= 0.0 || vertical_fov >= PI {
+			return None;
+		}
+
+		self.project_with_tan_half_fov(direction, math::tan(vertical_fov * 0.5), aspect)
+	}
+
+	/// Like [`project`](Self::project), taking a precomputed
+	/// `tan(vertical_fov * 0.5)` so hot render loops projecting many points in
+	/// one frame avoid recomputing `tan` per entity.
+	#[inline]
+	pub fn project_with_tan_half_fov(
+		&self,
+		point: Vec3,
+		tan_half_fov: f64,
+		aspect: f64,
+	) -> Option<(f64, f64)> {
+		if !tan_half_fov.is_finite() || tan_half_fov <= 1e-9 || !aspect.is_finite() || aspect <= 0.0
 		{
 			return None;
 		}
 
-		let depth = direction.dot(self.forward);
+		let depth = point.dot(self.forward);
 
 		if !depth.is_finite() || depth <= 1e-6 {
 			return None;
 		}
 
-		let half_height = math::tan(vertical_fov / 2.0);
-		if !half_height.is_finite() || half_height <= 1e-9 {
-			return None;
-		}
-
-		let inv_y = 1.0 / (depth * half_height);
+		let inv_y = 1.0 / (depth * tan_half_fov);
 		Some((
-			direction.dot(self.right) * inv_y / aspect,
-			direction.dot(self.up) * inv_y,
+			point.dot(self.right) * inv_y / aspect,
+			point.dot(self.up) * inv_y,
 		))
 	}
 }

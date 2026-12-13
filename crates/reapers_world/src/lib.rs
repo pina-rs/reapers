@@ -18,6 +18,7 @@
 mod math;
 
 pub mod depth_frame;
+#[cfg(feature = "drawn-room")]
 pub mod drawn_room;
 pub mod occlusion_map;
 pub mod pose;
@@ -29,8 +30,11 @@ pub mod room_survey;
 pub use depth_frame::DepthFrame;
 pub use depth_frame::RayGrid;
 pub use depth_frame::RayHit;
+#[cfg(feature = "drawn-room")]
 pub use drawn_room::Block;
+#[cfg(feature = "drawn-room")]
 pub use drawn_room::DrawnRoom;
+#[cfg(feature = "drawn-room")]
 pub use drawn_room::Shot;
 pub use occlusion_map::OcclusionMap;
 pub use pose::ArPose;

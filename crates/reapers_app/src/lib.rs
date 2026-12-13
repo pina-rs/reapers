@@ -14,6 +14,7 @@ pub mod backend;
 pub mod brand;
 pub mod chain;
 pub mod config;
+#[cfg(any(not(target_arch = "wasm32"), debug_assertions, test))]
 pub mod dev;
 pub mod hunt;
 pub mod ink;
@@ -57,6 +58,7 @@ pub mod wallet;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn start() {
+	#[cfg(debug_assertions)]
 	console_error_panic_hook::set_once();
 	#[cfg(feature = "devtools")]
 	leptoskit::devtools::install(env!("CARGO_PKG_NAME"));

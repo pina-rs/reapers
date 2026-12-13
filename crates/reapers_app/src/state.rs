@@ -19,6 +19,7 @@ use leptoskit::reactive::signal::RwSignal;
 use leptoskit::reactive::traits::Get;
 use leptoskit::reactive::traits::GetUntracked;
 use leptoskit::reactive::traits::Set;
+#[cfg(any(debug_assertions, test, reapers_simnet, reapers_cluster))]
 use leptoskit::reactive::traits::Update;
 use reapers_rules::Difficulty;
 use reapers_rules::Nft;
@@ -32,8 +33,11 @@ use crate::backend::GameBackend;
 use crate::backend::KeeperError;
 use crate::backend::KeeperKind;
 use crate::backend::KeeperResult;
+#[cfg(any(debug_assertions, test, reapers_local, reapers_simnet))]
 use crate::backend::LocalBackend;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::backend::RemoteBackend;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::backend::ServerApi;
 use crate::chain::ChainFailure;
 use crate::chain::Cluster;
@@ -44,10 +48,19 @@ use crate::config::ConfigError;
 use crate::config::KeeperChoice;
 use crate::local::LocalSlot;
 use crate::platform;
+#[cfg(any(
+	debug_assertions,
+	test,
+	reapers_simnet,
+	reapers_remote,
+	reapers_cluster
+))]
 use crate::platform::DeviceHttp;
 use crate::platform::DevicePrefs;
+#[cfg(any(debug_assertions, test, reapers_remote))]
 use crate::platform::DeviceSecrets;
 use crate::platform::Prefs;
+#[cfg(any(debug_assertions, test, reapers_simnet))]
 use crate::simnet::SimnetBackend;
 use crate::simnet::SimnetChain;
 use crate::simnet::SimnetTransaction;
@@ -241,7 +254,14 @@ impl Game {
 		};
 
 		let keeper: Rc<dyn GameBackend> = match choice {
+			#[cfg(any(debug_assertions, test, reapers_local))]
 			KeeperChoice::Local => Rc::new(LocalBackend::new(prefs)),
+			#[cfg(not(any(debug_assertions, test, reapers_local)))]
+			KeeperChoice::Local => {
+				self.books.set(Books::Unreadable(BooksFailure::Damaged));
+				return;
+			}
+			#[cfg(any(debug_assertions, test, reapers_simnet))]
 			KeeperChoice::Simnet => {
 				if let Ok(chain) = self.open_simnet(prefs.clone()).await {
 					Rc::new(SimnetBackend::new(LocalBackend::new(prefs), chain))
@@ -250,17 +270,34 @@ impl Game {
 					return;
 				}
 			}
+			#[cfg(not(any(debug_assertions, test, reapers_simnet)))]
+			KeeperChoice::Simnet => {
+				self.books.set(Books::Unreadable(BooksFailure::Damaged));
+				return;
+			}
+			#[cfg(any(debug_assertions, test, reapers_remote))]
 			KeeperChoice::Server(url, cluster) => {
 				let api = ServerApi::new(url, Rc::new(DeviceHttp), Rc::new(DeviceSecrets));
 				match cluster {
+					#[cfg(any(debug_assertions, test, reapers_cluster))]
 					Some((name, rpc)) => {
 						Rc::new(RemoteBackend::new(api).with_cluster(
 							self.open_cluster(name, rpc),
 							crate::wallet::device_wallet().into(),
 						))
 					}
+					#[cfg(not(any(debug_assertions, test, reapers_cluster)))]
+					Some(_) => {
+						self.books.set(Books::Unreadable(BooksFailure::Damaged));
+						return;
+					}
 					None => Rc::new(RemoteBackend::new(api)),
 				}
+			}
+			#[cfg(not(any(debug_assertions, test, reapers_remote)))]
+			KeeperChoice::Server(..) => {
+				self.books.set(Books::Unreadable(BooksFailure::Damaged));
+				return;
 			}
 		};
 		self.keeper_kind.set(Some(keeper.kind()));
@@ -268,6 +305,7 @@ impl Game {
 		self.reload().await;
 	}
 
+	#[cfg(any(debug_assertions, test, reapers_simnet))]
 	async fn open_simnet(self, prefs: Rc<dyn Prefs>) -> KeeperResult<Rc<SimnetChain>> {
 		let chain =
 			Rc::new(SimnetChain::open(prefs, Rc::new(platform::now), SimnetChain::LATENCY).await?);
@@ -287,6 +325,7 @@ impl Game {
 	/// The cluster real husks live on: what the wallet sends there lands in
 	/// the ledger and on a slip, and a burn that failed after its hunt was
 	/// settled is put in front of the player.
+	#[cfg(any(debug_assertions, test, reapers_cluster))]
 	fn open_cluster(self, name: ClusterName, rpc: &str) -> Rc<Cluster> {
 		let cluster = Rc::new(Cluster::new(name, rpc, Rc::new(DeviceHttp)));
 		cluster.subscribe(move |transaction| {
@@ -325,6 +364,7 @@ impl Game {
 
 	/// A transaction landed: add it to the ledger and slip it in front of
 	/// the player wherever they are.
+	#[cfg(any(debug_assertions, test, reapers_simnet, reapers_cluster))]
 	fn posted(self, transaction: SimnetTransaction, cluster: Option<ClusterName>) {
 		let signature = transaction.signature.clone();
 		self.ledger

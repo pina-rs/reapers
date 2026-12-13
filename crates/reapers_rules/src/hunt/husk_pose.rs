@@ -168,14 +168,25 @@ impl HuskPose {
 		self.offset_from(eye).normalized()
 	}
 
+	/// The husk's `(forward, left)` horizontal basis vectors, computed from
+	/// a single sine/cosine pair.
+	pub fn axes(&self) -> (Vec3, Vec3) {
+		let sin = math::sin(self.heading);
+		let cos = math::cos(self.heading);
+		let forward = Vec3::new(sin, 0.0, cos);
+		let left = Vec3::new(-forward.z, 0.0, forward.x);
+
+		(forward, left)
+	}
+
 	/// The way the husk's chest points.
 	pub fn forward(&self) -> Vec3 {
-		Vec3::new(math::sin(self.heading), 0.0, math::cos(self.heading))
+		self.axes().0
 	}
 
 	/// The way the husk's left side points.
 	pub fn left(&self) -> Vec3 {
-		Vec3::new(-math::cos(self.heading), 0.0, math::sin(self.heading))
+		self.axes().1
 	}
 
 	/// Whether the husk is turned toward the player, give or take a quarter
@@ -192,10 +203,10 @@ impl HuskPose {
 	pub fn covers(&self, eye: Vec3, ray: Vec3, pad: f64) -> bool {
 		let offset = self.offset_from(eye);
 		let distance = offset.length();
-		let across = wrap_angle(ray.yaw() - offset.yaw()) * math::cos(offset.pitch())
+		let pitch = offset.pitch();
+		let across = wrap_angle(ray.yaw() - offset.yaw()) * math::cos(pitch)
 			/ (math::atan2(self.half_width(), distance) + pad);
-		let along =
-			(ray.pitch() - offset.pitch()) / (math::atan2(self.half_height(), distance) + pad);
+		let along = (ray.pitch() - pitch) / (math::atan2(self.half_height(), distance) + pad);
 
 		across * across + along * along <= 1.0
 	}
@@ -207,10 +218,12 @@ impl HuskPose {
 
 	/// The direction from the player to seal `index`.
 	pub fn seal_direction(&self, eye: Vec3, index: usize) -> Vec3 {
+		let position = self.seal_position(index);
+
 		if eye == Vec3::ZERO {
-			self.seal_position(index)
+			position
 		} else {
-			self.seal_position(index) - eye
+			position - eye
 		}
 		.normalized()
 	}
@@ -249,6 +262,8 @@ impl HuskPose {
 	/// Seal `index`'s place relative to the middle of the body, in the
 	/// hunt's space, at the body's size.
 	fn seal_offset(&self, index: usize) -> Vec3 {
-		self.seal_offset_with(index, self.forward(), self.left())
+		let (forward, left) = self.axes();
+
+		self.seal_offset_with(index, forward, left)
 	}
 }

@@ -140,6 +140,7 @@ pub fn studio(genome: ReaperGenome) -> Element {
 /// The gallery bench: the studio stepping through every calling in every
 /// outfit, for reviewing the models. Debug builds open at it with
 /// `REAPERS_GALLERY`.
+#[cfg(any(debug_assertions, test))]
 pub fn gallery(genome: ReaperGenome) -> Element {
 	let specimen = open(genome, true, || Specimen::gallery(genome));
 	page(&specimen)

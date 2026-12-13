@@ -174,10 +174,6 @@ pub mod class {
 	pub const WOUND: &str = "text-[#b92a20]";
 }
 
-/// The widest a column of content grows, so screens hold their shape on a
-/// tablet (§9).
-pub const CONTENT_WIDTH: &str = "max-w-[520px]";
-
 /// The three Skribble faces (§7.1), each named by a CSS custom property the
 /// build declares from `leptoskit.toml`'s `[theme.fonts]` tables, so a class
 /// reads `font-[var(--display)]` on every platform. `assets/app.css` keeps
@@ -362,8 +358,6 @@ pub mod space {
 	pub const S6: u32 = 24;
 	/// 32 pt: around the primary action.
 	pub const S7: u32 = 32;
-	/// 40 pt: a screen's head and its body.
-	pub const S8: u32 = 40;
 
 	/// The side margin every screen keeps.
 	pub const MARGIN: u32 = S5;

@@ -123,14 +123,64 @@ fn mirror(group: &str, from: &Path, to: &Path) -> std::io::Result<()> {
 	Ok(())
 }
 
+fn emit_mode_cfgs() {
+	for var in [
+		"REAPERS_SERVER_URL",
+		"REAPERS_CLUSTER",
+		"REAPERS_SIMNET",
+		"REAPERS_AUTOPLAY",
+	] {
+		println!("cargo::rerun-if-env-changed={var}");
+	}
+	for cfg in [
+		"reapers_local",
+		"reapers_simnet",
+		"reapers_remote",
+		"reapers_cluster",
+		"reapers_autoplay",
+	] {
+		println!("cargo::rustc-check-cfg=cfg({cfg})");
+	}
+	let text = |name: &str| std::env::var(name).is_ok_and(|v| !v.is_empty());
+	let yes = |name: &str| {
+		std::env::var(name)
+			.is_ok_and(|v| matches!(v.as_str(), "true" | "1" | "yes" | "TRUE" | "True"))
+	};
+	let simnet = yes("REAPERS_SIMNET");
+	let remote = text("REAPERS_SERVER_URL");
+	let cluster = remote && text("REAPERS_CLUSTER");
+	let local = !simnet && !remote;
+	if local {
+		println!("cargo::rustc-cfg=reapers_local");
+	}
+	if simnet {
+		println!("cargo::rustc-cfg=reapers_simnet");
+	}
+	if remote {
+		println!("cargo::rustc-cfg=reapers_remote");
+	}
+	if cluster {
+		println!("cargo::rustc-cfg=reapers_cluster");
+	}
+	if yes("REAPERS_AUTOPLAY") {
+		println!("cargo::rustc-cfg=reapers_autoplay");
+	}
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
+	emit_mode_cfgs();
+	let web_only = std::env::var_os("CARGO_FEATURE_WEB").is_some()
+		&& std::env::var_os("CARGO_FEATURE_NATIVE").is_none();
+
 	for (from, to, required) in MIRRORS {
 		let from = Path::new(from);
 		let target = Path::new("assets").join(to);
 		println!("cargo::rerun-if-changed={}", from.display());
 
-		if !from.is_dir() {
-			if required {
+		// The ONNX depth model (~27 MB) runs only on native hosts (`leptoskit_xr`);
+		// never mirror it into web-only builds.
+		if (to == "depth" && web_only) || !from.is_dir() {
+			if required && !from.is_dir() {
 				return Err(
 					format!("required asset directory {} is missing", from.display()).into(),
 				);

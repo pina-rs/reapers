@@ -4,7 +4,6 @@
 //! turn an enum into the player's language. Every match is exhaustive, so a
 //! new class or weapon cannot ship without its name.
 
-use reapers_program_client::errors::ReapersProgramError;
 use reapers_rules::Art;
 use reapers_rules::Aura;
 use reapers_rules::CaptureGrade;
@@ -27,6 +26,7 @@ use reapers_rules::WeaponKind;
 use crate::chain::ChainFailure;
 use crate::chain::ClusterName;
 use crate::l10n::Messages;
+use crate::program::ReapersProgramError;
 use crate::simnet::SimnetInstruction;
 use crate::simnet::SimnetRole;
 

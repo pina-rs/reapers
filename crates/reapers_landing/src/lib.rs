@@ -34,6 +34,7 @@ pub fn start() {
 	use routes::Navigation;
 	use routes::Route;
 
+	#[cfg(debug_assertions)]
 	console_error_panic_hook::set_once();
 	#[cfg(feature = "devtools")]
 	leptoskit::devtools::install(env!("CARGO_PKG_NAME"));

@@ -6,7 +6,6 @@
 //! token for a new pair, and the access token goes in an
 //! `Authorization: Bearer` header on every operation.
 
-use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -26,7 +25,8 @@ pub const WALLET: &str = "/auth/wallet";
 pub const REFRESH: &str = "/auth/refresh";
 
 /// A signed wallet challenge.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "server", derive(schemars::JsonSchema))]
 pub struct WalletSignIn {
 	/// The challenge's `challenge_id`.
 	pub challenge_id: String,
@@ -37,7 +37,8 @@ pub struct WalletSignIn {
 }
 
 /// A session that just started.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "server", derive(schemars::JsonSchema))]
 pub struct SignedIn {
 	/// The account the session signs in.
 	pub account: String,
@@ -53,7 +54,8 @@ pub struct SignedIn {
 }
 
 /// Why a sign-in route said no: its JSON body, beside a `4xx` status.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "server", derive(schemars::JsonSchema))]
 pub struct SignInRefused {
 	/// The same message an operation would fail with: for a refusal of the
 	/// rules, [`crate::REFUSED`] and the refusal's name.

@@ -114,8 +114,6 @@ leptoskit_skribble = { version = "=0.5.0" }
 
 # Solana Kit's wallet adapter, published in the same leptoskit release.
 solana_kit_leptoskit = { version = "0.5.0" }
-solana_kit_memo = { version = "0.2.3" }
-solana_kit_system = { version = "0.2.3" }
 solana_kit_wallet = { version = "0.3.3" }
 
 [workspace.lints.rust]
@@ -173,6 +171,19 @@ opt-level = "z"
 opt-level = "z"
 [profile.release.package.solana_kit_core]
 opt-level = "z"
+
+# Native mobile release builds inherit from `[profile.release]` under
+# `leptoskit-host-smallest` (`opt-level = "z"`). Keep ONNX depth inference
+# and the Wasm guest interpreter at `opt-level = 3` so vectorization and
+# dispatch loops stay fast on phones.
+[profile.release.package.tract-core]
+opt-level = 3
+[profile.release.package.tract-data]
+opt-level = 3
+[profile.release.package.tract-linalg]
+opt-level = 3
+[profile.release.package.wasmi]
+opt-level = 3
 
 # The depth model's runtime, which the xr plugin runs on phones without
 # platform depth: unoptimised, one picture takes about 19 s instead of half a

@@ -334,6 +334,38 @@ mod ar_pose {
 	}
 
 	#[test]
+	fn project_with_tan_half_fov_matches_project() {
+		let mut source = DragPose::new();
+		source.drag(0.7, -0.3);
+		let pose = source.pose();
+		let tan_half_fov = (FOV * 0.5).tan();
+
+		for (x, y) in [(0.0, 0.0), (0.6, -0.4), (-0.9, 0.8)] {
+			let ray = pose.ray_through(x, y, FOV, ASPECT);
+			let expected = pose.project(ray, FOV, ASPECT).unwrap();
+			let actual = pose
+				.project_with_tan_half_fov(ray, tan_half_fov, ASPECT)
+				.unwrap();
+
+			assert_close(actual.0, expected.0, 1e-12);
+			assert_close(actual.1, expected.1, 1e-12);
+		}
+
+		assert_eq!(
+			pose.project_with_tan_half_fov(Vec3::FORWARD, 0.0, ASPECT),
+			None
+		);
+		assert_eq!(
+			pose.project_with_tan_half_fov(Vec3::FORWARD, f64::NAN, ASPECT),
+			None
+		);
+		assert_eq!(
+			pose.project_with_tan_half_fov(Vec3::FORWARD, tan_half_fov, 0.0),
+			None
+		);
+	}
+
+	#[test]
 	fn a_level_view_is_upright_and_not_rolled() {
 		let pose = ArPose::looking(Vec3::new(1.0, -1.0, 1.0), 0.5);
 

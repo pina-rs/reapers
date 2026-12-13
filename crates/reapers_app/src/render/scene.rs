@@ -181,11 +181,10 @@ impl Key {
 	}
 }
 
-/// The hunt's scene, the rift's and the benches'.
+/// The hunt's scene, the rift's and the studio's.
 pub const HUNT: Key = Key::Fixed("hunt");
 pub const RIFT: Key = Key::Fixed("rift");
 pub const STUDIO: Key = Key::Fixed("studio");
-pub const PROBE: Key = Key::Fixed("probe");
 
 thread_local! {
 	static SCENES: RefCell<HashMap<Key, Rc<GameScene>>> = RefCell::new(HashMap::new());

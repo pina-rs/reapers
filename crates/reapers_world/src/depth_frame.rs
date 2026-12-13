@@ -94,19 +94,16 @@ impl DepthFrame {
 	/// picture. The origin is kept so that the picture charts where it was
 	/// taken rather than where the hunt began.
 	pub fn from_rays_at(grid: &RayGrid, distances: &[Option<f64>], origin: Vec3) -> Self {
-		let hits: Vec<Option<RayHit>> = distances
-			.iter()
-			.map(|distance| {
-				distance.map(|distance| {
-					RayHit {
-						distance,
-						normal: None,
-					}
-				})
-			})
-			.collect();
+		let mut frame = Self::empty_from_grid(grid, origin);
+		let count = grid.columns * grid.rows;
 
-		Self::from_ray_hits_at(grid, &hits, origin)
+		if grid.columns < 3 || grid.rows < 3 || distances.len() < count {
+			return frame;
+		}
+
+		let samples = RaySamples::of_distances(grid, distances);
+		Self::rasterize(&mut frame, grid, &samples, false);
+		frame
 	}
 
 	/// Like [`from_rays`](Self::from_rays), taking optional surface normals
@@ -122,11 +119,34 @@ impl DepthFrame {
 	/// Like [`from_rays_at`](Self::from_rays_at), using surface normals when
 	/// the platform provides them.
 	pub fn from_ray_hits_at(grid: &RayGrid, hits: &[Option<RayHit>], origin: Vec3) -> Self {
+		let mut frame = Self::empty_from_grid(grid, origin);
+		let count = grid.columns * grid.rows;
+
+		if grid.columns < 2 || grid.rows < 2 || hits.len() < count {
+			return frame;
+		}
+
+		let has_normals = hits
+			.iter()
+			.take(count)
+			.any(|hit| hit.as_ref().and_then(|h| h.normal).is_some());
+
+		if !has_normals && (grid.columns < 3 || grid.rows < 3) {
+			return frame;
+		}
+
+		let samples = RaySamples::of_hits(grid, hits, has_normals);
+		Self::rasterize(&mut frame, grid, &samples, has_normals);
+		frame
+	}
+
+	fn empty_from_grid(grid: &RayGrid, origin: Vec3) -> Self {
 		let width = (math::round(2.0 * grid.tan_half_width / Self::PIXEL).max(0) as usize)
 			.max(grid.columns);
 		let height =
 			(math::round(2.0 * grid.tan_half_height / Self::PIXEL).max(0) as usize).max(grid.rows);
-		let mut frame = Self {
+
+		Self {
 			width,
 			height,
 			depths: vec![f32::NAN; width * height],
@@ -134,22 +154,12 @@ impl DepthFrame {
 			origin,
 			tan_half_width: grid.tan_half_width,
 			tan_half_height: grid.tan_half_height,
-		};
-
-		if grid.columns < 2 || grid.rows < 2 || hits.len() < grid.columns * grid.rows {
-			return frame;
 		}
+	}
 
-		let has_normals = hits
-			.iter()
-			.take(grid.columns * grid.rows)
-			.any(|hit| hit.as_ref().and_then(|h| h.normal).is_some());
-
-		if !has_normals && (grid.columns < 3 || grid.rows < 3) {
-			return frame;
-		}
-
-		let samples = RaySamples::of(grid, hits, has_normals);
+	fn rasterize(frame: &mut Self, grid: &RayGrid, samples: &RaySamples, has_normals: bool) {
+		let width = frame.width;
+		let height = frame.height;
 		let col_scale = grid.columns as f64 / width as f64;
 		let row_scale = grid.rows as f64 / height as f64;
 
@@ -204,10 +214,8 @@ impl DepthFrame {
 		// top on a sparse 12×16 ray grid), synthesize that plane over ±0.5
 		// ray-rows where no flat quad already filled the pixels.
 		if has_normals {
-			Self::reconstruct_horizontal_ledges(&mut frame, grid, &samples, col_scale, row_scale);
+			Self::reconstruct_horizontal_ledges(frame, grid, samples, col_scale, row_scale);
 		}
-
-		frame
 	}
 
 	fn reconstruct_horizontal_ledges(
@@ -435,41 +443,69 @@ impl RaySamples {
 	/// Maximum plane distance error (metres) for normal-verified 2×2 cells.
 	const PLANE_TOLERANCE: f64 = 0.03;
 
-	fn of(grid: &RayGrid, hits: &[Option<RayHit>], has_normals: bool) -> Self {
+	fn of_distances(grid: &RayGrid, distances: &[Option<f64>]) -> Self {
+		Self::collect_samples(
+			grid,
+			distances.iter().map(|&distance| {
+				distance.map(|distance| {
+					RayHit {
+						distance,
+						normal: None,
+					}
+				})
+			}),
+			false,
+		)
+	}
+
+	fn of_hits(grid: &RayGrid, hits: &[Option<RayHit>], has_normals: bool) -> Self {
+		Self::collect_samples(grid, hits.iter().copied(), has_normals)
+	}
+
+	fn collect_samples(
+		grid: &RayGrid,
+		hits: impl Iterator<Item = Option<RayHit>>,
+		has_normals: bool,
+	) -> Self {
 		let count = grid.columns * grid.rows;
 		let mut reciprocals = Vec::with_capacity(count);
 		let mut distances = Vec::with_capacity(if has_normals { count } else { 0 });
 		let mut points = Vec::with_capacity(if has_normals { count } else { 0 });
 		let mut normals = Vec::with_capacity(if has_normals { count } else { 0 });
 		let pose = grid.pose;
+		let inv_cols = 2.0 / grid.columns as f64;
+		let inv_rows = 2.0 / grid.rows as f64;
+		let mut iter = hits.take(count);
 
-		for (index, hit) in hits.iter().take(count).enumerate() {
-			let row = index / grid.columns;
-			let column = index % grid.columns;
-			let (across, up) = grid.tangents(column, row);
-			let stretch = math::sqrt(1.0 + across * across + up * up);
+		for row in 0..grid.rows {
+			let up = (1.0 - (row as f64 + 0.5) * inv_rows) * grid.tan_half_height;
+			let up_sq_plus_one = 1.0 + up * up;
 
-			match hit {
-				Some(hit) if hit.distance > 0.0 && hit.distance.is_finite() => {
-					let z_depth = hit.distance / stretch;
-					reciprocals.push(1.0 / z_depth);
-					if has_normals {
-						let direction = pose.forward + pose.right * across + pose.up * up;
-						distances.push(hit.distance);
-						points.push(Some(direction * z_depth));
-						let unit_normal = hit.normal.and_then(|n| {
-							let len = n.length();
-							(len.is_finite() && len > 1e-6).then(|| n / len)
-						});
-						normals.push(unit_normal);
+			for column in 0..grid.columns {
+				match iter.next().flatten() {
+					Some(hit) if hit.distance > 0.0 && hit.distance.is_finite() => {
+						let across = ((column as f64 + 0.5) * inv_cols - 1.0) * grid.tan_half_width;
+						let stretch = math::sqrt(up_sq_plus_one + across * across);
+						let z_depth = hit.distance / stretch;
+						reciprocals.push(1.0 / z_depth);
+						if has_normals {
+							let direction = pose.forward + pose.right * across + pose.up * up;
+							distances.push(hit.distance);
+							points.push(Some(direction * z_depth));
+							let unit_normal = hit.normal.and_then(|n| {
+								let len = n.length();
+								(len.is_finite() && len > 1e-6).then(|| n / len)
+							});
+							normals.push(unit_normal);
+						}
 					}
-				}
-				_ => {
-					reciprocals.push(f64::NAN);
-					if has_normals {
-						distances.push(f64::NAN);
-						points.push(None);
-						normals.push(None);
+					_ => {
+						reciprocals.push(f64::NAN);
+						if has_normals {
+							distances.push(f64::NAN);
+							points.push(None);
+							normals.push(None);
+						}
 					}
 				}
 			}

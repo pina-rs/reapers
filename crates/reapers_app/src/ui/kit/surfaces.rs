@@ -42,10 +42,6 @@ use crate::ui::text::label;
 use crate::ui::text::section_label;
 use crate::ui::text::status_body;
 
-/// The pressed hatch inside a slip: key at 22% so key words keep > 9:1
-/// contrast even while pressed.
-const SLIP_PRESSED_HATCH: &str = "#16121a38";
-
 /// A rule between rows on `surface`: raised, 1.4 points, one pass, with a
 /// slight bow (§8). Raised holds 7.97:1 on paper as a mark (§15.1) and sits
 /// quietly between rows on vigil.
@@ -583,14 +579,14 @@ impl Slip {
 		};
 		let motion_class = match state {
 			SlipState::Rest => rise(motion::RISE_PT),
-			SlipState::Entering => format!("translate-y-[{}px]", motion::RISE_PT),
-			SlipState::Leaving => "scale-[0.82]".to_owned(),
-			SlipState::Pressed => String::new(),
+			SlipState::Entering => "translate-y-[8px]",
+			SlipState::Leaving => "scale-[0.82]",
+			SlipState::Pressed => "",
 		};
 		let hatch_ink = match (state, action.is_some()) {
-			(SlipState::Pressed, _) => format!("text-[{SLIP_PRESSED_HATCH}]"),
-			(_, true) => format!("text-[#00000000] active:text-[{SLIP_PRESSED_HATCH}]"),
-			_ => "text-[#00000000]".to_owned(),
+			(SlipState::Pressed, _) => "text-[#16121a38]",
+			(_, true) => "text-[#00000000] active:text-[#16121a38]",
+			_ => "text-[#00000000]",
 		};
 		let mut plate = Plate::new(width, HEIGHT)
 			.stroke(

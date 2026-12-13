@@ -58,7 +58,7 @@ const LEDGE_SHARE: f64 = 0.35;
 const HIDE_GAP: f64 = 0.1;
 
 /// How nearly straight up a surface has to face to be level.
-const LEVEL_SHARE: f64 = 0.9;
+pub(crate) const LEVEL_SHARE: f64 = 0.9;
 
 /// Steps either side that are counted together with each step.
 const FLOOR_BLUR: usize = 2;
@@ -244,8 +244,8 @@ pub struct RoomMap {
 
 	/// How high those points are, cell by cell, in bins of [`HEIGHT_BIN`],
 	/// and the same for the points among them that lie on a level surface.
-	heights: Vec<u32>,
-	level_heights: Vec<u32>,
+	heights: Vec<u16>,
+	level_heights: Vec<u16>,
 
 	// What the pictures so far add up to. Worked out once for each picture
 	// taken in, not each time it is asked for.
@@ -693,7 +693,7 @@ impl RoomMap {
 	fn top_bin(&self, slice: usize, front: usize, back: usize) -> Option<usize> {
 		(0..HEIGHT_BINS).rev().find(|bin| {
 			let points: u32 = (front..=back)
-				.map(|ring| self.heights[(slice * RINGS + ring) * HEIGHT_BINS + bin])
+				.map(|ring| u32::from(self.heights[(slice * RINGS + ring) * HEIGHT_BINS + bin]))
 				.sum();
 
 			points >= POINTS_OF_TOP
@@ -703,15 +703,15 @@ impl RoomMap {
 	/// Whether the top of what stands over rings `front` to `back` of
 	/// `slice`, in bin `top`, is a level surface: a table or a counter.
 	fn is_ledge(&self, slice: usize, front: usize, back: usize, top: usize) -> bool {
-		let mut level = 0;
-		let mut all = 0;
+		let mut level = 0_u32;
+		let mut all = 0_u32;
 
 		for ring in front..=back {
 			for bin in top.saturating_sub(1)..=top {
 				let at = (slice * RINGS + ring) * HEIGHT_BINS + bin;
 
-				level += self.level_heights[at];
-				all += self.heights[at];
+				level += u32::from(self.level_heights[at]);
+				all += u32::from(self.heights[at]);
 			}
 		}
 
@@ -814,10 +814,11 @@ impl RoomMap {
 					touched = true;
 				} else if above >= slack {
 					let bin = ((above * inv_height) as usize).min(HEIGHT_BINS - 1);
+					let slot = cell * HEIGHT_BINS + bin;
 					self.solid[cell] += 1;
-					self.heights[cell * HEIGHT_BINS + bin] += 1;
+					self.heights[slot] = self.heights[slot].saturating_add(1);
 					if is_level {
-						self.level_heights[cell * HEIGHT_BINS + bin] += 1;
+						self.level_heights[slot] = self.level_heights[slot].saturating_add(1);
 					}
 					touched = true;
 				}
@@ -885,12 +886,13 @@ impl RoomMap {
 
 			// How high it stands, as a share of the hunt's own floor.
 			let bin = ((above * inv_height) as usize).min(HEIGHT_BINS - 1);
+			let slot = cell * HEIGHT_BINS + bin;
 
 			self.solid[cell] += 1;
-			self.heights[cell * HEIGHT_BINS + bin] += 1;
+			self.heights[slot] = self.heights[slot].saturating_add(1);
 
 			if is_level {
-				self.level_heights[cell * HEIGHT_BINS + bin] += 1;
+				self.level_heights[slot] = self.level_heights[slot].saturating_add(1);
 			}
 			dirty |= 1_u128 << slice;
 		}
@@ -1003,7 +1005,7 @@ impl Cloud {
 /// Which points lie on a level surface: a floor, a table top, a ceiling.
 /// Computes the cross-product levelness directly without allocating an
 /// intermediate `Vec<Option<SurfaceNormal>>` or calling `sqrt`.
-pub(crate) fn level_points(cloud: &Cloud, columns: usize, rows: usize) -> Vec<bool> {
+fn level_points(cloud: &Cloud, columns: usize, rows: usize) -> Vec<bool> {
 	let len = cloud.xs.len();
 	let mut level = vec![false; len];
 	if columns < 2 || rows < 2 {
@@ -1023,10 +1025,14 @@ pub(crate) fn level_points(cloud: &Cloud, columns: usize, rows: usize) -> Vec<bo
 		};
 		for column in 0..columns {
 			let at = row_base + column;
+			let x0_f = xs[at];
+			if x0_f.is_nan() {
+				continue;
+			}
 			let right = if column + 1 < columns { at + 1 } else { at - 1 };
 			let down = (at as isize + down_offset) as usize;
 
-			let x0 = f64::from(xs[at]);
+			let x0 = f64::from(x0_f);
 			let y0 = f64::from(ys[at]);
 			let z0 = f64::from(zs[at]);
 			let ax = f64::from(xs[right]) - x0;

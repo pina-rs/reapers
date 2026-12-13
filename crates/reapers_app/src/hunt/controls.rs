@@ -53,9 +53,6 @@ use crate::ui::label;
 /// The smallest a thumb button is drawn, across, in points.
 pub const BUTTON: f64 = 92.0;
 
-/// The side of the square a thumb button and its dial are drawn in: wide
-/// enough for the active-reload band and orb cost notch without clipping.
-pub const DIAL: f64 = BUTTON + 28.0;
 /// How thick the dial's ring is.
 const DIAL_WIDTH: f64 = 5.0;
 

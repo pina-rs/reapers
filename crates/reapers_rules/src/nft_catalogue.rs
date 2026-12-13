@@ -122,6 +122,8 @@ const STANDARD_RARITIES: [Rarity; 8] = [
 	Rarity::Epic,
 ];
 
+const _: () = assert!(NftCollection::ALL.len() * STANDARD_RARITIES.len() <= 64);
+
 impl NftCollection {
 	/// How many absorbed items complete the collection's set.
 	pub const SET_SIZE: usize = 3;
@@ -194,8 +196,48 @@ impl Nft {
 		Ok(Self::new(collection, serial as usize))
 	}
 
+	/// Its bit in a `u64` mask over the 40-item catalogue, or `None` when
+	/// `serial` lies outside the collection's published range (`1..=8`).
+	pub(crate) const fn catalogue_bit(self) -> Option<u64> {
+		if self.serial >= 1 && self.serial <= STANDARD_RARITIES.len() {
+			Some(1_u64 << (self.collection.index() * STANDARD_RARITIES.len() + (self.serial - 1)))
+		} else {
+			None
+		}
+	}
+
+	/// Writes `{collection}:{serial}` into `buf` without `core::fmt`.
+	fn format_id<'a>(&self, buf: &'a mut [u8; 40]) -> &'a str {
+		let name = self.collection.name().as_bytes();
+		let mut len = name.len();
+		buf[..len].copy_from_slice(name);
+		buf[len] = b':';
+		len += 1;
+
+		let mut serial = self.serial;
+		if serial < 10 {
+			buf[len] = b'0' + serial as u8;
+			len += 1;
+		} else {
+			let mut digits = [0_u8; 20];
+			let mut count = 0;
+			while serial > 0 {
+				digits[count] = b'0' + (serial % 10) as u8;
+				serial /= 10;
+				count += 1;
+			}
+			for &digit in digits[..count].iter().rev() {
+				buf[len] = digit;
+				len += 1;
+			}
+		}
+
+		core::str::from_utf8(&buf[..len]).unwrap_or("")
+	}
+
 	pub fn id(&self) -> String {
-		format!("{}:{}", self.collection.name(), self.serial)
+		let mut buf = [0_u8; 40];
+		self.format_id(&mut buf).to_owned()
 	}
 
 	pub fn rarity(&self) -> Rarity {
@@ -228,7 +270,13 @@ impl Nft {
 	/// honestly, and it belongs to no real account.
 	pub fn mock_mint(&self) -> String {
 		const ALPHABET: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-		let mut random = SeededRandom::new(hash_text(&format!("mint:{}", self.id())));
+		let mut id_buf = [0_u8; 40];
+		let id = self.format_id(&mut id_buf).as_bytes();
+		let mut key_buf = [0_u8; 48];
+		key_buf[..5].copy_from_slice(b"mint:");
+		key_buf[5..5 + id.len()].copy_from_slice(id);
+		let key = core::str::from_utf8(&key_buf[..5 + id.len()]).unwrap_or("");
+		let mut random = SeededRandom::new(hash_text(key));
 
 		(0..44)
 			.map(|_| char::from(ALPHABET[random.next_index(ALPHABET.len())]))
@@ -238,37 +286,17 @@ impl Nft {
 
 impl fmt::Display for Nft {
 	fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-		write!(formatter, "Nft({}:{})", self.collection.name(), self.serial)
+		let mut buf = [0_u8; 40];
+		formatter.write_str("Nft(")?;
+		formatter.write_str(self.format_id(&mut buf))?;
+		formatter.write_str(")")
 	}
 }
 
 impl Serialize for Nft {
 	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-		use core::fmt::Write as _;
-
-		struct StackStr {
-			buf: [u8; 40],
-			len: usize,
-		}
-		impl fmt::Write for StackStr {
-			fn write_str(&mut self, s: &str) -> fmt::Result {
-				let bytes = s.as_bytes();
-				if self.len + bytes.len() > self.buf.len() {
-					return Err(fmt::Error);
-				}
-				self.buf[self.len..self.len + bytes.len()].copy_from_slice(bytes);
-				self.len += bytes.len();
-				Ok(())
-			}
-		}
-
-		let mut out = StackStr {
-			buf: [0; 40],
-			len: 0,
-		};
-		let _ = write!(out, "{}:{}", self.collection.name(), self.serial);
-		let text = core::str::from_utf8(&out.buf[..out.len]).unwrap_or("");
-		serializer.serialize_str(text)
+		let mut buf = [0_u8; 40];
+		serializer.serialize_str(self.format_id(&mut buf))
 	}
 }
 

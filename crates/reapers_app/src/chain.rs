@@ -27,10 +27,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures::future::LocalBoxFuture;
-use num_traits::FromPrimitive as _;
 use reapers_api::chain::Husks;
-use reapers_program_client::accounts::Escrow;
-use reapers_program_client::errors::ReapersProgramError;
 use reapers_rules::Nft;
 use reapers_rules::NftCollection;
 use serde_json::Value;
@@ -48,6 +45,8 @@ use crate::backend::ChainStatus;
 use crate::platform;
 use crate::platform::HttpTransport;
 use crate::program;
+use crate::program::EscrowAccount;
+use crate::program::ReapersProgramError;
 use crate::receipt::Receipt;
 use crate::simnet::SimnetAccount;
 use crate::simnet::SimnetInstruction;
@@ -706,7 +705,7 @@ fn verify_absorb_transaction(
 fn program_failure(failure: ChainFailure, program_index: usize) -> ChainFailure {
 	match &failure {
 		ChainFailure::Rejected(detail) => {
-			serde_json::from_str::<Value>(detail)
+			serde_json::from_slice::<Value>(detail.as_bytes())
 				.ok()
 				.and_then(|error| custom_code(&error))
 				.filter(|(index, _)| *index == program_index)
@@ -760,10 +759,10 @@ fn place_of(
 		return Some(HuskPlace::InWallet);
 	}
 	let escrow = escrow.filter(|escrow| escrow.owner == program::program_id())?;
-	let recorded = Escrow::from_bytes(&escrow.data).ok()?;
+	let recorded = EscrowAccount::from_bytes(&escrow.data)?;
 	(owner == program::escrow(mint)
-		&& recorded.player.to_bytes() == *wallet.as_bytes()
-		&& recorded.mint.to_bytes() == *mint.as_bytes())
+		&& recorded.player == *wallet.as_bytes()
+		&& recorded.mint == *mint.as_bytes())
 	.then_some(HuskPlace::Escrowed)
 }
 
@@ -977,8 +976,8 @@ mod tests {
 		};
 		let member_of = |collection: &Address| [&[2], collection.as_bytes().as_slice()].concat();
 		let asset = |owner: &Address| asset_of(owner, &member_of(&collection));
-		let mut escrow = vec![0; Escrow::LEN];
-		Escrow::initialize(&mut escrow, |account| {
+		let mut escrow = vec![0; reapers_program_client::accounts::Escrow::LEN];
+		reapers_program_client::accounts::Escrow::initialize(&mut escrow, |account| {
 			account.player = solana_pubkey::Pubkey::new_from_array([1; 32]);
 			account.mint = solana_pubkey::Pubkey::new_from_array([2; 32]);
 			account.kind = 1;
@@ -1204,10 +1203,7 @@ mod tests {
 		use std::cell::Cell;
 
 		use futures::executor::block_on;
-		use solana_kit_core::codecs::Limits;
 		use solana_kit_core::crypto::Keypair;
-		use solana_kit_system::TransferSol;
-		use solana_kit_system::TransferSolAccounts;
 
 		let wallet = Keypair::from_seed(&[6; 32]);
 		let attacker = Address::from_bytes([99; 32]);
@@ -1218,17 +1214,7 @@ mod tests {
 		let receipt_sig = keeper.sign(&receipt_bytes);
 
 		// A compromised server substitutes a SOL drain for Ed25519 + AbsorbCore.
-		let drain_ix = TransferSol {
-			amount: 1_000_000_000,
-		}
-		.instruction(
-			TransferSolAccounts {
-				source: wallet.address(),
-				destination: attacker,
-			},
-			Limits::new(1232, 64),
-		)
-		.unwrap();
+		let drain_ix = program::transfer_sol(wallet.address(), attacker, 1_000_000_000);
 		let malicious_tx = encode_tx(Version::Legacy, wallet.address(), &[drain_ix]);
 
 		let rpc = Rc::new(RecordingRpc {
@@ -1265,10 +1251,7 @@ mod tests {
 		use std::cell::Cell;
 
 		use futures::executor::block_on;
-		use solana_kit_core::codecs::Limits;
 		use solana_kit_core::crypto::Keypair;
-		use solana_kit_system::TransferSol;
-		use solana_kit_system::TransferSolAccounts;
 
 		let wallet = Keypair::from_seed(&[6; 32]);
 		let attacker = Address::from_bytes([99; 32]);
@@ -1284,17 +1267,7 @@ mod tests {
 			&receipt,
 			Some(&saint_collection()),
 		);
-		let drain_ix = TransferSol {
-			amount: 5_000_000_000,
-		}
-		.instruction(
-			TransferSolAccounts {
-				source: wallet.address(),
-				destination: attacker,
-			},
-			Limits::new(1232, 64),
-		)
-		.unwrap();
+		let drain_ix = program::transfer_sol(wallet.address(), attacker, 5_000_000_000);
 		let tx = encode_tx(
 			Version::Legacy,
 			wallet.address(),

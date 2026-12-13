@@ -48,12 +48,21 @@ declare_id!("HuskN1zeKqNaWUZbxwymyoW3S8CxMNneycZWDoXc98XP");
 /// Seed of the one configuration account.
 pub const CONFIG_SEED: &[u8] = b"config";
 
+/// Precomputed address of the singleton [`Config`] PDA (`[CONFIG_SEED]` under
+/// [`ID`]), avoiding runtime SHA-256 derivation on every admin, release, and
+/// absorb instruction.
+pub const CONFIG_ADDRESS: Address = address!("ASVSa6Lmm4wXDLAPUGyajjuBs45HF6gH1ckzkzi47hCq");
+
 /// Seed prefix of a husk's escrow; the husk's mint or asset address follows.
 pub const ESCROW_SEED: &[u8] = b"escrow";
 
 /// The BPF upgradeable loader, which owns this program's executable data.
 pub const BPF_LOADER_UPGRADEABLE_ID: Address =
 	address!("BPFLoaderUpgradeab1e11111111111111111111111");
+
+/// Precomputed address of this program's executable data account (`[ID]` under
+/// [`BPF_LOADER_UPGRADEABLE_ID`]).
+pub const PROGRAM_DATA_ADDRESS: Address = address!("CvxFXyGapgAppqr9KHYBBc4NzGNoVmkBNw6pHanEBY6k");
 
 /// Token-2022 extensions a husk's mint may carry. Each one describes the NFT,
 /// and none of them can move, freeze or burn it behind the escrow's back, or
@@ -295,13 +304,8 @@ impl<'a> ProcessAccountInfos<'a> for InitializeAccounts<'a> {
 /// slot of the last deployment, then an optional upgrade authority: a `0` or
 /// `1` byte followed by 32 bytes.
 fn assert_upgrade_authority(program_data: &AccountView, signer: &Address) -> ProgramResult {
-	let Some((expected, _)) = try_find_program_address(&[ID.as_ref()], &BPF_LOADER_UPGRADEABLE_ID)
-	else {
-		return Err(ProgramError::InvalidSeeds);
-	};
-
 	program_data
-		.assert_address(&expected)?
+		.assert_address(&PROGRAM_DATA_ADDRESS)?
 		.assert_owner(&BPF_LOADER_UPGRADEABLE_ID)?;
 
 	let data = program_data.try_borrow()?;
@@ -332,8 +336,9 @@ impl<'a> ProcessAccountInfos<'a> for SetKeeperAccounts<'a> {
 		let args = SetKeeperInstruction::try_from_bytes(data)?;
 
 		self.authority.assert_signer()?;
+		self.config.assert_address(&CONFIG_ADDRESS)?;
 
-		let mut config = Config::load_pda_mut(self.config, &ID)?;
+		let mut config = self.config.as_account_mut::<Config>(&ID)?;
 
 		if config.authority != *self.authority.address() {
 			return Err(ReapersError::NotAuthority.into());
@@ -360,8 +365,9 @@ impl<'a> ProcessAccountInfos<'a> for SetAuthorityAccounts<'a> {
 
 		self.authority.assert_signer()?;
 		self.new_authority.assert_signer()?;
+		self.config.assert_address(&CONFIG_ADDRESS)?;
 
-		let mut config = Config::load_pda_mut(self.config, &ID)?;
+		let mut config = self.config.as_account_mut::<Config>(&ID)?;
 
 		if config.authority != *self.authority.address() {
 			return Err(ReapersError::NotAuthority.into());
@@ -385,8 +391,9 @@ impl<'a> ProcessAccountInfos<'a> for SetPausedAccounts<'a> {
 		let args = SetPausedInstruction::try_from_bytes(data)?;
 
 		self.authority.assert_signer()?;
+		self.config.assert_address(&CONFIG_ADDRESS)?;
 
-		let mut config = Config::load_pda_mut(self.config, &ID)?;
+		let mut config = self.config.as_account_mut::<Config>(&ID)?;
 
 		if config.authority != *self.authority.address() {
 			return Err(ReapersError::NotAuthority.into());
@@ -400,7 +407,9 @@ impl<'a> ProcessAccountInfos<'a> for SetPausedAccounts<'a> {
 
 /// The keeper, once the configuration is checked and not paused.
 fn running_keeper(config: &AccountView) -> Result<Address, ProgramError> {
-	let config = Config::load_pda(config, &ID)?;
+	config.assert_address(&CONFIG_ADDRESS)?;
+
+	let config = config.as_account::<Config>(&ID)?;
 
 	if bool::from(config.paused) {
 		return Err(ReapersError::Paused.into());
@@ -546,6 +555,9 @@ impl<'a> ProcessAccountInfos<'a> for ReleaseTokenAccounts<'a> {
 			.vault
 			.as_token_account_for_program(&token_program)?
 			.amount();
+		if before != 0 {
+			return Err(ReapersError::EscrowEmpty.into());
+		}
 
 		token::instructions::TransferChecked::new(
 			self.player_token,
@@ -557,13 +569,10 @@ impl<'a> ProcessAccountInfos<'a> for ReleaseTokenAccounts<'a> {
 		)
 		.invoke_with_program(&token_program)?;
 
-		// The vault received the token, and holds it alone.
+		// The vault was empty before transfer, received the token, and holds it
+		// alone.
 		let vault = self.vault.as_token_account_for_program(&token_program)?;
-		let received = vault
-			.amount()
-			.checked_sub(before)
-			.ok_or(ProgramError::ArithmeticOverflow)?;
-		if vault.owner() != self.escrow.address() || received != 1 || vault.amount() != 1 {
+		if vault.owner() != self.escrow.address() || vault.amount() != 1 {
 			return Err(ReapersError::EscrowEmpty.into());
 		}
 		drop(vault);
@@ -840,6 +849,17 @@ mod tests {
 		assert_eq!(
 			receipt::ED25519_PROGRAM_ID,
 			address!("Ed25519SigVerify111111111111111111111111111")
+		);
+	}
+
+	#[test]
+	fn precomputed_pdas_match_derivation() {
+		assert_eq!(CONFIG_ADDRESS, Config::find_pda(&ID).0);
+		assert_eq!(CONFIG_ADDRESS, Config::find_pda_const(&ID).0);
+		assert_eq!(
+			Some(PROGRAM_DATA_ADDRESS),
+			try_find_program_address(&[ID.as_ref()], &BPF_LOADER_UPGRADEABLE_ID)
+				.map(|(address, _)| address)
 		);
 	}
 

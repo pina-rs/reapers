@@ -32,7 +32,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use async_trait::async_trait;
 use futures::StreamExt as _;
 use futures::stream::LocalBoxStream;
 use reapers_api::Shared;
@@ -49,7 +48,6 @@ use reapers_api::rift::ReportRift;
 use reapers_api::rpc::FnError;
 use reapers_api::rpc::Kind;
 use reapers_api::rpc::Operation;
-use reapers_rules::GeoFix;
 use reapers_rules::PlayerState;
 use reapers_rules::RiftFrame;
 use reapers_rules::RiftReport;
@@ -362,19 +360,14 @@ async fn idempotency_key() -> ApiResult<String> {
 /// made, rather than refusing a sighting already settled or counting an
 /// escape twice.
 fn settlement_key(sighting: i64, log: &str) -> String {
-	use std::fmt::Write as _;
-
-	use sha2::Digest as _;
-
-	let mut hash = sha2::Sha256::new();
-	hash.update(sighting.to_le_bytes());
-	hash.update(log.as_bytes());
-	hash.finalize()
-		.iter()
-		.fold(String::with_capacity(64), |mut key, byte| {
-			let _ = write!(key, "{byte:02x}");
-			key
-		})
+	const HEX: &[u8; 16] = b"0123456789abcdef";
+	let digest = solana_kit_core::crypto::hash(&[&sighting.to_le_bytes(), log.as_bytes()]);
+	let mut key = String::with_capacity(64);
+	for &byte in digest.as_bytes() {
+		key.push(HEX[(byte >> 4) as usize] as char);
+		key.push(HEX[(byte & 0x0F) as usize] as char);
+	}
+	key
 }
 
 fn decode<T: DeserializeOwned>(reply: &HttpReply) -> ApiResult<T> {
@@ -385,11 +378,13 @@ fn decode<T: DeserializeOwned>(reply: &HttpReply) -> ApiResult<T> {
 /// unavailable. An operation's failure is `leptoskit_rpc`'s wire text; a
 /// sign-in route's is a `SignInRefused` body.
 fn failure(reply: &HttpReply) -> ApiError {
-	let text = String::from_utf8_lossy(&reply.body);
-	let message = serde_json::from_str::<Value>(&text)
+	let message = serde_json::from_slice::<Value>(&reply.body)
 		.ok()
 		.and_then(|body| body.get("error")?.as_str().map(str::to_owned))
-		.unwrap_or_else(|| FnError::from_wire(&text).message().to_owned());
+		.unwrap_or_else(|| {
+			let text = String::from_utf8_lossy(&reply.body);
+			FnError::from_wire(&text).message().to_owned()
+		});
 	refusal_or(&message, || {
 		format!("the server answered HTTP {}: {message}", reply.status)
 	})
@@ -421,7 +416,6 @@ impl From<Chain> for ChainStatus {
 	}
 }
 
-#[async_trait(?Send)]
 impl ReapersApi for ServerApi {
 	fn session_generation(&self) -> u64 {
 		self.0.session.generation.get()
@@ -433,14 +427,6 @@ impl ReapersApi for ServerApi {
 
 	async fn load(&self) -> ApiResult<PlayerState> {
 		self.0.call(player::Load {}).await
-	}
-
-	async fn update_location(&self, fix: Option<GeoFix>) -> ApiResult<()> {
-		self.0
-			.call(player::UpdateLocation {
-				fix: fix.map(Shared),
-			})
-			.await
 	}
 
 	async fn take_oath(&self) -> ApiResult<PlayerState> {
@@ -692,7 +678,8 @@ mod live {
 			.map(|event| {
 				match event {
 					StreamEvent::Item(value) => {
-						serde_json::from_value(value)
+						serde_json::to_vec(&value)
+							.and_then(|bytes| serde_json::from_slice(&bytes))
 							.map_err(|error| ApiError::Unavailable(error.to_string()))
 					}
 					StreamEvent::End(EndReason::Failed(error)) => {

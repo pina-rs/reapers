@@ -40,9 +40,9 @@ use crate::math;
 use crate::math::PI;
 use crate::room_map::Cloud;
 use crate::room_map::FloorTracker;
+use crate::room_map::LEVEL_SHARE;
 use crate::room_map::SELF_METRES;
 use crate::room_map::STRIDE;
-use crate::room_map::level_points;
 
 /// How far the grid reaches either side of the player, in metres. A phone
 /// reads a few metres around itself, and every drawn room's walls come in
@@ -144,7 +144,7 @@ const LEVEL_SNAP_PER_METRE: f64 = 0.01;
 const WALL_BELOW_EYE: f64 = 0.10;
 
 /// The room-axis histogram has one bin per degree of one quarter turn.
-const YAW_BINS: usize = 90;
+pub(crate) const YAW_BINS: usize = 90;
 
 /// A yaw peak is smoothed over this many degrees either side, so one wall
 /// seen from several angles gives one peak.
@@ -233,6 +233,14 @@ pub struct RoomGridBuilder {
 
 	/// How much vertical structure faces each degree of one quarter turn.
 	yaw_weights: [f64; YAW_BINS],
+
+	/// Reusable per-frame flying-pixel mask populated by
+	/// [`prepare_frame`](Self::prepare_frame).
+	keep: Vec<bool>,
+
+	/// Reusable per-frame levelness mask populated by
+	/// [`prepare_frame`](Self::prepare_frame).
+	level: Vec<bool>,
 }
 
 impl Default for RoomGridBuilder {
@@ -250,6 +258,8 @@ impl RoomGridBuilder {
 			max_bin: vec![0; FINE_CELLS],
 			clear: vec![f32::INFINITY; FINE_CELLS],
 			yaw_weights: [0.0; YAW_BINS],
+			keep: Vec::new(),
+			level: Vec::new(),
 		}
 	}
 
@@ -282,8 +292,8 @@ impl RoomGridBuilder {
 		let columns = frame.width / STRIDE;
 		let rows = frame.height / STRIDE;
 		let cloud = Cloud::of(frame);
-		let level = level_points(&cloud, columns, rows);
-		self.add_prepared(frame, &cloud, &level, false)
+		let frame_yaw = self.prepare_frame(frame, &cloud, columns, rows);
+		self.add_prepared_frame(frame, &cloud, &frame_yaw, false)
 	}
 
 	/// Takes estimated depth, finding its own floor before calibrating it
@@ -292,22 +302,125 @@ impl RoomGridBuilder {
 		let columns = frame.width / STRIDE;
 		let rows = frame.height / STRIDE;
 		let cloud = Cloud::of(frame);
-		let level = level_points(&cloud, columns, rows);
-		self.add_prepared(frame, &cloud, &level, true)
+		let frame_yaw = self.prepare_frame(frame, &cloud, columns, rows);
+		self.add_prepared_frame(frame, &cloud, &frame_yaw, true)
 	}
 
-	pub(crate) fn add_prepared(
+	/// Populates `self.keep` and `self.level` for `frame` and computes its
+	/// vertical-structure yaw histogram in a single cross-product pass over
+	/// `cloud`, avoiding duplicate normal work when both
+	/// [`RoomMap`](crate::RoomMap) and [`RoomGridBuilder`] ingest the same
+	/// picture.
+	pub(crate) fn prepare_frame(
 		&mut self,
 		frame: &DepthFrame,
 		cloud: &Cloud,
-		level: &[bool],
+		columns: usize,
+		rows: usize,
+	) -> [f64; YAW_BINS] {
+		let count = columns * rows;
+		self.keep.resize(count, false);
+		self.level.resize(count, false);
+
+		let mut yaw_weights = [0.0_f64; YAW_BINS];
+		if count == 0 {
+			return yaw_weights;
+		}
+
+		let keep = self.keep.as_mut_slice();
+		for row in 0..rows {
+			let sr = row * STRIDE;
+			let base = row * columns;
+			for column in 0..columns {
+				keep[base + column] = is_not_flying(frame, column * STRIDE, sr);
+			}
+		}
+
+		let level = self.level.as_mut_slice();
+		if columns < 2 || rows < 2 {
+			level.fill(false);
+			return yaw_weights;
+		}
+
+		let xs = &cloud.xs[..count];
+		let ys = &cloud.ys[..count];
+		let zs = &cloud.zs[..count];
+		let level_share_sq = LEVEL_SHARE * LEVEL_SHARE;
+		let horiz_share_sq = YAW_HORIZONTAL_SHARE * YAW_HORIZONTAL_SHARE;
+		let yaw_scale = YAW_BINS as f64 / core::f64::consts::FRAC_PI_2;
+
+		for row in 0..rows {
+			let row_base = row * columns;
+			let down_offset: isize = if row + 1 < rows {
+				columns as isize
+			} else {
+				-(columns as isize)
+			};
+
+			for column in 0..columns {
+				let at = row_base + column;
+				let x0_f = xs[at];
+				if x0_f.is_nan() {
+					level[at] = false;
+					continue;
+				}
+				let right = if column + 1 < columns { at + 1 } else { at - 1 };
+				let down = (at as isize + down_offset) as usize;
+
+				let x0 = f64::from(x0_f);
+				let y0 = f64::from(ys[at]);
+				let z0 = f64::from(zs[at]);
+				let ax = f64::from(xs[right]) - x0;
+				let ay = f64::from(ys[right]) - y0;
+				let az = f64::from(zs[right]) - z0;
+				let bx = f64::from(xs[down]) - x0;
+				let by = f64::from(ys[down]) - y0;
+				let bz = f64::from(zs[down]) - z0;
+				let nx = ay * bz - az * by;
+				let ny = az * bx - ax * bz;
+				let nz = ax * by - ay * bx;
+				let ny_sq = ny * ny;
+				let horiz_sq = nx * nx + nz * nz;
+				let len_sq = horiz_sq + ny_sq;
+
+				let mut is_level = false;
+				if len_sq > 0.0 {
+					if ny_sq >= level_share_sq * len_sq {
+						is_level = true;
+					} else if keep[at]
+						&& keep[right]
+						&& keep[down]
+						&& horiz_sq >= horiz_share_sq * len_sq
+					{
+						let horizontal = math::sqrt(horiz_sq / len_sq);
+						let folded = fold_quarter_turn(math::fast_atan2(nx, nz));
+						let bin = (folded * yaw_scale) as usize;
+						yaw_weights[bin.min(YAW_BINS - 1)] += horizontal;
+					}
+				}
+				level[at] = is_level;
+			}
+		}
+
+		yaw_weights
+	}
+
+	pub(crate) fn prepared_level(&self) -> &[bool] {
+		&self.level
+	}
+
+	pub(crate) fn add_prepared_frame(
+		&mut self,
+		frame: &DepthFrame,
+		cloud: &Cloud,
+		frame_yaw: &[f64; YAW_BINS],
 		estimated: bool,
 	) -> bool {
 		if self
 			.floor
 			.evaluate(
 				cloud,
-				level,
+				&self.level,
 				frame.origin,
 				reapers_rules::Gait::Ground,
 				estimated,
@@ -316,19 +429,21 @@ impl RoomGridBuilder {
 		{
 			return false;
 		}
-		self.chart_frame_with_cloud(frame, cloud)
+		self.chart_frame_with_cloud(frame, cloud, frame_yaw)
 	}
 
-	fn chart_frame_with_cloud(&mut self, frame: &DepthFrame, cloud: &Cloud) -> bool {
+	fn chart_frame_with_cloud(
+		&mut self,
+		frame: &DepthFrame,
+		cloud: &Cloud,
+		frame_yaw: &[f64; YAW_BINS],
+	) -> bool {
 		let Some(picture_floor) = self.floor.last_picture_floor() else {
 			return false;
 		};
-		let origin = frame.origin;
-		let at = self.placement(picture_floor, origin);
-		let columns = frame.width / STRIDE;
-		let rows = frame.height / STRIDE;
+		let at = self.placement(picture_floor, frame.origin);
 
-		self.chart(frame, cloud, columns, rows, at);
+		self.chart(cloud, frame_yaw, at);
 		self.carve(frame, at);
 
 		true
@@ -354,17 +469,9 @@ impl RoomGridBuilder {
 	}
 
 	/// Charts one picture's non-flying points and vertical structure directly
-	/// from the shared `Cloud`, checking 4-neighbour flying pixels only at
-	/// strided coordinates and computing vertical normals inline with zero
-	/// intermediate allocations.
-	fn chart(
-		&mut self,
-		frame: &DepthFrame,
-		cloud: &Cloud,
-		columns: usize,
-		rows: usize,
-		at: PictureAt,
-	) {
+	/// from the shared `Cloud`, reusing `self.keep` and `frame_yaw` from
+	/// [`prepare_frame`](Self::prepare_frame).
+	fn chart(&mut self, cloud: &Cloud, frame_yaw: &[f64; YAW_BINS], at: PictureAt) {
 		if !at.ground.is_finite()
 			|| at.ground <= 0.0
 			|| !at.picture_floor.is_finite()
@@ -374,9 +481,13 @@ impl RoomGridBuilder {
 		{
 			return;
 		}
-		let count = columns * rows;
+		let count = self.keep.len();
 		if count == 0 {
 			return;
+		}
+
+		for (dst, &weight) in self.yaw_weights.iter_mut().zip(frame_yaw) {
+			*dst += weight;
 		}
 
 		let (scale, origin) = (at.ground, at.origin);
@@ -384,98 +495,43 @@ impl RoomGridBuilder {
 		let height_scale = NOMINAL_FLOOR * at.heights / at.picture_floor;
 		let max_height = HEIGHT_BIN * HEIGHT_BINS as f64;
 		let inv_height_bin = 1.0 / HEIGHT_BIN;
-		let horiz_share_sq = YAW_HORIZONTAL_SHARE * YAW_HORIZONTAL_SHARE;
-		let yaw_scale = YAW_BINS as f64 / (PI / 2.0);
+		let xs = &cloud.xs[..count];
+		let ys = &cloud.ys[..count];
+		let zs = &cloud.zs[..count];
+		let keep = self.keep.as_slice();
+		let counts = self.counts.as_mut_slice();
+		let max_bin = self.max_bin.as_mut_slice();
 
-		// Compute which strided pixels pass the flying-pixel filter once so
-		// neighbour normals reject flying pixels identically to `Cloud::of_filtered`.
-		let mut keep = vec![false; count];
-		for row in 0..rows {
-			let sr = row * STRIDE;
-			let base = row * columns;
-			for column in 0..columns {
-				let sc = column * STRIDE;
-				keep[base + column] = is_not_flying(frame, sc, sr);
+		for (index, &kept) in keep.iter().enumerate() {
+			if !kept {
+				continue;
 			}
-		}
 
-		let xs = cloud.xs.as_slice();
-		let ys = cloud.ys.as_slice();
-		let zs = cloud.zs.as_slice();
-		let has_normals = columns >= 2 && rows >= 2;
+			let cy = f64::from(ys[index]);
+			if cy > 0.0 || !cy.is_finite() {
+				continue;
+			}
+			let x = f64::from(xs[index]) * scale + origin.x;
+			let z = f64::from(zs[index]) * scale + origin.z;
+			let away_sq = x * x + z * z;
+			if !(away_sq >= self_sq && away_sq.is_finite()) {
+				continue;
+			}
 
-		for row in 0..rows {
-			let row_base = row * columns;
-			let down_offset: isize = if row + 1 < rows {
-				columns as isize
-			} else {
-				-(columns as isize)
+			let height = (cy + at.picture_floor) * height_scale;
+			if !height.is_finite() || height < -FLOOR_SLACK || height >= max_height {
+				continue;
+			}
+
+			let Some(cell) = fine_cell(x, z) else {
+				continue;
 			};
-
-			for column in 0..columns {
-				let index = row_base + column;
-				if !keep[index] {
-					continue;
-				}
-
-				let cx = f64::from(xs[index]);
-				let cy = f64::from(ys[index]);
-				let cz = f64::from(zs[index]);
-
-				if has_normals {
-					let right = if column + 1 < columns {
-						index + 1
-					} else {
-						index - 1
-					};
-					let down = (index as isize + down_offset) as usize;
-					if keep[right] && keep[down] {
-						let ax = f64::from(xs[right]) - cx;
-						let ay = f64::from(ys[right]) - cy;
-						let az = f64::from(zs[right]) - cz;
-						let bx = f64::from(xs[down]) - cx;
-						let by = f64::from(ys[down]) - cy;
-						let bz = f64::from(zs[down]) - cz;
-						let nx = ay * bz - az * by;
-						let ny = az * bx - ax * bz;
-						let nz = ax * by - ay * bx;
-						let horiz_sq = nx * nx + nz * nz;
-						let len_sq = horiz_sq + ny * ny;
-
-						if len_sq > 0.0 && horiz_sq >= horiz_share_sq * len_sq {
-							let horizontal = math::sqrt(horiz_sq / len_sq);
-							let folded = math::fast_atan2(nx, nz).rem_euclid(PI / 2.0);
-							let bin = (folded * yaw_scale) as usize;
-							self.yaw_weights[bin.min(YAW_BINS - 1)] += horizontal;
-						}
-					}
-				}
-
-				if cy > 0.0 || !cy.is_finite() {
-					continue;
-				}
-				let x = cx * scale + origin.x;
-				let z = cz * scale + origin.z;
-				let away_sq = x * x + z * z;
-				if !(away_sq >= self_sq && away_sq.is_finite()) {
-					continue;
-				}
-
-				let height = (cy + at.picture_floor) * height_scale;
-				if !height.is_finite() || height < -FLOOR_SLACK || height >= max_height {
-					continue;
-				}
-
-				let Some(cell) = fine_cell(x, z) else {
-					continue;
-				};
-				let bin = ((height.max(0.0) * inv_height_bin) as usize).min(HEIGHT_BINS - 1);
-				let slot = cell * HEIGHT_BINS + bin;
-				self.counts[slot] = self.counts[slot].saturating_add(1);
-				let bin_tag = (bin + 1) as u8;
-				if bin_tag > self.max_bin[cell] {
-					self.max_bin[cell] = bin_tag;
-				}
+			let bin = ((height.max(0.0) * inv_height_bin) as usize).min(HEIGHT_BINS - 1);
+			let slot = cell * HEIGHT_BINS + bin;
+			counts[slot] = counts[slot].saturating_add(1);
+			let bin_tag = (bin + 1) as u8;
+			if bin_tag > max_bin[cell] {
+				max_bin[cell] = bin_tag;
 			}
 		}
 	}
@@ -484,6 +540,9 @@ impl RoomGridBuilder {
 	/// the lowest height above the floor at which it crossed. A point well
 	/// above that flew, since the ray passed beneath it.
 	fn carve(&mut self, frame: &DepthFrame, at: PictureAt) {
+		const OFFSET: f64 = EXTENT / 2.0 - FINE_OFFSET;
+		const INV_CELL: f64 = 1.0 / FINE_CELL;
+
 		if !at.ground.is_finite()
 			|| at.ground <= 0.0
 			|| !at.picture_floor.is_finite()
@@ -506,7 +565,9 @@ impl RoomGridBuilder {
 		let step_dz = pose.right.z * across_step;
 		let height_base = NOMINAL_FLOOR * at.heights;
 		let height_y_factor = height_base / (at.ground * at.picture_floor);
-		let clear = self.clear.as_mut_slice();
+		let gx0 = (at.origin.x + OFFSET) * INV_CELL;
+		let gz0 = (at.origin.z + OFFSET) * INV_CELL;
+		let clear = &mut self.clear[..FINE_CELLS];
 
 		for row in (0..frame.height).step_by(CARVE_STRIDE) {
 			let up = (1.0 - (row as f64 + 0.5) * inv_h) * frame.tan_half_height;
@@ -526,46 +587,33 @@ impl RoomGridBuilder {
 					let ray_z = dir_z * inv_stretch;
 					let hit_world = depth * stretch * at.ground;
 					let end_world = hit_world - CARVE_MARGIN;
+					let vx = ray_x * INV_CELL;
+					let vz = ray_z * INV_CELL;
 
-					if SELF_METRES < end_world {
-						const OFFSET: f64 = EXTENT / 2.0 - FINE_OFFSET;
-						const INV_CELL: f64 = 1.0 / FINE_CELL;
-						const FINE_SIDE_F: f64 = FINE_SIDE as f64;
-						let hit_cell = fine_cell(
+					if let Some((k_start, steps)) = carve_ray_range(end_world, gx0, gz0, vx, vz) {
+						let stop_cell = fine_cell(
 							ray_x * hit_world + at.origin.x,
 							ray_z * hit_world + at.origin.z,
-						);
-						let mut along_world = SELF_METRES;
-						let mut gx = (ray_x * along_world + at.origin.x + OFFSET) * INV_CELL;
-						let mut gz = (ray_z * along_world + at.origin.z + OFFSET) * INV_CELL;
-						let mut raw_height = height_base + ray_y * along_world * height_y_factor;
-						let dgx = ray_x * CARVE_STEP * INV_CELL;
-						let dgz = ray_z * CARVE_STEP * INV_CELL;
+						)
+						.unwrap_or(usize::MAX);
+						let along_start = SELF_METRES + k_start as f64 * CARVE_STEP;
+						let mut gx = gx0 + vx * along_start;
+						let mut gz = gz0 + vz * along_start;
+						let mut raw_height = height_base + ray_y * along_start * height_y_factor;
+						let dgx = vx * CARVE_STEP;
+						let dgz = vz * CARVE_STEP;
 						let d_height = ray_y * CARVE_STEP * height_y_factor;
 
-						while along_world < end_world {
-							if !(0.0..FINE_SIDE_F).contains(&gx)
-								|| !(0.0..FINE_SIDE_F).contains(&gz)
-							{
-								if gx < -1.0
-									|| gx > FINE_SIDE_F + 1.0
-									|| gz < -1.0
-									|| gz > FINE_SIDE_F + 1.0
-								{
-									break;
-								}
-							} else {
-								let cell = (gz as usize) * FINE_SIDE + (gx as usize);
-								if Some(cell) == hit_cell {
-									break;
-								}
-								let height = raw_height.max(0.0) as f32;
-								if height < clear[cell] {
-									clear[cell] = height;
-								}
+						for _ in 0..steps {
+							let cell = (gz as usize).min(FINE_SIDE - 1) * FINE_SIDE
+								+ (gx as usize).min(FINE_SIDE - 1);
+							if cell == stop_cell {
+								break;
 							}
-
-							along_world += CARVE_STEP;
+							let height = raw_height.max(0.0) as f32;
+							if height < clear[cell] {
+								clear[cell] = height;
+							}
 							gx += dgx;
 							gz += dgz;
 							raw_height += d_height;
@@ -777,7 +825,7 @@ fn levels_from(tops: &[f32], level: &[bool]) -> Vec<u8> {
 			continue;
 		}
 
-		let bin = math::round(f64::from(top) * inv_bin).clamp(0, LEVEL_BINS as i64 - 1) as usize;
+		let bin = ((f64::from(top) * inv_bin + 0.5) as usize).min(LEVEL_BINS - 1);
 		histogram[bin] += cell_area;
 	}
 
@@ -897,6 +945,10 @@ fn peaks_of(histogram: &[f64; LEVEL_BINS], smoothed: &[f64; LEVEL_BINS]) -> Vec<
 
 /// What every fine cell is, once its top is held to the room's levels.
 fn kinds_of(tops: &[f32], walls: &[bool], levels: &[u8]) -> Vec<FineKind> {
+	// Grid coordinates lie within [-4.95, 5.0] m on each axis, so radial
+	// distance is at most sqrt(50) < 7.08 m.
+	const MAX_LEVEL_SNAP: f64 = LEVEL_SNAP + LEVEL_SNAP_PER_METRE * 7.08;
+
 	let mut kinds = vec![FineKind::Unknown; FINE_CELLS];
 	let mut level_metres = [0.0_f64; MAX_LEVELS];
 	let level_count = levels.len().min(MAX_LEVELS);
@@ -923,8 +975,6 @@ fn kinds_of(tops: &[f32], walls: &[bool], levels: &[u8]) -> Vec<FineKind> {
 			}
 
 			let height = f64::from(top);
-			let x = origin_offset + column as f64 * FINE_CELL;
-			let tolerance = LEVEL_SNAP + LEVEL_SNAP_PER_METRE * math::sqrt(x * x + z_sq);
 			let mut best_level = 0_u8;
 			let mut best_dist = f64::INFINITY;
 
@@ -936,7 +986,16 @@ fn kinds_of(tops: &[f32], walls: &[bool], levels: &[u8]) -> Vec<FineKind> {
 				}
 			}
 
-			kinds[cell] = if best_dist <= tolerance {
+			let walkable = if best_dist <= LEVEL_SNAP {
+				true
+			} else if best_dist > MAX_LEVEL_SNAP {
+				false
+			} else {
+				let x = origin_offset + column as f64 * FINE_CELL;
+				best_dist <= LEVEL_SNAP + LEVEL_SNAP_PER_METRE * math::sqrt(x * x + z_sq)
+			};
+
+			kinds[cell] = if walkable {
 				FineKind::Walkable(best_level)
 			} else {
 				FineKind::Obstacle(top)
@@ -994,11 +1053,11 @@ fn room_yaw(weights: &[f64; YAW_BINS]) -> u8 {
 /// The coarse grid's votes, one set per cell.
 struct CoarseVotes {
 	/// Walkable votes, by cell and then by level index.
-	walk: Vec<u16>,
+	walk: Vec<u8>,
 	level_count: usize,
-	unknown: Vec<u16>,
-	obstacle: Vec<u16>,
-	wall: Vec<u16>,
+	unknown: Vec<u8>,
+	obstacle: Vec<u8>,
+	wall: Vec<u8>,
 	/// The highest obstacle top voted for each cell.
 	top: Vec<f32>,
 }
@@ -1026,8 +1085,8 @@ impl CoarseVotes {
 		for (cell, out) in cells.iter_mut().enumerate() {
 			let base = cell * self.level_count;
 			let mut best_level = 0usize;
-			let mut best_walk = 0u16;
-			let mut total_walk = 0u16;
+			let mut best_walk = 0_u8;
+			let mut total_walk = 0_u8;
 
 			for level in 0..levels.len() {
 				let votes = self.walk[base + level];
@@ -1061,8 +1120,97 @@ impl CoarseVotes {
 	}
 }
 
+/// Fast exact unrotated 2×2 downsampling when `yaw == 0`: avoids trig,
+/// rotation, per-cell `floor`, and the `CoarseVotes` scratch tables.
+///
+/// With `FINE_OFFSET = FINE_CELL / 2`, fine index `i` maps to coarse index
+/// `(i + 1) / 2` (with fine index `FINE_SIDE - 1` falling outside the grid),
+/// so coarse cell `0` takes fine index `0` and coarse cell `k >= 1` takes
+/// fine indices `2*k - 1` and `2*k`.
+fn downsample_unrotated(kinds: &[FineKind]) -> Vec<u8> {
+	let mut cells = vec![RoomCell::UNKNOWN.byte(); GRID_SIDE * GRID_SIDE];
+
+	for coarse_row in 0..GRID_SIDE {
+		let (r0, r1) = if coarse_row == 0 {
+			(0, 1)
+		} else {
+			(2 * coarse_row - 1, 2 * coarse_row + 1)
+		};
+		let out_row = &mut cells[coarse_row * GRID_SIDE..(coarse_row + 1) * GRID_SIDE];
+
+		for (coarse_col, out) in out_row.iter_mut().enumerate() {
+			let (c0, c1) = if coarse_col == 0 {
+				(0, 1)
+			} else {
+				(2 * coarse_col - 1, 2 * coarse_col + 1)
+			};
+
+			let mut unknown = 0_u8;
+			let mut obstacle = 0_u8;
+			let mut wall = 0_u8;
+			let mut top = 0.0_f32;
+			let mut walk_levels = [0_u8; 4];
+			let mut total_walk = 0_usize;
+
+			for row in r0..r1 {
+				let base = row * FINE_SIDE;
+				for &kind in &kinds[base + c0..base + c1] {
+					match kind {
+						FineKind::Unknown => unknown += 1,
+						FineKind::Walkable(level) => {
+							walk_levels[total_walk] = level;
+							total_walk += 1;
+						}
+						FineKind::Obstacle(height) => {
+							obstacle += 1;
+							top = top.max(height);
+						}
+						FineKind::Wall => wall += 1,
+					}
+				}
+			}
+
+			let walk_count = total_walk as u8;
+			let known = walk_count + obstacle + wall;
+
+			if wall > 0 && wall >= walk_count && wall >= obstacle && wall >= unknown {
+				*out = RoomCell::WALL.byte();
+			} else if unknown > known {
+				// Nothing was seen in most of it, so nothing is known.
+			} else if total_walk > 0 && walk_count >= obstacle {
+				let seen = &walk_levels[..total_walk];
+				let mut best_level = seen[0];
+				if seen.len() > 1 {
+					let mut best_count = 0_usize;
+					for &level in seen {
+						let mut count = 0_usize;
+						for &other in seen {
+							count += usize::from(other == level);
+						}
+						if count > best_count || (count == best_count && level > best_level) {
+							best_count = count;
+							best_level = level;
+						}
+					}
+				}
+				*out = RoomCell::walkable(best_level).byte();
+			} else if obstacle > 0 {
+				let centimetres = math::round(f64::from(top) * 100.0)
+					.clamp(1, RoomCell::MAX_OBSTACLE_CENTIMETRES);
+				*out = RoomCell::obstacle(centimetres).byte();
+			}
+		}
+	}
+
+	cells
+}
+
 /// Votes every fine cell into the 10 cm grid, turned by `yaw`.
 fn downsample(kinds: &[FineKind], levels: &[u8], yaw: u8) -> Vec<u8> {
+	if yaw == 0 {
+		return downsample_unrotated(kinds);
+	}
+
 	let mut votes = CoarseVotes::new(levels.len());
 	let angle = f64::from(yaw) * 2.0 * PI / 256.0;
 	let sine = math::sin(angle);
@@ -1093,15 +1241,18 @@ fn downsample(kinds: &[FineKind], levels: &[u8], yaw: u8) -> Vec<u8> {
 			let coarse = coarse_row as usize * GRID_SIDE + column as usize;
 
 			match kind {
-				FineKind::Unknown => votes.unknown[coarse] += 1,
+				FineKind::Unknown => {
+					votes.unknown[coarse] = votes.unknown[coarse].saturating_add(1);
+				}
 				FineKind::Walkable(level) => {
-					votes.walk[coarse * votes.level_count + level as usize] += 1;
+					let slot = coarse * votes.level_count + level as usize;
+					votes.walk[slot] = votes.walk[slot].saturating_add(1);
 				}
 				FineKind::Obstacle(top) => {
-					votes.obstacle[coarse] += 1;
+					votes.obstacle[coarse] = votes.obstacle[coarse].saturating_add(1);
 					votes.top[coarse] = votes.top[coarse].max(top);
 				}
-				FineKind::Wall => votes.wall[coarse] += 1,
+				FineKind::Wall => votes.wall[coarse] = votes.wall[coarse].saturating_add(1),
 			}
 		}
 	}
@@ -1119,81 +1270,196 @@ fn downsample(kinds: &[FineKind], levels: &[u8], yaw: u8) -> Vec<u8> {
 /// An obstacle as tall as or taller than the eye shadows the floor all the
 /// way to the edge of the grid.
 fn hide(cells: &mut [u8], levels: &[u8], eye_height: f64) {
+	const OCTANT_RAYS: usize = HIDDEN_RAYS / 8;
+	let angle_step = 2.0 * PI / HIDDEN_RAYS as f64;
+	let diag = core::f64::consts::FRAC_1_SQRT_2;
+
+	for (cosine, sine) in [
+		(1.0, 0.0),
+		(0.0, 1.0),
+		(-1.0, 0.0),
+		(0.0, -1.0),
+		(diag, diag),
+		(-diag, diag),
+		(-diag, -diag),
+		(diag, -diag),
+	] {
+		cast_hidden_ray(cells, levels, eye_height, cosine, sine);
+	}
+
+	for ray in 1..OCTANT_RAYS {
+		let angle = ray as f64 * angle_step;
+		let sine = math::sin(angle);
+		let cosine = math::cos(angle);
+		for (cx, sz) in [
+			(cosine, sine),
+			(sine, cosine),
+			(-sine, cosine),
+			(-cosine, sine),
+			(-cosine, -sine),
+			(-sine, -cosine),
+			(sine, -cosine),
+			(cosine, -sine),
+		] {
+			cast_hidden_ray(cells, levels, eye_height, cx, sz);
+		}
+	}
+}
+
+#[inline]
+fn cast_hidden_ray(cells: &mut [u8], levels: &[u8], eye_height: f64, cosine: f64, sine: f64) {
 	let hidden = RoomCell::hidden(0).byte();
 	let half_extent = EXTENT / 2.0;
 	let inv_grid = 1.0 / GRID_CELL;
 	let center = half_extent * inv_grid;
 	let inv_eye = 1.0 / eye_height;
 	let grid_side_i = GRID_SIDE as i64;
-	let angle_step = 2.0 * PI / HIDDEN_RAYS as f64;
+	let mut shadow_end = 0.0;
+	let mut last = usize::MAX;
+	let mut along = HIDDEN_STEP;
+	let step_x = cosine * HIDDEN_STEP * inv_grid;
+	let step_z = sine * HIDDEN_STEP * inv_grid;
+	let mut gx = center + step_x;
+	let mut gz = center + step_z;
 
-	for ray in 0..HIDDEN_RAYS {
-		let angle = ray as f64 * angle_step;
-		let sine = math::sin(angle);
-		let cosine = math::cos(angle);
-		let mut shadow_end = 0.0;
-		let mut last = usize::MAX;
-		let mut along = HIDDEN_STEP;
-		let step_x = cosine * HIDDEN_STEP * inv_grid;
-		let step_z = sine * HIDDEN_STEP * inv_grid;
-		let mut gx = center + step_x;
-		let mut gz = center + step_z;
+	while along <= half_extent {
+		let column = math::fast_floor(gx);
+		let row = math::fast_floor(gz);
 
-		while along <= half_extent {
-			let column = math::fast_floor(gx);
-			let row = math::fast_floor(gz);
+		if column < 0 || row < 0 || column >= grid_side_i || row >= grid_side_i {
+			break;
+		}
 
-			if column < 0 || row < 0 || column >= grid_side_i || row >= grid_side_i {
-				break;
-			}
+		let cell = row as usize * GRID_SIDE + column as usize;
 
-			let cell = row as usize * GRID_SIDE + column as usize;
+		if cell != last {
+			last = cell;
 
-			if cell != last {
-				last = cell;
+			let Some(value) = RoomCell::from_byte(cells[cell]) else {
+				along += HIDDEN_STEP;
+				gx += step_x;
+				gz += step_z;
+				continue;
+			};
 
-				let Some(value) = RoomCell::from_byte(cells[cell]) else {
-					along += HIDDEN_STEP;
-					gx += step_x;
-					gz += step_z;
-					continue;
-				};
-
-				match value.kind {
-					RoomCellKind::Wall => break,
-					RoomCellKind::Unknown => {
-						if along <= shadow_end {
-							cells[cell] = hidden;
-						}
+			match value.kind {
+				RoomCellKind::Wall => break,
+				RoomCellKind::Unknown => {
+					if along <= shadow_end {
+						cells[cell] = hidden;
 					}
-					RoomCellKind::Walkable | RoomCellKind::Hidden | RoomCellKind::Obstacle => {
-						let centimetres: i64 = match value.kind {
-							RoomCellKind::Obstacle => value.top_centimetres(),
-							_ => i64::from(levels[value.payload as usize]),
-						};
-						let top = centimetres as f64 / 100.0;
+				}
+				RoomCellKind::Walkable | RoomCellKind::Hidden | RoomCellKind::Obstacle => {
+					let centimetres: i64 = match value.kind {
+						RoomCellKind::Obstacle => value.top_centimetres(),
+						_ => i64::from(levels[value.payload as usize]),
+					};
+					let top = centimetres as f64 / 100.0;
 
-						if top >= eye_height {
-							shadow_end = EXTENT;
-						} else if top > 0.0 {
-							shadow_end =
-								shadow_end.max((along + GRID_CELL / 2.0) / (1.0 - top * inv_eye));
-						}
+					if top >= eye_height {
+						shadow_end = EXTENT;
+					} else if top > 0.0 {
+						shadow_end =
+							shadow_end.max((along + GRID_CELL / 2.0) / (1.0 - top * inv_eye));
 					}
 				}
 			}
+		}
 
-			along += HIDDEN_STEP;
-			gx += step_x;
-			gz += step_z;
+		along += HIDDEN_STEP;
+		gx += step_x;
+		gz += step_z;
+	}
+}
+
+/// Folds an angle in `[-PI, PI]` into `[0, FRAC_PI_2)` without calling `fmod`.
+#[inline]
+fn fold_quarter_turn(mut angle: f64) -> f64 {
+	const QUARTER: f64 = core::f64::consts::FRAC_PI_2;
+	if angle < 0.0 {
+		angle += PI;
+	}
+	if angle >= QUARTER {
+		angle -= QUARTER;
+		if angle >= QUARTER {
+			angle -= QUARTER;
 		}
 	}
+	angle
+}
+
+/// Clips `[t0, t1]` against `0.0 <= p0 + vel * t < limit`.
+#[inline]
+fn clip_slab(t0: f64, t1: f64, p0: f64, vel: f64, limit: f64) -> Option<(f64, f64)> {
+	if vel.abs() < 1e-12 {
+		return (0.0..limit).contains(&p0).then_some((t0, t1));
+	}
+	let inv_vel = 1.0 / vel;
+	let edge_a = -p0 * inv_vel;
+	let edge_b = (limit - p0) * inv_vel;
+	let (lo, hi) = if vel > 0.0 {
+		(edge_a, edge_b)
+	} else {
+		(edge_b, edge_a)
+	};
+	let clipped_start = t0.max(lo);
+	let clipped_end = t1.min(hi);
+	(clipped_start < clipped_end).then_some((clipped_start, clipped_end))
+}
+
+/// Returns `(k_start, steps)` for the portion of `[SELF_METRES, end_world)`
+/// whose fine-grid coordinates lie inside `[0, FINE_SIDE)²`.
+#[inline]
+fn carve_ray_range(end_world: f64, gx0: f64, gz0: f64, vx: f64, vz: f64) -> Option<(usize, usize)> {
+	const FINE_SIDE_F: f64 = FINE_SIDE as f64;
+	const INV_CARVE_STEP: f64 = 1.0 / CARVE_STEP;
+
+	if !end_world.is_finite() || end_world <= SELF_METRES {
+		return None;
+	}
+	let (t_x0, t_x1) = clip_slab(SELF_METRES, end_world, gx0, vx, FINE_SIDE_F)?;
+	let (t_enter, t_exit) = clip_slab(t_x0, t_x1, gz0, vz, FINE_SIDE_F)?;
+
+	let d_start = (t_enter - SELF_METRES) * INV_CARVE_STEP;
+	let mut k_start = d_start as usize;
+	if (k_start as f64) < d_start {
+		k_start += 1;
+	}
+	let d_end = (t_exit - SELF_METRES) * INV_CARVE_STEP;
+	let mut k_end = d_end as usize;
+	if (k_end as f64) < d_end {
+		k_end += 1;
+	}
+
+	while k_start < k_end {
+		let along = SELF_METRES + k_start as f64 * CARVE_STEP;
+		let cx = gx0 + vx * along;
+		let cz = gz0 + vz * along;
+		if (0.0..FINE_SIDE_F).contains(&cx) && (0.0..FINE_SIDE_F).contains(&cz) {
+			break;
+		}
+		k_start += 1;
+	}
+	while k_end > k_start {
+		let along = SELF_METRES + (k_end - 1) as f64 * CARVE_STEP;
+		let cx = gx0 + vx * along;
+		let cz = gz0 + vz * along;
+		if along < end_world && (0.0..FINE_SIDE_F).contains(&cx) && (0.0..FINE_SIDE_F).contains(&cz)
+		{
+			break;
+		}
+		k_end -= 1;
+	}
+
+	let steps = k_end - k_start;
+	(steps > 0).then_some((k_start, steps))
 }
 
 /// Whether a single pixel `(column, row)` is valid and not flying across a
 /// silhouette relative to its 4-neighbours.
 #[inline]
 fn is_not_flying(frame: &DepthFrame, column: usize, row: usize) -> bool {
+	const SHARE: f32 = FLYING_PIXEL_SHARE as f32;
 	let width = frame.width;
 	let depths = frame.depths.as_slice();
 	let at = row * width + column;
@@ -1201,12 +1467,8 @@ fn is_not_flying(frame: &DepthFrame, column: usize, row: usize) -> bool {
 	if !(depth > 0.0 && depth.is_finite()) {
 		return false;
 	}
-	let depth_f = f64::from(depth);
 	let exceeds = |other: f32| -> bool {
-		let other_f = f64::from(other);
-		other > 0.0
-			&& other.is_finite()
-			&& (depth_f - other_f).abs() > FLYING_PIXEL_SHARE * depth_f.min(other_f)
+		other > 0.0 && other.is_finite() && (depth - other).abs() > SHARE * depth.min(other)
 	};
 	if column > 0 && exceeds(depths[at - 1]) {
 		return false;
@@ -1331,5 +1593,89 @@ mod tests {
 		assert!(flat[100 * FINE_SIDE + 100]);
 		assert!(!step[100 * FINE_SIDE + 100], "a step is not a level top");
 		assert!(step[50 * FINE_SIDE + 50], "the floor around it still is");
+	}
+
+	#[test]
+	fn fold_quarter_turn_matches_rem_euclid() {
+		let quarter = core::f64::consts::FRAC_PI_2;
+		for step in -360..=360 {
+			let angle = f64::from(step) * PI / 360.0;
+			let folded = fold_quarter_turn(angle);
+			assert!(
+				(0.0..quarter).contains(&folded),
+				"folded {folded} out of range for angle {angle}"
+			);
+			let expected = angle.rem_euclid(quarter);
+			let diff = (folded - expected).abs();
+			let wrapped_diff = (diff - quarter).abs();
+			assert!(
+				diff.min(wrapped_diff) < 1e-12,
+				"angle {angle}: folded {folded} != expected {expected}"
+			);
+		}
+	}
+
+	#[test]
+	fn downsample_unrotated_matches_general_vote_path() {
+		let levels = [0_u8, 45, 75];
+		let mut kinds = vec![FineKind::Unknown; FINE_CELLS];
+		for row in 0..FINE_SIDE {
+			for col in 0..FINE_SIDE {
+				let idx = row * FINE_SIDE + col;
+				kinds[idx] = match (row * 7 + col * 13) % 7 {
+					0 => FineKind::Unknown,
+					1 => FineKind::Walkable(0),
+					2 => FineKind::Walkable(1),
+					3 => FineKind::Walkable(2),
+					4 => FineKind::Obstacle(0.62),
+					5 => FineKind::Obstacle(1.15),
+					_ => FineKind::Wall,
+				};
+			}
+		}
+
+		// Reference general path at angle 0.
+		let mut votes = CoarseVotes::new(levels.len());
+		let inv_grid = 1.0 / GRID_CELL;
+		let half_extent = EXTENT / 2.0;
+		let origin_offset = -half_extent + FINE_OFFSET + 0.5 * FINE_CELL;
+		let step_gx = FINE_CELL * inv_grid;
+		let grid_side_i = GRID_SIDE as i64;
+		for row in 0..FINE_SIDE {
+			let z = origin_offset + row as f64 * FINE_CELL;
+			let mut gx = (origin_offset + half_extent) * inv_grid;
+			let gz = (z + half_extent) * inv_grid;
+			for &kind in &kinds[row * FINE_SIDE..(row + 1) * FINE_SIDE] {
+				let column = math::fast_floor(gx);
+				let coarse_row = math::fast_floor(gz);
+				gx += step_gx;
+				if column < 0
+					|| coarse_row < 0
+					|| column >= grid_side_i
+					|| coarse_row >= grid_side_i
+				{
+					continue;
+				}
+				let coarse = coarse_row as usize * GRID_SIDE + column as usize;
+				match kind {
+					FineKind::Unknown => {
+						votes.unknown[coarse] = votes.unknown[coarse].saturating_add(1);
+					}
+					FineKind::Walkable(level) => {
+						let slot = coarse * votes.level_count + level as usize;
+						votes.walk[slot] = votes.walk[slot].saturating_add(1);
+					}
+					FineKind::Obstacle(top) => {
+						votes.obstacle[coarse] = votes.obstacle[coarse].saturating_add(1);
+						votes.top[coarse] = votes.top[coarse].max(top);
+					}
+					FineKind::Wall => {
+						votes.wall[coarse] = votes.wall[coarse].saturating_add(1);
+					}
+				}
+			}
+		}
+
+		assert_eq!(downsample_unrotated(&kinds), votes.choose(&levels));
 	}
 }

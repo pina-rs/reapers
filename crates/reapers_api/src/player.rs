@@ -9,7 +9,6 @@ use leptoskit_rpc as rpc;
 use reapers_rules::GeoFix;
 use reapers_rules::HuntSettlement;
 use reapers_rules::PlayerState;
-use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -185,7 +184,8 @@ pub struct SettledHunt {
 }
 
 /// A signed absorption receipt, ready for the Reapers program.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "server", derive(schemars::JsonSchema))]
 pub struct ChainReceipt {
 	/// The 98-byte receipt message, in standard base64.
 	pub message: String,
@@ -211,7 +211,8 @@ pub struct ChainReceipt {
 }
 
 /// The public key absorption receipts are checked against.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "server", derive(schemars::JsonSchema))]
 pub struct KeeperKey {
 	/// The 32-byte Ed25519 key, as 64 hexadecimal digits.
 	pub hex: String,

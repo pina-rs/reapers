@@ -31,21 +31,17 @@ use reapers_rules::Nft;
 use reapers_rules::Timestamp;
 use serde::Deserialize;
 use serde::Serialize;
-use sha2::Digest as _;
-use sha2::Sha256;
 use solana_kit_core::Address;
 use solana_kit_core::Hash;
 use solana_kit_core::Instruction;
 use solana_kit_core::Signature;
-use solana_kit_core::codecs::Limits;
 use solana_kit_core::crypto::Keypair;
+use solana_kit_core::crypto::hash;
 use solana_kit_core::crypto::verify;
 use solana_kit_core::transaction::Lifetime;
 use solana_kit_core::transaction::Message;
 use solana_kit_core::transaction::Transaction;
 use solana_kit_core::transaction::Version;
-use solana_kit_system::TransferSol;
-use solana_kit_system::TransferSolAccounts;
 
 use crate::backend::KeeperError;
 use crate::backend::KeeperResult;
@@ -252,17 +248,15 @@ pub struct SimnetChain {
 
 /// The name an address is made from, so every device's simnet agrees on it.
 fn named(name: &str) -> Address {
-	Address::from_bytes(Sha256::digest(format!("reapers-simnet:{name}").as_bytes()).into())
+	Address::from_bytes(*hash(&[b"reapers-simnet:", name.as_bytes()]).as_bytes())
 }
 
 /// The keeper that signs absorption receipts on the simnet. Its key is made
 /// from a public name, so its receipts prove only that the layout and the
 /// check work, which is what a rehearsal needs.
 fn keeper_key() -> Keypair {
-	Keypair::from_seed(&Sha256::digest(b"reapers-simnet:keeper").into())
+	Keypair::from_seed(hash(&[b"reapers-simnet:keeper"]).as_bytes())
 }
-
-const LIMITS: Limits = Limits::new(1232, 64);
 
 impl SimnetChain {
 	/// How long a transaction takes to confirm, as one sent to a cluster
@@ -301,7 +295,10 @@ impl SimnetChain {
 		let stored = prefs.get(Self::STORAGE_KEY).await?;
 		let fresh = stored.is_none();
 		let state = match stored {
-			Some(value) => serde_json::from_value(value).map_err(KeeperError::unavailable)?,
+			Some(value) => {
+				let bytes = serde_json::to_vec(&value).map_err(KeeperError::unavailable)?;
+				serde_json::from_slice(&bytes).map_err(KeeperError::unavailable)?
+			}
 			None => {
 				Genesis {
 					secret: platform::random_bytes().await?,
@@ -355,7 +352,7 @@ impl SimnetChain {
 	/// The address that stands for `nft` on the simnet: its invented mint
 	/// is a string, and the program needs 32 bytes.
 	pub fn mint_for(nft: Nft) -> Address {
-		Address::from_bytes(Sha256::digest(nft.mock_mint().as_bytes()).into())
+		Address::from_bytes(*hash(&[nft.mock_mint().as_bytes()]).as_bytes())
 	}
 
 	/// The Core collection that stands for `nft`'s collection.
@@ -385,8 +382,8 @@ impl SimnetChain {
 			.transactions
 			.last()
 			.map_or_else(|| self.wallet(), |last| last.signature.clone());
-		let blockhash =
-			Hash::from_bytes(Sha256::digest(format!("{previous}:{slot}").as_bytes()).into());
+		let slot_str = slot.to_string();
+		let blockhash = hash(&[previous.as_bytes(), b":", slot_str.as_bytes()]);
 
 		let (signature, wire) = match self.instructions(&post) {
 			Some(instructions) => {
@@ -551,25 +548,14 @@ impl SimnetChain {
 	/// wallet signs.
 	fn instructions(&self, post: &SimnetPost) -> Option<Vec<Instruction>> {
 		let wallet = self.wallet_key().address();
-		let memo = |text: String| solana_kit_memo::add_memo(&text, &[wallet], LIMITS).ok();
 		let mint = post.nft.map(|nft| nft.mock_mint()).unwrap_or_default();
 
 		match post.instruction {
 			SimnetInstruction::Airdrop => None,
 			SimnetInstruction::Buy => {
 				Some(vec![
-					TransferSol {
-						amount: post.lamports.max(0) as u64,
-					}
-					.instruction(
-						TransferSolAccounts {
-							source: wallet,
-							destination: Self::market(),
-						},
-						LIMITS,
-					)
-					.ok()?,
-					memo(format!("reapers-simnet/1 buy {mint}"))?,
+					program::transfer_sol(wallet, Self::market(), post.lamports.max(0) as u64),
+					program::memo(&format!("reapers-simnet/1 buy {mint}"), wallet),
 				])
 			}
 			SimnetInstruction::Escrow => {

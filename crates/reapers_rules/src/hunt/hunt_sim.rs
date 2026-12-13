@@ -211,9 +211,10 @@ pub struct HuntSim {
 	exposed_until: i64,
 
 	// Seals --------------------------------------------------------------
-	open_until: Vec<i64>,
-	shut_until: Vec<i64>,
-	opened_order: Vec<i64>,
+	seal_count: usize,
+	open_until: [i64; Self::MAX_SEALS],
+	shut_until: [i64; Self::MAX_SEALS],
+	opened_order: [i64; Self::MAX_SEALS],
 	opened_count: i64,
 
 	// Hits ---------------------------------------------------------------
@@ -239,6 +240,7 @@ pub struct HuntSim {
 	flinched_this_shriek: bool,
 	steadfast_spent: bool,
 	fight_ticks: i64,
+	fight_limit_ticks: i64,
 
 	// Charge -------------------------------------------------------------
 	next_charge_tick: i64,
@@ -356,6 +358,10 @@ impl Orb {
 }
 
 impl HuntSim {
+	/// Upper bound on seals per vessel, sized for stack storage without heap
+	/// allocation.
+	const MAX_SEALS: usize = 8;
+
 	/// A lone hunt: the husk hides somewhere around the reaper, and its ward
 	/// is theirs alone to break.
 	///
@@ -487,7 +493,13 @@ impl HuntSim {
 		} else {
 			1.0
 		};
-		let seals = vessel.seals().len();
+		let seal_count = vessel.seals().len();
+		debug_assert!(seal_count <= Self::MAX_SEALS);
+		let fight_limit_ticks = if in_rift {
+			RiftRules::FIGHT_LIMIT_TICKS
+		} else {
+			math::round(HuntRules::FIGHT_LIMIT_TICKS as f64 * difficulty.fight_length())
+		};
 		let mut sim = Self {
 			seed,
 			vessel,
@@ -555,9 +567,10 @@ impl HuntSim {
 			burn_per_tick: 0.0,
 			frozen_until: 0,
 			exposed_until: 0,
-			open_until: vec![0; seals],
-			shut_until: vec![0; seals],
-			opened_order: vec![0; seals],
+			seal_count,
+			open_until: [0; Self::MAX_SEALS],
+			shut_until: [0; Self::MAX_SEALS],
+			opened_order: [0; Self::MAX_SEALS],
 			opened_count: 0,
 			last_hit_tick: -HuntRules::CADENCE_WINDOW_TICKS - 1,
 			ambush_strike_ready: false,
@@ -579,6 +592,7 @@ impl HuntSim {
 			flinched_this_shriek: false,
 			steadfast_spent: false,
 			fight_ticks: 0,
+			fight_limit_ticks,
 			next_charge_tick: -1,
 			charge_start_tick: 0,
 			staggered_until: 0,
@@ -855,12 +869,8 @@ impl HuntSim {
 		}
 	}
 
-	fn fight_limit_ticks(&self) -> i64 {
-		if self.in_rift {
-			RiftRules::FIGHT_LIMIT_TICKS
-		} else {
-			math::round(HuntRules::FIGHT_LIMIT_TICKS as f64 * self.difficulty.fight_length())
-		}
+	const fn fight_limit_ticks(&self) -> i64 {
+		self.fight_limit_ticks
 	}
 
 	/// Sets the ward to what the whole circle has left of it.
@@ -1179,7 +1189,7 @@ impl HuntSim {
 	/// Follows a walker's jump with the crosshair: a tick in the air that
 	/// stays within [`HuntRules::LEAP_TRACK_AIM`] of its body counts towards
 	/// the landing reward.
-	fn track_leap(&mut self, aim: Vec3) {
+	fn track_leap(&mut self, aim: Aim) {
 		if !self.room_traversal {
 			return;
 		}
@@ -1195,12 +1205,13 @@ impl HuntSim {
 
 		self.leap_airborne = airborne;
 
-		if airborne {
+		if airborne && self.leap_track_ticks < HuntRules::LEAP_TRACK_TICKS {
 			let eye = self.eye.point();
-			let direction = (walker.position() - eye).normalized();
+			let offset = walker.position() - eye;
+			let direction = offset.normalized();
 
-			if aim.angle_to(direction) <= HuntRules::LEAP_TRACK_AIM
-				&& !self.room_hides(walker.position() - eye)
+			if aim.direction().angle_to(direction) <= HuntRules::LEAP_TRACK_AIM
+				&& !self.room_hides(offset)
 			{
 				self.leap_track_ticks += 1;
 			}
@@ -1223,8 +1234,7 @@ impl HuntSim {
 
 		let current = self.pose();
 		let eye = self.eye.point();
-		let forward = current.forward();
-		let left = current.left();
+		let (forward, left) = current.axes();
 		let neg_dir = -current.direction_from(eye);
 
 		for index in 0..self.seal_count() {
@@ -1265,7 +1275,8 @@ impl HuntSim {
 
 		match Arsenal::archetype_of(self.slot) {
 			Some(Archetype::Gun) => {
-				self.on_open_seal(aim)
+				self.nearest_open_seal(aim, &current, self.stats.reach_radians)
+					.is_some()
 					|| (current.covers(self.eye.point(), aim, self.stats.assist_radians)
 						&& !self.room_hides(aim * current.distance_from(self.eye.point())))
 			}
@@ -1382,24 +1393,17 @@ impl HuntSim {
 
 	/// Whether seal `index` can be struck right now.
 	pub fn seal_open(&self, index: usize) -> bool {
-		if !self.fighting()
-			|| self
-				.open_until
-				.get(index)
-				.is_none_or(|&until| self.tick >= until)
-		{
+		if !self.fighting() || index >= self.seal_count || self.tick >= self.open_until[index] {
 			return false;
 		}
 
 		let current = self.pose();
+		let eye = self.eye.point();
+		let (forward, left) = current.axes();
+		let offset = current.seal_offset_with(index, forward, left);
 
-		current.seal_faces(self.eye.point(), index) && !self.behind_cover(&current, index)
-	}
-
-	/// Whether seal `index` of a husk at `current` is behind something in
-	/// the room, out of sight and out of reach.
-	fn behind_cover(&self, current: &HuskPose, index: usize) -> bool {
-		self.room_hides(current.seal_position(index) - self.eye.point())
+		HuskPose::seal_offset_faces(offset, -current.direction_from(eye))
+			&& !self.room_hides(current.position + offset - eye)
 	}
 
 	/// Whether something in the room stands along `way` from the eye:
@@ -1418,8 +1422,8 @@ impl HuntSim {
 		}
 	}
 
-	fn seal_count(&self) -> usize {
-		self.vessel.seals().len()
+	const fn seal_count(&self) -> usize {
+		self.seal_count
 	}
 
 	pub(crate) fn opened_order_of(&self, index: usize) -> i64 {
@@ -1432,10 +1436,10 @@ impl HuntSim {
 		if !self.fighting() {
 			return 0;
 		}
-		let count = self.seal_count();
+		let count = self.seal_count;
 		let mut maybe_open = 0_u8;
-		for index in 0..count {
-			if self.tick < self.open_until[index] {
+		for (index, &until) in self.open_until[..count].iter().enumerate() {
+			if self.tick < until {
 				maybe_open |= 1 << index;
 			}
 		}
@@ -1444,8 +1448,7 @@ impl HuntSim {
 		}
 		let current = self.pose();
 		let eye = self.eye.point();
-		let forward = current.forward();
-		let left = current.left();
+		let (forward, left) = current.axes();
 		let neg_dir = -current.direction_from(eye);
 		let mut mask = 0_u8;
 		for index in 0..count {
@@ -1468,13 +1471,13 @@ impl HuntSim {
 	/// Only a reaper with the measure perk is shown this.
 	pub fn seal_rank(&self, index: usize) -> Option<usize> {
 		let mask = self.open_seals_mask();
-		if index >= self.seal_count() || (mask & (1 << index)) == 0 {
+		if index >= self.seal_count || (mask & (1 << index)) == 0 {
 			return None;
 		}
 
 		let order = self.opened_order[index];
 		let mut rank = 0;
-		for (other, &other_order) in self.opened_order.iter().enumerate().take(self.seal_count()) {
+		for (other, &other_order) in self.opened_order[..self.seal_count].iter().enumerate() {
 			if (mask & (1 << other)) != 0 && other_order < order {
 				rank += 1;
 			}
@@ -1496,7 +1499,7 @@ impl HuntSim {
 		}
 
 		self.eye = input.eye;
-		self.track_leap(input.aim.direction());
+		self.track_leap(input.aim);
 		let thrown = self.let_go(input);
 
 		self.step_missed_orb(events);
@@ -1613,7 +1616,7 @@ impl HuntSim {
 					events.push(HuntEvent::GiftStirred(ReaperGift::Passage));
 				}
 				Some(ReaperGift::Foreknowledge) => {
-					for until in &mut self.open_until {
+					for until in &mut self.open_until[..self.seal_count] {
 						*until += SoulRules::FOREKNOWLEDGE_TICKS_PER_STRENGTH
 							* self.stats.gift_strength();
 					}
@@ -1745,7 +1748,7 @@ impl HuntSim {
 			self.phase_end_tick = self.tick + HuntRules::SHRIEK_TICKS;
 			self.flinched_this_shriek = false;
 			let tick = self.tick;
-			self.open_until.fill(tick);
+			self.open_until[..self.seal_count].fill(tick);
 			events.push(HuntEvent::ShriekBegan);
 			return;
 		}
@@ -2077,55 +2080,61 @@ impl HuntSim {
 	}
 
 	fn step_seals(&mut self, events: &mut Vec<HuntEvent>) {
-		let count = self.seal_count();
+		let count = self.seal_count;
 		let target_open = HuntRules::OPEN_SEALS.min(count);
 		let current = self.pose();
 		let eye = self.eye.point();
-		let forward = current.forward();
-		let left = current.left();
+		let (forward, left) = current.axes();
 		let neg_dir = -current.direction_from(eye);
 		let fighting = self.fighting();
 
-		// Compute visibility for every seal that is either currently timed open
-		// or eligible to open, at most once per seal.
+		// Pass 1: count visible timed-open seals and return as soon as enough
+		// are open, avoiding cover raycasts on shut seals.
 		let mut open = 0usize;
-		let mut ready = [0usize; 8];
-		let mut ready_len = 0usize;
+		if fighting {
+			for index in 0..count {
+				if self.tick >= self.open_until[index] {
+					continue;
+				}
+				let offset = current.seal_offset_with(index, forward, left);
+				if HuskPose::seal_offset_faces(offset, neg_dir)
+					&& !self.room_hides(current.position + offset - eye)
+				{
+					open += 1;
+					if open >= target_open {
+						return;
+					}
+				}
+			}
+		}
 
+		// Pass 2: collect visible shut seals whose cooldown has elapsed.
+		let mut ready = [0usize; Self::MAX_SEALS];
+		let mut ready_len = 0usize;
 		for index in 0..count {
-			let timed_open = self.tick < self.open_until[index];
-			let eligible = !timed_open && self.tick >= self.shut_until[index];
-			if !timed_open && !eligible {
+			if self.tick < self.open_until[index] || self.tick < self.shut_until[index] {
 				continue;
 			}
 			let offset = current.seal_offset_with(index, forward, left);
-			let visible = HuskPose::seal_offset_faces(offset, neg_dir)
-				&& !self.room_hides(current.position + offset - eye);
-			if !visible {
-				continue;
-			}
-			if timed_open {
-				if fighting {
-					open += 1;
-				}
-			} else if eligible {
+			if HuskPose::seal_offset_faces(offset, neg_dir)
+				&& !self.room_hides(current.position + offset - eye)
+			{
 				ready[ready_len] = index;
 				ready_len += 1;
 			}
 		}
 
 		while open < target_open && ready_len > 0 {
-			let seal = self.schedule.pick(&ready[..ready_len]);
+			let pos = self.schedule.next_index(ready_len);
+			let seal = ready[pos];
 			let ticks = 150 + self.schedule.next_int(110);
 
 			self.open_seal(seal, ticks, events);
 			open += 1;
 
 			// Remove the opened seal while preserving exact index order for `pick`.
-			if let Some(pos) = ready[..ready_len].iter().position(|&s| s == seal) {
-				ready.copy_within(pos + 1..ready_len, pos);
-				ready_len -= 1;
-			}
+			ready.copy_within(pos + 1..ready_len, pos);
+			ready_len -= 1;
 		}
 	}
 
@@ -2150,15 +2159,46 @@ impl HuntSim {
 	}
 
 	fn nearest_open_seal(&self, ray: Vec3, current: &HuskPose, reach: f64) -> Option<usize> {
+		if !self.fighting() {
+			return None;
+		}
+
+		let count = self.seal_count;
+		let mut maybe_open = 0_u8;
+		for (index, &until) in self.open_until[..count].iter().enumerate() {
+			if self.tick < until {
+				maybe_open |= 1 << index;
+			}
+		}
+		if maybe_open == 0 {
+			return None;
+		}
+
+		let eye = self.eye.point();
+		let (forward, left) = current.axes();
+		let neg_dir = -current.direction_from(eye);
 		let mut nearest = None;
 		let mut nearest_angle = reach;
 
-		for index in 0..self.seal_count() {
-			if !self.seal_open(index) {
+		for index in 0..count {
+			if (maybe_open & (1 << index)) == 0 {
 				continue;
 			}
 
-			let angle = ray.angle_to(current.seal_direction(self.eye.point(), index));
+			let offset = current.seal_offset_with(index, forward, left);
+			let position = current.position + offset;
+
+			if !HuskPose::seal_offset_faces(offset, neg_dir) || self.room_hides(position - eye) {
+				continue;
+			}
+
+			let direction = if eye == Vec3::ZERO {
+				position
+			} else {
+				position - eye
+			}
+			.normalized();
+			let angle = ray.angle_to(direction);
 
 			if angle <= nearest_angle {
 				nearest = Some(index);
@@ -2384,7 +2424,6 @@ impl HuntSim {
 		let Some(mut dive) = self.dive else {
 			return;
 		};
-		let ray = aim.direction();
 
 		match dive.weapon {
 			Archetype::Blade => {
@@ -2401,13 +2440,23 @@ impl HuntSim {
 					dive.last_stab = self.tick;
 
 					if striking {
-						self.strike(Archetype::Blade, ray, BladeRules::STAB_STRIKE, events);
+						self.strike(
+							Archetype::Blade,
+							aim.direction(),
+							BladeRules::STAB_STRIKE,
+							events,
+						);
 					}
 				}
 			}
 			Archetype::Heavy => {
 				if self.tick == dive.strike_at && striking {
-					self.strike(Archetype::Heavy, ray, self.stats.heavy_strike, events);
+					self.strike(
+						Archetype::Heavy,
+						aim.direction(),
+						self.stats.heavy_strike,
+						events,
+					);
 				}
 			}
 			Archetype::Gun | Archetype::Art => {}
@@ -2567,8 +2616,9 @@ impl HuntSim {
 			self.shut_seal(seal);
 
 			if self.stats.perk == ClassPerk::Cleave {
+				let mask = self.open_seals_mask();
 				for other in 0..self.seal_count() {
-					if !self.seal_open(other) {
+					if (mask & (1 << other)) == 0 {
 						continue;
 					}
 
@@ -3323,10 +3373,12 @@ impl HuntSim {
 		// The body faces the way it is going: along the floor, the sum of
 		// going round the player and going toward or away from them.
 		let round = self.range * self.by_bearing;
+		let sin_bearing = math::sin(self.bearing);
+		let cos_bearing = math::cos(self.bearing);
 
 		self.turn_toward(math::atan2(
-			self.by_range * math::sin(self.bearing) + round * math::cos(self.bearing),
-			self.by_range * math::cos(self.bearing) - round * math::sin(self.bearing),
+			self.by_range * sin_bearing + round * cos_bearing,
+			self.by_range * cos_bearing - round * sin_bearing,
 		));
 	}
 

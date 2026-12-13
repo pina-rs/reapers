@@ -203,7 +203,7 @@ impl RoomNav {
 	pub fn wall_kick(&self, from: Vec3) -> Option<WallKick> {
 		let profile = &self.profile;
 
-		if profile.flies() || profile.leaps_across <= 0.0 {
+		if !self.has_walls || profile.flies() || profile.leaps_across <= 0.0 {
 			return None;
 		}
 
@@ -344,19 +344,8 @@ impl RoomNav {
 			return None;
 		}
 
-		let landing =
+		let (landing, leap) =
 			self.wall_landing(&launch, &contact, normal, level_index, region, plant_height)?;
-		let leap = Leap::solve(
-			launch,
-			landing,
-			&self.grid,
-			half_height,
-			Some(WallKickRules::CLEARANCE),
-		)?;
-
-		if leap.horizontal_speed() > WallKickRules::launch_speed(profile) + 1e-9 {
-			return None;
-		}
 
 		Some(WallKick {
 			contact,
@@ -381,7 +370,8 @@ impl RoomNav {
 	}
 
 	/// How many cells of measured wall run along `tangent` through a wall
-	/// cell, itself included.
+	/// cell, itself included, capped once [`WallKickRules::MIN_FACE_CELLS`]
+	/// is reached.
 	fn wall_run_cells(&self, wall_x: i64, wall_z: i64, tangent_x: i64, tangent_z: i64) -> i64 {
 		let mut cells = 1;
 
@@ -397,6 +387,9 @@ impl RoomNav {
 				}
 
 				cells += 1;
+				if cells >= WallKickRules::MIN_FACE_CELLS {
+					return cells;
+				}
 				step += 1;
 			}
 		}
@@ -465,17 +458,22 @@ impl RoomNav {
 		level_index: i8,
 		region: usize,
 		plant_height: f64,
-	) -> Option<Vec3> {
+	) -> Option<(Vec3, Leap)> {
 		let profile = &self.profile;
 		let half_height = profile.half_height();
-		let farthest = WallKickRules::max_gap(profile, plant_height);
+		let launch_speed = WallKickRules::launch_speed(profile);
+		let max_speed = launch_speed + 1e-9;
+		let min_landing = WallKickRules::min_landing(profile);
+		let farthest = launch_speed * WallKickRules::flight_seconds(plant_height);
+		let range_sq = self.range * self.range;
+		let target_region = i16::try_from(region).ok()?;
 		let reach = math::ceil_int(farthest / RoomGrid::CELL_METRES) + 1;
 		let (at_x, at_z) = (
 			self.grid.cell_x_at(launch.x, launch.z),
 			self.grid.cell_z_at(launch.x, launch.z),
 		);
 		let away_cosine = math::cos(radians(WallKickRules::MAX_AWAY_DEGREES));
-		let mut best: Option<(f64, usize, Vec3)> = None;
+		let mut best: Option<(f64, usize, Vec3, Leap)> = None;
 
 		for dz in -reach..=reach {
 			for dx in -reach..=reach {
@@ -489,7 +487,7 @@ impl RoomNav {
 
 				if !self.standable[cell]
 					|| self.level_of(cell) != level_index
-					|| self.region[cell] != region as i64
+					|| self.region[cell] != target_region
 					|| self.grid.cell_at(x, z).kind != RoomCellKind::Walkable
 				{
 					continue;
@@ -503,14 +501,24 @@ impl RoomNav {
 				// farther out than it ever goes.
 				if gap < WallKickRules::MIN_GAP_METRES
 					|| gap > farthest + 1e-9
-					|| point.x * point.x + point.z * point.z > self.range * self.range
+					|| point.x * point.x + point.z * point.z > range_sq
 				{
+					continue;
+				}
+
+				// The farthest flight the wall gives, and the lower cell
+				// where two are as far. Skip raycasts and arc solving if
+				// this candidate cannot beat the best already found.
+				if best.as_ref().is_some_and(|&(found, found_cell, ..)| {
+					let cmp = gap.total_cmp(&found);
+					cmp.is_lt() || (cmp.is_eq() && cell >= found_cell)
+				}) {
 					continue;
 				}
 
 				let out = (to.x - contact.x) * normal.x + (to.z - contact.z) * normal.z;
 
-				if out < WallKickRules::min_landing(profile) {
+				if out < min_landing {
 					continue;
 				}
 
@@ -536,24 +544,15 @@ impl RoomNav {
 					continue;
 				};
 
-				if leap.horizontal_speed() > WallKickRules::launch_speed(profile) + 1e-9 {
+				if leap.horizontal_speed() > max_speed {
 					continue;
 				}
 
-				// The farthest flight the wall gives, and the lower cell
-				// where two are as far.
-				let better = best.is_none_or(|(found, found_cell, _)| {
-					gap.total_cmp(&found).is_gt()
-						|| (gap.total_cmp(&found).is_eq() && cell < found_cell)
-				});
-
-				if better {
-					best = Some((gap, cell, to));
-				}
+				best = Some((gap, cell, to, leap));
 			}
 		}
 
-		best.map(|(_, _, to)| to)
+		best.map(|(_, _, to, leap)| (to, leap))
 	}
 }
 

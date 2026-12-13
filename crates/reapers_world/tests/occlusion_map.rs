@@ -147,3 +147,20 @@ fn a_room_drawn_by_hand_is_read_like_a_real_one() {
 	assert!(survey.occlusion().pictures() > 10);
 	assert!(hides(survey.occlusion(), Vec3::new(0.0, -EYE + 0.3, 3.4)));
 }
+
+#[test]
+fn to_pixels_into_matches_to_pixels_and_reuses_buffer() {
+	let room = kitchen();
+	let expected = room.to_pixels();
+	let mut buf = Vec::new();
+
+	room.to_pixels_into(&mut buf);
+	assert_eq!(buf, expected);
+
+	let ptr_before = buf.as_ptr();
+	let cap_before = buf.capacity();
+	room.to_pixels_into(&mut buf);
+	assert_eq!(buf, expected);
+	assert_eq!(buf.as_ptr(), ptr_before);
+	assert_eq!(buf.capacity(), cap_before);
+}

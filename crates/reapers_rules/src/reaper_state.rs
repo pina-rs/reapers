@@ -12,6 +12,7 @@ use crate::armory::Weapon;
 use crate::arts::Art;
 use crate::arts::ArtSkill;
 use crate::error::FormatError;
+use crate::nft_catalogue::Nft;
 use crate::player_state::Absorption;
 use crate::progression::Progression;
 use crate::reaper_genome::ReaperGenome;
@@ -48,7 +49,7 @@ pub struct ReaperState {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ReaperRecord {
 	pub id: String,
-	pub genome: String,
+	pub genome: ReaperGenome,
 	pub xp: i64,
 	pub weapons: Vec<Weapon>,
 	pub outfits: Vec<Outfit>,
@@ -69,7 +70,7 @@ impl TryFrom<ReaperRecord> for ReaperState {
 	fn try_from(record: ReaperRecord) -> Result<Self, FormatError> {
 		Self::new(
 			record.id,
-			ReaperGenome::parse(&record.genome)?,
+			record.genome,
 			record.xp,
 			record.weapons,
 			record.outfits,
@@ -295,10 +296,18 @@ impl ReaperState {
 	/// again by a later owner, so the count is over distinct NFTs: absorbing
 	/// one husk twice still teaches the art once.
 	pub fn art_absorbed_count(&self, art: Art) -> usize {
-		self.art_entries(art)
-			.map(|entry| entry.nft)
-			.collect::<BTreeSet<_>>()
-			.len()
+		let mut mask = 0_u64;
+		let mut extra: Option<BTreeSet<Nft>> = None;
+
+		for entry in self.art_entries(art) {
+			if let Some(bit) = entry.nft.catalogue_bit() {
+				mask |= bit;
+			} else {
+				extra.get_or_insert_with(BTreeSet::new).insert(entry.nft);
+			}
+		}
+
+		mask.count_ones() as usize + extra.as_ref().map_or(0, BTreeSet::len)
 	}
 
 	/// How many codex entries carry `art`, counting the same husk again.
@@ -329,57 +338,58 @@ impl ReaperState {
 			.and_then(|art| ArtSkill::new(art, Art::rank_for(self.art_absorbed_count_raw(art))))
 	}
 
-	pub(crate) fn with_xp(mut self, xp: i64) -> Self {
+	pub(crate) const fn set_xp(&mut self, xp: i64) {
 		self.xp = xp;
-		self
 	}
 
-	pub(crate) fn with_weapon(mut self, weapon: Weapon) -> Self {
+	pub(crate) fn add_weapon(&mut self, weapon: Weapon) {
 		if !self.weapons.contains(&weapon) {
 			self.weapons.push(weapon);
 		}
-		self
 	}
 
-	pub(crate) fn wielding(mut self, weapon: Weapon) -> Self {
+	pub(crate) const fn set_weapon(&mut self, weapon: Weapon) {
 		self.weapon = weapon;
-		self
 	}
 
-	pub(crate) fn with_outfit(mut self, outfit: Outfit) -> Self {
+	pub(crate) fn add_outfit(&mut self, outfit: Outfit) {
 		if !self.outfits.contains(&outfit) {
 			self.outfits.push(outfit);
 		}
-		self
 	}
 
-	pub(crate) fn wearing(mut self, outfit: Outfit) -> Self {
+	pub(crate) const fn set_outfit(&mut self, outfit: Outfit) {
 		self.outfit = outfit;
-		self
 	}
 
-	pub(crate) fn with_codex(mut self, codex: Vec<Absorption>) -> Self {
-		self.codex = codex;
-		self
+	pub(crate) fn push_absorption(&mut self, absorption: Absorption) {
+		self.codex.push(absorption);
 	}
 
-	pub(crate) fn with_hunts_lost(mut self, hunts_lost: i64) -> Self {
+	pub(crate) fn sign_absorption(&mut self, nft: Nft, signature: &str) {
+		if let Some(entry) = self
+			.codex
+			.iter_mut()
+			.rev()
+			.find(|entry| entry.nft == nft && entry.signature.is_none())
+		{
+			entry.signature = Some(signature.to_owned());
+		}
+	}
+
+	pub(crate) const fn set_hunts_lost(&mut self, hunts_lost: i64) {
 		self.hunts_lost = hunts_lost;
-		self
 	}
 
-	pub(crate) fn with_rifts_sealed(mut self, rifts_sealed: i64) -> Self {
+	pub(crate) const fn set_rifts_sealed(&mut self, rifts_sealed: i64) {
 		self.rifts_sealed = rifts_sealed;
-		self
 	}
 
-	pub(crate) fn with_memory(mut self, memory: SoulMemory) -> Self {
+	pub(crate) const fn set_memory(&mut self, memory: SoulMemory) {
 		self.memory = memory;
-		self
 	}
 
-	pub(crate) fn with_art(mut self, art: Art) -> Self {
+	pub(crate) const fn set_art(&mut self, art: Art) {
 		self.art = Some(art);
-		self
 	}
 }

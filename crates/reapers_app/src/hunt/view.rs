@@ -70,6 +70,7 @@ use super::room::room;
 use super::virtual_room::VirtualRoom;
 use super::xr::Shared;
 use super::xr::follow;
+#[cfg(any(debug_assertions, test))]
 use crate::dev::room_overlay::RoomOverlay;
 use crate::l10n::Messages;
 use crate::l10n::use_l10n;
@@ -262,9 +263,11 @@ pub struct HuntState {
 	pub size: (f64, f64),
 	/// The room drawn by hand the hunt is played in, with
 	/// `REAPERS_DRAWN_ROOM`.
+	#[cfg(any(debug_assertions, test))]
 	room: Option<reapers_world::DrawnRoom>,
 	/// The drawn room's pictures still to read, one a tick, so that
 	/// opening a hunt never reads all ten in the one callback.
+	#[cfg(any(debug_assertions, test))]
 	drawn_scan: Option<crate::dev::drawn_room::Scan>,
 	/// The graveyard's own stone, when no camera is reading a room: the
 	/// altar and step a walker crosses, and the same stone drawn over the
@@ -276,6 +279,7 @@ pub struct HuntState {
 	/// The marks that stand in for the panel HUD on a headset.
 	headset_cues: Option<headset::Cues>,
 	/// The room's grid drawn over the fight, with `REAPERS_ROOM_OVERLAY`.
+	#[cfg(any(debug_assertions, test))]
 	overlay: Option<RoomOverlay>,
 	/// What a practice teaches through the caption, until it is learned.
 	teacher: Option<Teacher>,
@@ -448,11 +452,14 @@ impl HuntState {
 			fingerprint: 0,
 			redraw_credit: 0.0,
 			size,
+			#[cfg(any(debug_assertions, test))]
 			room: crate::dev::drawn_room::room(),
+			#[cfg(any(debug_assertions, test))]
 			drawn_scan: None,
 			terrain: None,
 			headset_ground: None,
 			headset_cues: None,
+			#[cfg(any(debug_assertions, test))]
 			overlay: None,
 			teacher,
 			prefs,
@@ -463,6 +470,22 @@ impl HuntState {
 		}
 	}
 
+	/// Whether a hand-drawn dev room is active.
+	#[cfg_attr(
+		not(any(debug_assertions, test)),
+		allow(clippy::unused_self, reason = "drawn room is debug/test only")
+	)]
+	fn has_drawn_room(&self) -> bool {
+		#[cfg(any(debug_assertions, test))]
+		{
+			self.room.is_some()
+		}
+		#[cfg(not(any(debug_assertions, test)))]
+		{
+			false
+		}
+	}
+
 	/// Stops this hunt for good: nothing an answer arrives for may start it,
 	/// and the camera question it left in flight is dropped rather than
 	/// answered later.
@@ -470,7 +493,10 @@ impl HuntState {
 		self.shared.done.set(true);
 		self.shared.controls.borrow_mut().release();
 		self.camera.abandon();
-		self.drawn_scan = None;
+		#[cfg(any(debug_assertions, test))]
+		{
+			self.drawn_scan = None;
+		}
 	}
 
 	/// Keeps what this practice has taught, unless it played itself.
@@ -517,7 +543,7 @@ impl HuntState {
 			live.presentation() == headset::Presentation::Vr || live.world_tracking().is_none();
 		self.started
 			&& self.brief.nft.collection.vessel().gait() == Gait::Ground
-			&& self.room.is_none()
+			&& !self.has_drawn_room()
 			&& draws_room
 			&& !live.sees_real_room()
 			&& !self.has_real_room()
@@ -555,7 +581,7 @@ impl HuntState {
 		self.brief.is_practice()
 			&& !self.autoplay
 			&& self.started
-			&& self.room.is_none()
+			&& !self.has_drawn_room()
 			&& self.brief.nft.collection.vessel().gait() == Gait::Ground
 			&& self.shared.active.get()
 			&& live.camera
@@ -656,12 +682,19 @@ impl HuntState {
 		// only starts the scan.
 		let survey = RoomSurvey::new(vessel);
 		let grid = (vessel.gait() == Gait::Ground).then(RoomGridBuilder::new);
-		self.drawn_scan = self.room.as_ref().map(crate::dev::drawn_room::scan);
+		#[cfg(any(debug_assertions, test))]
+		{
+			self.drawn_scan = self.room.as_ref().map(crate::dev::drawn_room::scan);
+		}
 		*self.shared.survey.borrow_mut() = Some(survey);
 		// A husk that walks reads the room cell by cell as well, to walk
 		// across its furniture. One that flies keeps to its own air.
 		*self.shared.grid.borrow_mut() = grid;
-		if self.autoplay && self.drawn_scan.is_none() {
+		#[cfg(any(debug_assertions, test))]
+		let scanning_drawn = self.drawn_scan.is_some();
+		#[cfg(not(any(debug_assertions, test)))]
+		let scanning_drawn = false;
+		if self.autoplay && !scanning_drawn {
 			// A hunt that plays itself has no sigil to trace. A walker in
 			// the graveyard keeps to the lane ahead. A drawn room is fought
 			// in once its ten pictures have been read, a tick at a time.
@@ -682,6 +715,7 @@ impl HuntState {
 	/// the way the camera's own pictures arrive. Answers whether it took one;
 	/// the tick after the tenth lets the hunt past, to fight in what they
 	/// charted or to hang its sigil there.
+	#[cfg(any(debug_assertions, test))]
 	fn read_drawn_picture(&mut self) -> bool {
 		if self.stage != Stage::Aligning {
 			return false;
@@ -1058,7 +1092,10 @@ impl HuntState {
 		// Nothing pressed while the sigil was traced may fire the first shot
 		// or hold ORB into the fight.
 		self.shared.controls.borrow_mut().release();
-		self.drawn_scan = None;
+		#[cfg(any(debug_assertions, test))]
+		{
+			self.drawn_scan = None;
+		}
 		// Read before the room is taken: a practice's plan may already
 		// carry a grid the camera read.
 		let graveyard = self.graveyard_allowed();
@@ -1111,12 +1148,15 @@ impl HuntState {
 			return;
 		};
 		self.terrain = terrain;
-		self.overlay = sim
-			.plan()
-			.room
-			.clone()
-			.filter(|_| crate::config::BuildFlags::current().room_overlay)
-			.map(|grid| RoomOverlay::new(grid, self.brief.nft.collection.vessel()));
+		#[cfg(any(debug_assertions, test))]
+		{
+			self.overlay = sim
+				.plan()
+				.room
+				.clone()
+				.filter(|_| crate::config::BuildFlags::current().room_overlay)
+				.map(|grid| RoomOverlay::new(grid, self.brief.nft.collection.vessel()));
+		}
 		self.shared.survey.borrow_mut().take();
 		// The room's pictures were charted in the frame of the first one. The
 		// fight is drawn there too, so the husk and the furniture it hides
@@ -1289,22 +1329,25 @@ impl HuntState {
 		// tick that takes the tenth only reads; the next fights in the room
 		// it charted when the hunt plays itself, or hangs the sigil there as
 		// any other hunt does.
-		if self.read_drawn_picture() {
-			return camera_query;
-		}
-		if self.autoplay && self.stage == Stage::Aligning && self.room.is_some() {
-			let plan = self
-				.shared
-				.survey
-				.borrow()
-				.as_ref()
-				.map_or(HuntPlan::OPEN, |survey| {
-					survey.plan_within(0.0, AUTOPLAY_ARC)
-				});
+		#[cfg(any(debug_assertions, test))]
+		{
+			if self.read_drawn_picture() {
+				return camera_query;
+			}
+			if self.autoplay && self.stage == Stage::Aligning && self.room.is_some() {
+				let plan = self
+					.shared
+					.survey
+					.borrow()
+					.as_ref()
+					.map_or(HuntPlan::OPEN, |survey| {
+						survey.plan_within(0.0, AUTOPLAY_ARC)
+					});
 
-			self.engage(plan);
-			self.redraw_if_changed(delta);
-			return camera_query;
+				self.engage(plan);
+				self.redraw_if_changed(delta);
+				return camera_query;
+			}
 		}
 		let practice = self.brief.is_practice();
 		if self.stage == Stage::Aligning || practice && matches!(self.stage, Stage::Tracing(_)) {
@@ -1778,6 +1821,7 @@ fn room_sketch(state: &HuntState, lens: &Lens, real_room: bool) -> Sketch {
 			terrain.draw(&mut sketch, lens);
 		}
 	}
+	#[cfg(any(debug_assertions, test))]
 	if let Some(room) = &state.room {
 		crate::dev::drawn_room::draw(&mut sketch, lens, room);
 	}
@@ -1804,6 +1848,7 @@ pub fn hunt_view(props: &HuntViewProps) -> Element {
 		.child(sketch.into_view(state.size.0, state.size.1));
 	// The developer's room overlay is drawn in its own layers, over the
 	// room and under the husk, so no one node carries a whole dense room.
+	#[cfg(any(debug_assertions, test))]
 	if state.stage == Stage::Fighting
 		&& let Some(overlay) = &state.overlay
 	{

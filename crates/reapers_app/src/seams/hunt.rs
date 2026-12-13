@@ -7,13 +7,9 @@ use reapers_rules::Art;
 use reapers_rules::Difficulty;
 use reapers_rules::Feeding;
 use reapers_rules::GuestProject;
-use reapers_rules::HuntBot;
 use reapers_rules::HuntLoadout;
 use reapers_rules::HuntLog;
 use reapers_rules::HuntOutcome;
-use reapers_rules::HuntPlan;
-use reapers_rules::HuntSim;
-use reapers_rules::HuntStats;
 use reapers_rules::Nft;
 use reapers_rules::ReaperGift;
 
@@ -147,34 +143,6 @@ pub struct HuntViewProps {
 	/// Chooses a practice's opponent: a guest project's stand-in, or an
 	/// ordinary stray. `None` for a sighted hunt, which has no such choice.
 	pub on_practice: Option<Arc<dyn Fn(Option<GuestProject>) + Send + Sync>>,
-}
-
-/// The rules' own careful player, fighting `brief` in the open at
-/// `difficulty`: the log a hunt would record, and the outcome it saw.
-pub fn autoplay_log(brief: &HuntBrief, difficulty: Difficulty) -> Option<(HuntLog, HuntOutcome)> {
-	let stats = HuntStats::derive(&brief.loadout, 1.0).ok()?;
-	let vessel = brief.nft.collection.vessel();
-	let mut sim = HuntSim::new(
-		brief.seed,
-		vessel,
-		brief.nft.rarity(),
-		brief.nft.rarity().ward(),
-		&stats,
-		HuntPlan::OPEN,
-		difficulty,
-	)
-	.ok()?;
-	let mut bot = HuntBot::careful(&sim);
-	let outcome = bot.play(&mut sim)?;
-	Some((
-		HuntLog {
-			inputs: bot.recorded,
-			plan: HuntPlan::OPEN,
-			difficulty,
-			rules: reapers_rules::HuntLogRules::Current,
-		},
-		outcome,
-	))
 }
 
 /// The hunt: the threshold, then the husk's sigil traced over the room

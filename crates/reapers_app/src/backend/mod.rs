@@ -21,7 +21,6 @@ pub use local::LocalBackend;
 pub use local::ReceiptSigner;
 pub use local::SeededDice;
 use reapers_rules::Art;
-use reapers_rules::GeoFix;
 use reapers_rules::HuntLog;
 use reapers_rules::HuntSettlement;
 use reapers_rules::Nft;
@@ -116,9 +115,6 @@ pub trait GameBackend {
 
 	/// The player as they stand now, created on first use.
 	async fn load(&self) -> KeeperResult<PlayerState>;
-
-	/// Shares the latest foreground fix, or clears it when tracking stops.
-	async fn locate(&self, fix: Option<GeoFix>) -> KeeperResult<()>;
 
 	/// Binds a reaper. The keeper, never the player, draws it.
 	async fn take_oath(&self) -> KeeperResult<PlayerState>;

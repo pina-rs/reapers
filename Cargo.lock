@@ -6134,8 +6134,6 @@ dependencies = [
  "solana-pubkey 4.4.0",
  "solana_kit_core",
  "solana_kit_leptoskit",
- "solana_kit_memo",
- "solana_kit_system",
  "solana_kit_wallet",
  "thiserror 2.0.21",
  "tokio",
@@ -8353,15 +8351,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "solana_kit_memo"
-version = "0.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad85a39063a5caa38c2667744e0a9c1c9f513aec9ba0149034cbd72e271febb0"
-dependencies = [
- "solana_kit_core",
-]
-
-[[package]]
 name = "solana_kit_mpl_core"
 version = "0.1.5"
 source = "git+https://github.com/pina-rs/solana_kit?rev=61a67a0066c8f46afc5b6fc27e09f4f2321ffeac#61a67a0066c8f46afc5b6fc27e09f4f2321ffeac"
@@ -8404,15 +8393,6 @@ dependencies = [
  "solana_kit_client",
  "solana_kit_core",
  "zeroize",
-]
-
-[[package]]
-name = "solana_kit_system"
-version = "0.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b264e50d341534db0c6a4a9712871c1f9793c4032141ad2be88e50c555109e6f"
-dependencies = [
- "solana_kit_core",
 ]
 
 [[package]]

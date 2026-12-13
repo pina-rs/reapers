@@ -77,6 +77,9 @@ const MAX_ENCODED_LOG_BYTES: usize = 512 * 1024;
 /// Maximum concurrent CPU-intensive hunt replays on blocking threads.
 const MAX_CONCURRENT_REPLAYS: usize = 8;
 
+/// A single boxed rule transition applied inside a keeper transaction.
+type RuleChange<'a> = Box<dyn FnOnce(&PlayerState) -> RuleResult<PlayerState> + Send + 'a>;
+
 /// The keeper, with everything it reaches outside the database.
 pub struct Keeper {
 	mode: RunMode,
@@ -197,10 +200,16 @@ impl Keeper {
 	pub async fn change_alone(
 		&self,
 		account: Id<Account>,
-		mut rule: impl FnMut(PlayerState) -> rpc::Result<PlayerState>,
+		mut rule: impl FnMut(&PlayerState) -> rpc::Result<PlayerState>,
 	) -> rpc::Result<PlayerState> {
 		books::transact_serializable!(&self.db, |tx| {
 			books::change(tx, &self.gateway, account, None, &mut rule).await
+		})
+	}
+
+	async fn reconcile_alone(&self, account: Id<Account>) -> rpc::Result<PlayerState> {
+		books::transact_serializable!(&self.db, |tx| {
+			books::reconcile(tx, &self.gateway, account, None).await
 		})
 	}
 
@@ -209,20 +218,20 @@ impl Keeper {
 			return Ok(state);
 		}
 
-		self.change_alone(account, Ok).await
+		self.reconcile_alone(account).await
 	}
 
 	async fn fast_action(
 		&self,
 		account: Id<Account>,
-		mut rule: impl FnMut(PlayerState) -> rpc::Result<PlayerState>,
+		mut rule: impl FnMut(&PlayerState) -> rpc::Result<PlayerState>,
 	) -> rpc::Result<PlayerState> {
 		if let Some(fast) = books::load_fast_raw(&self.db, account).await? {
-			let next = rule(fast.state.clone())?;
+			let next = rule(&fast.state)?;
 			if next == fast.state {
 				return Ok(next);
 			}
-			if books::compare_and_swap_state(&self.db, &fast.id, &fast.raw_state, &next).await? {
+			if books::compare_and_swap_state(&self.db, &fast.id, fast.version, &next).await? {
 				return Ok(next);
 			}
 		}
@@ -268,7 +277,7 @@ impl Keeper {
 		let apply = |rule| self.apply(tx, account, rule);
 
 		match change {
-			Change::Load => apply(Box::new(Ok)).await,
+			Change::Load => books::reconcile(tx, &self.gateway, account, None).await,
 			Change::TakeOath => {
 				let seed = seed()?;
 
@@ -316,7 +325,7 @@ impl Keeper {
 				.await
 			}
 			Change::ImportReaper(asset) => {
-				books::change(tx, &self.gateway, account, Some(&asset), Ok).await
+				books::reconcile(tx, &self.gateway, account, Some(&asset)).await
 			}
 		}
 	}
@@ -326,7 +335,7 @@ impl Keeper {
 		&self,
 		tx: &leptoskit_db::Tx,
 		account: Id<Account>,
-		rule: Box<dyn FnOnce(PlayerState) -> RuleResult<PlayerState> + Send + '_>,
+		rule: RuleChange<'_>,
 	) -> rpc::Result<PlayerState> {
 		books::change(tx, &self.gateway, account, None, |state| {
 			breach(rule(state))
@@ -468,14 +477,49 @@ impl Keeper {
 		self.simulation()?;
 
 		let Some(key) = key else {
-			return self.settle_fresh(account, sighting, log, None).await;
+			if log.len() > MAX_ENCODED_LOG_BYTES {
+				return Err(refused(Refusal::HuntUnproven));
+			}
+			let prefetch = match books::prefetch_hunt(&self.db, account, sighting, None).await? {
+				books::HuntPrefetchOutcome::Fresh(prefetch) => Some(prefetch),
+				books::HuntPrefetchOutcome::Missing | books::HuntPrefetchOutcome::Receipt(_) => {
+					None
+				}
+			};
+			return self
+				.settle_fresh(account, sighting, log, None, prefetch)
+				.await;
 		};
 
-		if let Some(settlement) = key.find(&self.db).await? {
-			return self.settled_again(account, sighting, settlement).await;
-		}
+		// Fetch player books, escrow, and any prior idempotency receipt in a
+		// single SQL round-trip on one pooled connection (avoiding both a 2nd
+		// DB RTT and cold pool connection fan-out).
+		let prefetch = match books::prefetch_hunt(
+			&self.db,
+			account,
+			sighting,
+			Some((key.owner.as_str(), key.request_id.as_str())),
+		)
+		.await?
+		{
+			books::HuntPrefetchOutcome::Receipt(receipt) => {
+				let settlement =
+					key.decode_stored(&receipt.operation, &receipt.arguments, receipt.result)?;
+				return self.settled_again(account, sighting, settlement).await;
+			}
+			books::HuntPrefetchOutcome::Fresh(prefetch) => Some(prefetch),
+			books::HuntPrefetchOutcome::Missing => {
+				if let Some(settlement) = key.find(&self.db).await? {
+					return self.settled_again(account, sighting, settlement).await;
+				}
+				None
+			}
+		};
 
-		match self.settle_fresh(account, sighting, log, Some(&key)).await {
+		match self
+			.settle_fresh(account, sighting, log, Some(&key), prefetch)
+			.await
+		{
 			Ok(settled) => Ok(settled),
 			// A repeat of this call that committed while this one ran.
 			Err(error) => {
@@ -531,8 +575,9 @@ impl Keeper {
 		sighting: i64,
 		log: &str,
 		key: Option<&SettlementKey>,
+		prefetch: Option<books::HuntPrefetch>,
 	) -> rpc::Result<SettledHunt> {
-		// Pre-check base64 size bound before allocating, reading DB, or decoding.
+		// Pre-check base64 size bound before allocating, reading chain, or decoding.
 		if log.len() > MAX_ENCODED_LOG_BYTES {
 			return Err(refused(Refusal::HuntUnproven));
 		}
@@ -541,9 +586,6 @@ impl Keeper {
 		let feeding_seed = seed()?;
 		let judging = self.judging();
 
-		// Fetch player_books, linked wallet, and matching husk_escrows row in
-		// one SQL round-trip outside any transaction.
-		let prefetch = books::prefetch_hunt(&self.db, account, sighting).await?;
 		let (fast_snapshot, wallet, bound, initial_state) = match prefetch {
 			Some(prefetch) => {
 				let has_nft = prefetch
@@ -551,7 +593,7 @@ impl Keeper {
 					.reapers()
 					.iter()
 					.any(reapers_rules::ReaperState::is_nft);
-				let fast_snapshot = (!has_nft).then_some((prefetch.book_id, prefetch.raw_state));
+				let fast_snapshot = (!has_nft).then_some((prefetch.book_id, prefetch.version));
 				(
 					fast_snapshot,
 					prefetch.wallet,
@@ -579,7 +621,7 @@ impl Keeper {
 
 		let initial_state = match (fast_snapshot.as_ref(), initial_state) {
 			(Some(_), Some(state)) => state,
-			_ => self.change_alone(account, Ok).await?,
+			_ => self.reconcile_alone(account).await?,
 		};
 
 		let husk = breach(initial_state.huntable(sighting, now))?;
@@ -591,8 +633,8 @@ impl Keeper {
 		}
 
 		// Run base64 decoding + deterministic replay off the Tokio worker pool
-		// and completely outside any PostgreSQL transaction.
-		let replay_state = initial_state.clone();
+		// and completely outside any PostgreSQL transaction. Move `initial_state`
+		// in and back out to avoid an extra deep `PlayerState` clone.
 		let replay_judging = judging.clone();
 		let encoded_log = log.to_owned();
 		let permit = self
@@ -601,29 +643,29 @@ impl Keeper {
 			.acquire_owned()
 			.await
 			.map_err(|_| rpc::Error::server("hunt replay pool closed"))?;
-		let (decoded, judged) = tokio::task::spawn_blocking(move || {
+		let (initial_state, decoded, judged) = tokio::task::spawn_blocking(move || {
 			let _permit = permit;
 			let decoded = decode_log(&encoded_log)?;
-			let judged = breach(replay_state.judge_hunt(
+			let judged = breach(initial_state.judge_hunt(
 				sighting,
 				&decoded,
 				now,
 				feeding_seed,
 				&replay_judging,
 			))?;
-			Ok::<_, rpc::Error>((decoded, judged))
+			Ok::<_, rpc::Error>((initial_state, decoded, judged))
 		})
 		.await
 		.map_err(|_| rpc::Error::server("hunt replay task aborted"))??;
 
 		let player = player_bytes(account, wallet.as_deref());
-		let (pre_settlement, pre_receipt) = self.sign(&judged, player, bound.as_ref())?;
+		let (pre_settlement, pre_receipt) = self.sign(judged, player, bound.as_ref())?;
 
 		let (settlement, receipt) = self
 			.commit_hunt_settlement(
 				account,
 				sighting,
-				fast_snapshot.as_ref(),
+				fast_snapshot,
 				&initial_state,
 				&decoded,
 				now,
@@ -631,8 +673,8 @@ impl Keeper {
 				&judging,
 				player,
 				bound.as_ref(),
-				&pre_settlement,
-				pre_receipt.as_ref(),
+				pre_settlement,
+				pre_receipt,
 				key,
 			)
 			.await?;
@@ -660,7 +702,7 @@ impl Keeper {
 		&self,
 		account: Id<Account>,
 		sighting: i64,
-		fast_snapshot: Option<&(leptoskit_db::Value, serde_json::Value)>,
+		fast_snapshot: Option<(leptoskit_db::Value, i64)>,
 		initial_state: &PlayerState,
 		decoded: &HuntLog,
 		now: Timestamp,
@@ -668,45 +710,45 @@ impl Keeper {
 		judging: &Judging,
 		player: [u8; 32],
 		bound: Option<&books::BoundEscrow>,
-		pre_settlement: &HuntSettlement,
-		pre_receipt: Option<&SignedReceipt>,
+		pre_settlement: HuntSettlement,
+		pre_receipt: Option<SignedReceipt>,
 		key: Option<&SettlementKey>,
 	) -> rpc::Result<(HuntSettlement, Option<SignedReceipt>)> {
 		// Uncontended non-NFT fast path: 1 atomic CAS UPDATE (0 BEGIN/COMMIT
 		// when nothing else is written; short READ COMMITTED tx when an
 		// escrow row or the settlement's idempotency receipt is).
-		if let Some((book_id, expected_json)) = fast_snapshot {
+		if let Some((book_id, expected_version)) = fast_snapshot {
 			let needs_escrow_write = pre_receipt.is_some() && bound.is_some();
 			if !needs_escrow_write && key.is_none() {
 				if books::compare_and_swap_state(
 					&self.db,
-					book_id,
-					expected_json,
+					&book_id,
+					expected_version,
 					&pre_settlement.state,
 				)
 				.await?
 				{
-					return Ok((pre_settlement.clone(), pre_receipt.cloned()));
+					return Ok((pre_settlement, pre_receipt));
 				}
 			} else {
 				let tx = self.db.begin().await?;
 				let swapped = books::compare_and_swap_state(
 					&tx,
-					book_id,
-					expected_json,
+					&book_id,
+					expected_version,
 					&pre_settlement.state,
 				)
 				.await?;
 				if swapped {
-					if let (Some(signed_receipt), Some(bound)) = (pre_receipt, bound) {
+					if let (Some(signed_receipt), Some(bound)) = (&pre_receipt, bound) {
 						books::record_escrow_absorption(&tx, &bound.id, &signed_receipt.absorption)
 							.await?;
 					}
 					if let Some(key) = key {
-						key.write(&tx, pre_settlement).await?;
+						key.write(&tx, &pre_settlement).await?;
 					}
 					tx.commit().await?;
-					return Ok((pre_settlement.clone(), pre_receipt.cloned()));
+					return Ok((pre_settlement, pre_receipt));
 				}
 				let _ = tx.rollback().await;
 			}
@@ -717,7 +759,7 @@ impl Keeper {
 			async {
 				let prepared = books::prepare(tx, &self.gateway, account, None).await?;
 				let (settlement, receipt) = if &prepared.state == initial_state {
-					(pre_settlement.clone(), pre_receipt.cloned())
+					(pre_settlement.clone(), pre_receipt.clone())
 				} else {
 					let rejudged = self
 						.judge_off_worker(
@@ -729,9 +771,9 @@ impl Keeper {
 							judging.clone(),
 						)
 						.await?;
-					self.sign(&rejudged, player, bound)?
+					self.sign(rejudged, player, bound)?
 				};
-				books::commit(tx, &self.gateway, &prepared, settlement.state.clone()).await?;
+				books::commit(tx, &self.gateway, &prepared, &settlement.state).await?;
 
 				if let (Some(signed_receipt), Some(bound)) = (&receipt, bound) {
 					books::record_escrow_absorption(tx, &bound.id, &signed_receipt.absorption)
@@ -783,12 +825,12 @@ impl Keeper {
 	/// books, and no chain could act on it.
 	fn sign(
 		&self,
-		judged: &HuntSettlement,
+		mut judged: HuntSettlement,
 		player: [u8; 32],
 		bound: Option<&books::BoundEscrow>,
 	) -> rpc::Result<(HuntSettlement, Option<SignedReceipt>)> {
 		if !judged.outcome.absorbed() {
-			return Ok((judged.clone(), None));
+			return Ok((judged, None));
 		}
 
 		let Some(absorption) = judged.state.codex().last() else {
@@ -810,16 +852,17 @@ impl Keeper {
 		let message = receipt.encode();
 		let signature = self.signer.sign(&message);
 		let encoded = STANDARD.encode(signature.as_bytes());
-		let mut settlement = judged.clone();
+		let nft = absorption.nft;
+		let signed_absorption = absorption.signed_with(encoded.clone());
 
-		settlement.state = judged.state.sign_absorption(absorption.nft, &encoded);
+		judged.state = judged.state.sign_absorption(nft, &encoded);
 
 		Ok((
-			settlement,
+			judged,
 			Some(SignedReceipt {
 				receipt,
 				signature,
-				absorption: absorption.signed_with(encoded),
+				absorption: signed_absorption,
 			}),
 		))
 	}
@@ -1012,11 +1055,9 @@ impl Keeper {
 		let account = me(cx.identity())?;
 		let tx = cx.tx();
 
-		// Issuing a sign-in challenge only needs local books; check existence
-		// without fetching or parsing the large `state` JSONB on existing accounts.
-		if !books::exists(tx, account).await? {
-			books::open(tx, account).await?;
-		}
+		// Issuing a sign-in challenge only needs local books to exist; avoid
+		// fetching or parsing the large `state` JSONB on existing accounts.
+		books::ensure_exists(tx, account).await?;
 
 		let issued = chrono::Utc::now();
 		let expires = issued + wallet::LIFETIME;
@@ -1071,21 +1112,20 @@ impl Keeper {
 			})?;
 			(entrant, state.active_reaper_id().map(str::to_owned))
 		} else {
-			let mut entering = None;
+			books::transact_serializable!(&self.db, |tx| {
+				async {
+					let state = books::reconcile(tx, &self.gateway, account, None).await?;
+					let entrant = breach(if demo {
+						demo_entrant(&state)
+					} else {
+						state.entrant_for(site)
+					})?;
+					let reaper = state.active_reaper_id().map(str::to_owned);
 
-			self.change_alone(account, |state| {
-				let entrant = breach(if demo {
-					demo_entrant(&state)
-				} else {
-					state.entrant_for(site)
-				})?;
-
-				entering = Some((entrant, state.active_reaper_id().map(str::to_owned)));
-				Ok(state)
-			})
-			.await?;
-
-			entering.ok_or_else(|| rpc::Error::server("the reaper was not read"))?
+					Ok::<_, rpc::Error>((entrant, reaper))
+				}
+				.await
+			})?
 		};
 
 		let settler_keeper = Arc::clone(&self);
@@ -1375,6 +1415,27 @@ impl SettlementKey {
 		})
 	}
 
+	fn decode_stored(
+		&self,
+		operation: &str,
+		arguments: &str,
+		result: serde_json::Value,
+	) -> rpc::Result<HuntSettlement> {
+		if operation != Self::OPERATION || arguments != self.arguments {
+			return Err(rpc::Error::conflict(
+				"this idempotency key was already used for a different call; use a new key for \
+				 each call",
+			));
+		}
+
+		serde_json::from_value(result).map_err(|_| {
+			rpc::Error::conflict(
+				"the stored result of this call no longer fits `settle_hunt`; use a new \
+				 idempotency key",
+			)
+		})
+	}
+
 	/// The settlement this call made, if it has run.
 	///
 	/// # Errors
@@ -1392,21 +1453,8 @@ impl SettlementKey {
 			return Ok(None);
 		};
 
-		if receipt.operation != Self::OPERATION || receipt.arguments != self.arguments {
-			return Err(rpc::Error::conflict(
-				"this idempotency key was already used for a different call; use a new key for \
-				 each call",
-			));
-		}
-
-		serde_json::from_value(receipt.result.0)
+		self.decode_stored(&receipt.operation, &receipt.arguments, receipt.result.0)
 			.map(Some)
-			.map_err(|_| {
-				rpc::Error::conflict(
-					"the stored result of this call no longer fits `settle_hunt`; use a new \
-					 idempotency key",
-				)
-			})
 	}
 
 	/// Keeps `settlement` under this key, in the settlement's own commit.
