@@ -54,7 +54,7 @@ Rust is pinned by `rust-toolchain.toml` (a nightly, the one leptoskit pins); rus
 You need the leptoskit CLI, at the version the workspace pins:
 
 ```sh
-cargo install --locked leptoskit_cli --version 0.5.0
+cargo install --locked leptoskit_cli --version 0.5.1
 ```
 
 ### In the browser
