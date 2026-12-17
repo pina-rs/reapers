@@ -57,11 +57,11 @@ solana-instruction-error = "3"
 solana-pubkey = { version = "4.1", features = ["curve25519"] }
 
 # leptoskit's server crates, at the same crates.io version as the rest of it.
-leptoskit_auth = { version = "0.5.0", default-features = false }
-leptoskit_axum = { version = "0.5.0", default-features = false }
-leptoskit_db = { version = "0.5.0", default-features = false }
-leptoskit_db_schema = { version = "0.5.0", default-features = false }
-leptoskit_rpc = { version = "0.5.0", default-features = false }
+leptoskit_auth = { version = "0.5.1", default-features = false }
+leptoskit_axum = { version = "0.5.1", default-features = false }
+leptoskit_db = { version = "0.5.1", default-features = false }
+leptoskit_db_schema = { version = "0.5.1", default-features = false }
+leptoskit_rpc = { version = "0.5.1", default-features = false }
 
 axum = "0.8"
 base64 = { version = "0.22", default-features = false }
@@ -80,39 +80,39 @@ wasm-bindgen = { version = "=0.2.129" }
 # leptoskit comes from crates.io at one version, named exactly here so the
 # app, the server and `solana_kit_leptoskit` (which asks for `^0.5.0`) resolve
 # to the very same crates.
-leptoskit = { version = "=0.5.0", default-features = false }
-leptoskit_3d = { version = "=0.5.0" }
-leptoskit_bridge = { version = "=0.5.0" }
-leptoskit_bridge_ffi = { version = "=0.5.0", default-features = false }
-leptoskit_build = { version = "=0.5.0", default-features = false }
-leptoskit_l10n = { version = "=0.5.0" }
+leptoskit = { version = "=0.5.1", default-features = false }
+leptoskit_3d = { version = "=0.5.1" }
+leptoskit_bridge = { version = "=0.5.1" }
+leptoskit_bridge_ffi = { version = "=0.5.1", default-features = false }
+leptoskit_build = { version = "=0.5.1", default-features = false }
+leptoskit_l10n = { version = "=0.5.1" }
 # The native renderer's wire encoder, so a test can hold a screen to the
 # native host's per-node property budget.
-leptoskit_native = { version = "=0.5.0" }
+leptoskit_native = { version = "=0.5.1" }
 # The engine for native hosts and Web Audio for the browser are each turned
 # on where they run: the app's own build needs only the types.
-leptoskit_plugin_audio = { version = "=0.5.0", default-features = false }
-leptoskit_plugin_crypto = { version = "=0.5.0" }
-leptoskit_plugin_haptics = { version = "=0.5.0" }
+leptoskit_plugin_audio = { version = "=0.5.1", default-features = false }
+leptoskit_plugin_crypto = { version = "=0.5.1" }
+leptoskit_plugin_haptics = { version = "=0.5.1" }
 # Without its default `browser` feature: the app asks for `browser` or
 # `guest` per platform, and Solana's platform-tools cargo, which builds the
 # program inside this workspace, refuses a member that turns off defaults the
 # workspace left on.
-leptoskit_plugin_http = { version = "=0.5.0", default-features = false }
-leptoskit_plugin_linking = { version = "=0.5.0" }
-leptoskit_plugin_permissions = { version = "=0.5.0", default-features = false }
-leptoskit_plugin_secure_store = { version = "=0.5.0" }
-leptoskit_plugin_websocket = { version = "=0.5.0", default-features = false }
-leptoskit_plugin_store = { version = "=0.5.0" }
-leptoskit_router = { version = "=0.5.0" }
-leptoskit_testing = { version = "=0.5.0" }
-leptoskit_xr = { version = "=0.5.0" }
+leptoskit_plugin_http = { version = "=0.5.1", default-features = false }
+leptoskit_plugin_linking = { version = "=0.5.1" }
+leptoskit_plugin_permissions = { version = "=0.5.1", default-features = false }
+leptoskit_plugin_secure_store = { version = "=0.5.1" }
+leptoskit_plugin_websocket = { version = "=0.5.1", default-features = false }
+leptoskit_plugin_store = { version = "=0.5.1" }
+leptoskit_router = { version = "=0.5.1" }
+leptoskit_testing = { version = "=0.5.1" }
+leptoskit_xr = { version = "=0.5.1" }
 # Hand-drawn lines, boxes and type. `cargo xtask leptoskit` moves this
 # dependency together with every other leptoskit crate.
-leptoskit_skribble = { version = "=0.5.0" }
+leptoskit_skribble = { version = "=0.5.1" }
 
 # Solana Kit's wallet adapter, published in the same leptoskit release.
-solana_kit_leptoskit = { version = "0.5.0" }
+solana_kit_leptoskit = { version = "0.5.1" }
 solana_kit_wallet = { version = "0.3.3" }
 
 [workspace.lints.rust]
