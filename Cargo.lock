@@ -5413,9 +5413,9 @@ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 
 [[package]]
 name = "pina"
-version = "0.26.0"
+version = "0.26.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "770277305992507ff63ab80037f9ae786f03e65ed6238e33912de480e05104da"
+checksum = "f16e32d1087879a250c7a69264da974db49a920967f55283d0f7a18222d36a87"
 dependencies = [
  "pina_macros",
  "pinapod",
@@ -5431,13 +5431,12 @@ dependencies = [
 
 [[package]]
 name = "pina_abi"
-version = "0.21.1"
+version = "0.21.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e60795066809d4c74268e1999092747f9018754c68c18d7c105316f74c90600"
+checksum = "f4ca3db954507e3d159f900e1b56472b6c86754e59c3d6f030d5a5f969328755"
 dependencies = [
  "proc-macro2",
  "quote",
- "schemars",
  "semver",
  "serde",
  "serde_json",
@@ -5447,9 +5446,9 @@ dependencies = [
 
 [[package]]
 name = "pina_macros"
-version = "0.26.0"
+version = "0.26.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5214c0300c8cd1692a655ca7b37c4682b198f1aa3b59475e4df22f979e1e049e"
+checksum = "896c7ed6056530902d1a1afa37e44b3472f5cdc606e92aa030d0ac0fc041389e"
 dependencies = [
  "darling 0.24.1",
  "heck",
