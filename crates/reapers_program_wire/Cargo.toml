@@ -11,7 +11,7 @@ publish.workspace = true
 [dependencies]
 # The same features `pina` asks of `pinapod`, so the derives see one set of
 # `ZcField` implementations whichever crate they are named through.
-pinapod = { version = "0.4.11", features = ["solana-address", "solana-program-error"] }
+pinapod = { version = "0.4.14", features = ["solana-address", "solana-program-error"] }
 
 [lints]
 workspace = true

@@ -5413,9 +5413,9 @@ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 
 [[package]]
 name = "pina"
-version = "0.26.1"
+version = "0.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f16e32d1087879a250c7a69264da974db49a920967f55283d0f7a18222d36a87"
+checksum = "5ae2f61c66e632f14c23aef4a1b8e07f281a933c09b43795ab5cf5763d51986f"
 dependencies = [
  "pina_macros",
  "pinapod",
@@ -5431,9 +5431,9 @@ dependencies = [
 
 [[package]]
 name = "pina_abi"
-version = "0.21.2"
+version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4ca3db954507e3d159f900e1b56472b6c86754e59c3d6f030d5a5f969328755"
+checksum = "d90a6d10995cabb1b6c832f10c70cf94620beb0c7d3481d5e989cf4e424e4677"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5446,9 +5446,9 @@ dependencies = [
 
 [[package]]
 name = "pina_macros"
-version = "0.26.1"
+version = "0.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "896c7ed6056530902d1a1afa37e44b3472f5cdc606e92aa030d0ac0fc041389e"
+checksum = "354b3ec3455372c698c7a9fce07c06b797492bac34567d23799515606ef713df"
 dependencies = [
  "darling 0.24.1",
  "heck",
@@ -5460,9 +5460,9 @@ dependencies = [
 
 [[package]]
 name = "pinapod"
-version = "0.4.11"
+version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9011be3a31433bbb51c5fe14e5686283a2929ff123f8dbce19ed563d0c995607"
+checksum = "a856d89e8ecbf7d0e4902176a315665bb26686882bc77ed968a4b0a4d8698c9e"
 dependencies = [
  "pinapod-derive",
  "solana-address 2.9.0",
@@ -5471,9 +5471,9 @@ dependencies = [
 
 [[package]]
 name = "pinapod-derive"
-version = "0.4.11"
+version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c048c6b64e2551fa844ae43ce921ea8f22213478ecdae071f4a38f6a2d156bc7"
+checksum = "6bcfc2b78837750d574994fb2583017de3e6b2e44643010051702e52c9547c48"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",

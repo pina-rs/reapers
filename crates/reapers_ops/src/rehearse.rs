@@ -110,7 +110,7 @@ pub async fn bring_up(options: &Options) -> Result<Localnet, Error> {
 	let mut validator = Validator(
 		Command::new("surfpool")
 			.args(["start", "--offline", "--no-deploy", "--ci", "--yes"])
-			// Pina 0.26 entrypoints read the SIMD-0449 account-pointer table, which the
+			// Pina's entrypoints (0.26 and later) read the SIMD-0449 account-pointer table, which the
 			// runtime writes only when the feature is active; Surfpool 1.7.0 does not
 			// activate it by default.
 			.args(["--feature", "ptr9umikaeAS7ZBBp2fsfRhie16F1V2jCKA2y6gXNAK"])

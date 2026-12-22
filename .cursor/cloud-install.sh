@@ -15,7 +15,7 @@ export DEBIAN_FRONTEND=noninteractive
 export PATH="/usr/local/bin:${CARGO_HOME:-$HOME/.cargo}/bin:${PATH}"
 
 AGAVE_VERSION=v4.1.0
-PINA_VERSION=0.26.1
+PINA_VERSION=0.27.0
 LEPTOSKIT_VERSION="$(awk '$1 == "LEPTOSKIT_VERSION:" { value = value (count++ ? " " : "") $2 } END { print value }' .github/workflows/ci.yml)"
 if [[ ! ${LEPTOSKIT_VERSION} =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 	printf 'cloud-install: .github/workflows/ci.yml must name exactly one LEPTOSKIT_VERSION, a release version; got %q\n' "${LEPTOSKIT_VERSION}" >&2

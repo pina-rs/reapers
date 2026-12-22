@@ -527,7 +527,8 @@ impl<'a> ProcessAccountInfos<'a> for ReleaseTokenAccounts<'a> {
 		// Owned by the player, not merely delegated to them.
 		let holding = self
 			.player_token
-			.as_token_account_for_program(&token_program)?;
+			.as_token_account_for_program(&token_program)?
+			.allow_any_extensions();
 		if holding.mint() != self.mint.address() || holding.amount() != 1 {
 			return Err(ReapersError::NotAnNft.into());
 		}
@@ -554,6 +555,7 @@ impl<'a> ProcessAccountInfos<'a> for ReleaseTokenAccounts<'a> {
 		let before = self
 			.vault
 			.as_token_account_for_program(&token_program)?
+			.allow_any_extensions()
 			.amount();
 		if before != 0 {
 			return Err(ReapersError::EscrowEmpty.into());
@@ -571,7 +573,10 @@ impl<'a> ProcessAccountInfos<'a> for ReleaseTokenAccounts<'a> {
 
 		// The vault was empty before transfer, received the token, and holds it
 		// alone.
-		let vault = self.vault.as_token_account_for_program(&token_program)?;
+		let vault = self
+			.vault
+			.as_token_account_for_program(&token_program)?
+			.allow_any_extensions();
 		if vault.owner() != self.escrow.address() || vault.amount() != 1 {
 			return Err(ReapersError::EscrowEmpty.into());
 		}
@@ -747,7 +752,10 @@ impl<'a> ProcessAccountInfos<'a> for AbsorbTokenAccounts<'a> {
 			kind,
 		)?;
 
-		let vault = self.vault.as_token_account_for_program(&token_program)?;
+		let vault = self
+			.vault
+			.as_token_account_for_program(&token_program)?
+			.allow_any_extensions();
 		if vault.owner() != self.escrow.address() || vault.mint() != &mint || vault.amount() != 1 {
 			return Err(ReapersError::EscrowEmpty.into());
 		}

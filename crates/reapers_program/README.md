@@ -4,7 +4,7 @@ The Reapers on-chain program, built with [pina](https://github.com/pina-rs/pina)
 
 ## Commands
 
-Run them in this directory. `pina` is `cargo install pina_cli --version 0.26.1 --locked`; `cargo-build-sbf` comes with the Agave CLI.
+Run them in this directory. `pina` is `cargo install pina_cli --version 0.27.0 --locked`; `cargo-build-sbf` comes with the Agave CLI.
 
 | Command | What it does |
 | --- | --- |
@@ -15,4 +15,6 @@ Run them in this directory. `pina` is `cargo install pina_cli --version 0.26.1 -
 | `pina migrations check` | The account, instruction and event layouts still match `migrations/manifest.json`. |
 | `pina generate` | The IDL in `idl/` and the Rust client's sources in `../reapers_program_client/reapers_program/src/generated`. |
 
-Everything under `migrations/`, `idl/`, `tests/abi_layout.rs` and the client's `generated` directory is written by pina. Never edit it by hand.
+Everything under `migrations/`, `idl/` and the client's `generated` directory is written by pina. Never edit it by hand.
+
+`migrations-abi-0.21/` is the history Pina 0.26 wrote, kept byte for byte and read by nothing. The program had never been published, so moving to Pina 0.27 (ABI 0.22) took a fresh baseline in `migrations/`.
